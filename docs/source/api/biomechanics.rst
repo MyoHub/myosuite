@@ -53,8 +53,10 @@ the nominal diagnostics are on ``bands.nominal``.
 .. automodule:: myosuite.biomechanics.uncertainty
    :members:
 
-Muscle effort
--------------
+External loads
+--------------
 
-.. automodule:: myosuite.biomechanics.effort
+Measured body/site wrenches and held-mass gravity loads mapped to generalized forces.
+
+.. automodule:: myosuite.biomechanics.external_loads
    :members:
