@@ -15,7 +15,19 @@ OpenSim motions
 .. automodule:: myosuite.biomechanics.opensim_motion
    :members:
 
-Body retargeting
+Motion retargeting
+------------------
+
+.. automodule:: myosuite.biomechanics.retarget
+   :members:
+
+.. automodule:: myosuite.biomechanics.retarget_smplh
+   :members:
+
+.. automodule:: myosuite.biomechanics.retarget_instanthmr
+   :members:
+
+Inverse dynamics
 ----------------
 
 .. automodule:: myosuite.biomechanics.retarget
