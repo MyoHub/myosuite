@@ -65,8 +65,8 @@ the nominal diagnostics are on ``bands.nominal``.
 .. automodule:: myosuite.biomechanics.uncertainty
    :members:
 
-Muscle effort
--------------
+Muscle mesh reconstruction
+--------------------------
 
-.. automodule:: myosuite.biomechanics.effort
+.. automodule:: myosuite.viz.muscle_meshes
    :members:
