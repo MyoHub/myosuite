@@ -29,6 +29,11 @@ Changes since **v3.1.0** (2026-11-11).
 * **Reserve weights per dof in static optimization ([#1107]).** `StaticOptimizationConfig.reserve_weight` scales the cost of
   each dof's reserve. A weight of 0 leaves the reserve out of the cost, for example for a joint reaction along a
   translational dof. The default does not change results.
+* **Distribution-matching reward ([#950](https://github.com/MyoHub/myosuite/pull/950),
+  [#951](https://github.com/MyoHub/myosuite/pull/951)).** `myosuite.terms.distribution_reward` rewards a policy for
+  reproducing the variability of a target, given as a mean and covariance, a Gaussian mixture or samples.
+  `DistributionMatchingWrapper` adds it to a CPU env and `mdp.DistributionMatchingReward` to an mjlab task. No registered
+  env uses it. See `docs/source/developer/distribution-matching-reward.md`.
 
 ### Fixed
 

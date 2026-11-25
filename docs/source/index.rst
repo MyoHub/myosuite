@@ -111,6 +111,7 @@ Choose your path
    developer/deployment-manifests
    developer/training-guidelines
    developer/agent-workflow
+   developer/distribution-matching-reward
    developer/log
 
 .. toctree::
