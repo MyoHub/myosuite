@@ -119,13 +119,21 @@ def apply_sarcopenia_to_spec(
     peak_force = _peak_force(compiled)
     is_muscle = _muscle_mask(compiled)
     passive, passive_force = _passive_peak_force(compiled)
-    for actuator, force, muscle, has_passive, p_force in zip(
-        spec.actuators, peak_force, is_muscle, passive, passive_force, strict=True
+    for idx, (actuator, force, muscle, has_passive, p_force) in enumerate(
+        zip(spec.actuators, peak_force, is_muscle, passive, passive_force, strict=True)
     ):
         if muscle:
             actuator.gainprm[2] = float(force) * force_scale
         if has_passive:
             actuator.biasprm[2] = float(p_force) * force_scale
+        if (
+            compiled.nuser_actuator >= 2
+            and len(actuator.userdata) >= 2
+            and float(compiled.actuator_user[idx, 0]) in (1.0, 2.0)
+        ):
+            ud = np.array(actuator.userdata, dtype=np.float64, copy=True)
+            ud[1] *= force_scale
+            actuator.userdata = ud
     return spec
 
 
@@ -148,3 +156,7 @@ def apply_sarcopenia_to_model(model: mujoco.MjModel, force_scale: float = 0.5) -
     model.actuator_gainprm[mask, 2] = _peak_force(model)[mask] * force_scale
     if np.any(passive):
         model.actuator_biasprm[passive, 2] = passive_force[passive] * force_scale
+    if model.nuser_actuator >= 2:
+        dgf = np.isin(model.actuator_user[:, 0], (1.0, 2.0))
+        if np.any(dgf):
+            model.actuator_user[dgf, 1] *= force_scale

@@ -181,6 +181,10 @@ class MyoMuscleActivationAction(ActionTerm):
                 raise ValueError(
                     f"Resolved actuator order does not match requested action order: {resolved_names} vs {cfg.actuator_names}."
                 )
+            tendon_cols: list[int] = []
+            tendon_targets: list[int] = []
+            joint_cols: list[int] = []
+            joint_targets: list[int] = []
             if (
                 mj_model is not None
                 and indexing is not None
@@ -188,27 +192,44 @@ class MyoMuscleActivationAction(ActionTerm):
                 and hasattr(indexing, "ctrl_ids")
             ):
                 entity_tendons = indexing.tendon_ids.tolist()
+                entity_joints = (
+                    indexing.joint_ids.tolist()
+                    if hasattr(indexing, "joint_ids")
+                    else []
+                )
                 scene_act_ids = indexing.ctrl_ids[actuator_ids].tolist()
-                target_ids = []
-                for act_id in scene_act_ids:
-                    if (
-                        int(mj_model.actuator_trntype[act_id])
-                        != mujoco.mjtTrn.mjTRN_TENDON
-                    ):
+                for col, act_id in enumerate(scene_act_ids):
+                    trn_type = int(mj_model.actuator_trntype[act_id])
+                    trn_id = int(mj_model.actuator_trnid[act_id, 0])
+                    if trn_type == mujoco.mjtTrn.mjTRN_TENDON:
+                        tendon_cols.append(col)
+                        tendon_targets.append(entity_tendons.index(trn_id))
+                    elif trn_type == mujoco.mjtTrn.mjTRN_JOINT and entity_joints:
+                        joint_cols.append(col)
+                        joint_targets.append(entity_joints.index(trn_id))
+                    else:
                         raise ValueError(
                             f"MyoMuscleActivationAction: actuator "
-                            f"{mj_model.actuator(act_id).name!r} has no tendon transmission"
+                            f"{mj_model.actuator(act_id).name!r} has unsupported trntype={trn_type}"
                         )
-                    target_ids.append(
-                        entity_tendons.index(int(mj_model.actuator_trnid[act_id, 0]))
-                    )
             else:
-                target_ids = list(actuator_ids)
+                tendon_cols = list(range(len(actuator_ids)))
+                tendon_targets = list(actuator_ids)
 
-        self._target_ids = torch.tensor(
-            target_ids, device=self.device, dtype=torch.long
+        self._tendon_cols = torch.tensor(
+            tendon_cols, device=self.device, dtype=torch.long
         )
-        self._num_targets = len(target_ids)
+        self._tendon_targets = torch.tensor(
+            tendon_targets, device=self.device, dtype=torch.long
+        )
+        self._joint_cols = torch.tensor(
+            joint_cols, device=self.device, dtype=torch.long
+        )
+        self._joint_targets = torch.tensor(
+            joint_targets, device=self.device, dtype=torch.long
+        )
+        self._target_ids = self._tendon_targets
+        self._num_targets = len(tendon_cols) + len(joint_cols)
 
         self._raw_actions = torch.zeros(
             (self.num_envs, self._num_targets), device=self.device
@@ -264,9 +285,16 @@ class MyoMuscleActivationAction(ActionTerm):
             self.cfg.pre_physics_fn(self._env)
 
     def apply_actions(self) -> None:
-        self._entity.set_tendon_effort_target(
-            self._processed_actions, tendon_ids=self._target_ids
-        )
+        if len(self._tendon_cols):
+            self._entity.set_tendon_effort_target(
+                self._processed_actions[:, self._tendon_cols],
+                tendon_ids=self._tendon_targets,
+            )
+        if len(self._joint_cols):
+            self._entity.set_joint_effort_target(
+                self._processed_actions[:, self._joint_cols],
+                joint_ids=self._joint_targets,
+            )
 
     def reset(self, env_ids: torch.Tensor | slice | None = None) -> None:
         if env_ids is None:

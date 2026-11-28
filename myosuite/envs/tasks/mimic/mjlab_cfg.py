@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import dataclasses
 import functools
+from typing import Any
 
 import mujoco
 from mjlab.actuator import XmlActuatorCfg
@@ -53,24 +54,58 @@ _NJMAX, _NCONMAX = 768, 96  # MuscleMimic's per-env MuJoCo-Warp budget for this 
 
 
 def _body_spec(
-    model: MimicModelCfg, self_collisions: bool, sarcopenia: dict | None
+    model: MimicModelCfg,
+    self_collisions: bool,
+    sarcopenia: dict | None,
+    subject_profile: Any = None,
+    key_qpos: tuple[float, ...] | None = None,
 ) -> mujoco.MjSpec:
-    spec = model.build_spec(self_collisions)
+    spec = model.build_spec(self_collisions, subject_profile=subject_profile)
     if sarcopenia is not None:
         apply_sarcopenia_to_spec(spec, force_scale=sarcopenia.get("force_scale", 0.5))
+    if key_qpos is not None:
+        for k in list(spec.keys):
+            spec.delete(k)
+        spec.add_key(name="init_state", qpos=list(key_qpos))
     return spec
 
 
 def _entity_cfg(
-    model: MimicModelCfg, task: MimicTaskCfg, cpu: ref.CpuTaskSpec
+    model: MimicModelCfg,
+    task: MimicTaskCfg,
+    cpu: ref.CpuTaskSpec,
+    subject_profile: Any = None,
 ) -> EntityCfg:
-    m = compiled_body(model.name)
+    m = compiled_body(model.name, subject_profile=subject_profile)
     root_q = m.qpos0[:7]
+    has_ball = any(int(t) == int(mujoco.mjtJoint.mjJNT_BALL) for t in m.jnt_type)
+    actuators: list[XmlActuatorCfg] = [
+        XmlActuatorCfg(
+            target_names_expr=model.muscle_tendon_expr,
+            transmission_type=TransmissionType.TENDON,
+            command_field="effort",
+        )
+    ]
+    joint_act_targets = [
+        mujoco.mj_id2name(m, mujoco.mjtObj.mjOBJ_JOINT, int(tid))
+        for trn, tid in zip(m.actuator_trntype, m.actuator_trnid[:, 0])
+        if int(trn) == int(mujoco.mjtTrn.mjTRN_JOINT)
+    ]
+    if joint_act_targets:
+        actuators.append(
+            XmlActuatorCfg(
+                target_names_expr=tuple(
+                    f"^{n}$" for n in dict.fromkeys(joint_act_targets) if n
+                ),
+                transmission_type=TransmissionType.JOINT,
+                command_field="effort",
+            )
+        )
     return EntityCfg(
         init_state=EntityCfg.InitialStateCfg(
             pos=tuple(map(float, root_q[:3])),
             rot=tuple(map(float, root_q[3:7])),
-            joint_pos={".*": 0.0},
+            joint_pos=None if has_ball else {".*": 0.0},
             joint_vel={".*": 0.0},
         ),
         spec_fn=functools.partial(
@@ -78,15 +113,11 @@ def _entity_cfg(
             model,
             task.self_collisions,
             cpu.wrapper_kwargs("SarcopeniaWrapper"),
+            subject_profile,
+            tuple(map(float, m.qpos0)) if has_ball else None,
         ),
         articulation=EntityArticulationInfoCfg(
-            actuators=(
-                XmlActuatorCfg(
-                    target_names_expr=model.muscle_tendon_expr,
-                    transmission_type=TransmissionType.TENDON,
-                    command_field="effort",
-                ),
-            ),
+            actuators=tuple(actuators),
             soft_joint_pos_limit_factor=1.0,
         ),
     )
@@ -106,13 +137,16 @@ def make_mimic_env_cfg(env_id: str, play: bool = False) -> ManagerBasedRlEnvCfg:
     kw = cpu.kwargs
     task = resolve_task(kw.get("preset", "supermimic"), kw.get("overrides"))
     model = model_cfg(kw.get("model", DEFAULT_MODEL))
+    subject_profile = kw.get("subject_profile")
     if play:
         task = dataclasses.replace(
             task,
             episode_length_s=None,
             reset=dataclasses.replace(task.reset, mode="start", auto_reset=True),
         )
-    cpu_model = compiled_scene(model.name, task.self_collisions)
+    cpu_model = compiled_scene(
+        model.name, task.self_collisions, subject_profile=subject_profile
+    )
     timestep = float(cpu_model.opt.timestep)
 
     observations = {
@@ -174,7 +208,7 @@ def make_mimic_env_cfg(env_id: str, play: bool = False) -> ManagerBasedRlEnvCfg:
         scene=SceneCfg(
             terrain=TerrainEntityCfg(terrain_type="plane"),
             num_envs=1 if play else 1024,
-            entities={ENTITY: _entity_cfg(model, task, cpu)},
+            entities={ENTITY: _entity_cfg(model, task, cpu, subject_profile)},
             sensors=(
                 ContactSensorCfg(
                     name=TOUCH_SENSOR,
@@ -190,7 +224,12 @@ def make_mimic_env_cfg(env_id: str, play: bool = False) -> ManagerBasedRlEnvCfg:
         observations=observations,
         actions={"muscles": action},
         commands={
-            "motion": MotionCommandCfg(task=task, model=model.name, entity_name=ENTITY)
+            "motion": MotionCommandCfg(
+                task=task,
+                model=model.name,
+                subject_profile=subject_profile,
+                entity_name=ENTITY,
+            )
         },
         events={},
         rewards=rewards,

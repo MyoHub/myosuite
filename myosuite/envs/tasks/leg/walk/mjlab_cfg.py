@@ -50,8 +50,9 @@ def walk_params(
     """Constants of the CPU ``LegWalkEnvV0`` registration of *task*."""
     kw = task.kwargs
     target_rot = kw.get("target_rot")
-    if target_rot is None:  # CPU: the root orientation of keyframe 0
-        target_rot = info.key_qpos[0][3:7]
+    if target_rot is None:  # CPU: the root orientation of keyframe 0 (or qpos0)
+        ref_qpos = info.key_qpos[0] if info.key_qpos else info.qpos0
+        target_rot = ref_qpos[3:7]
     return walk_mdp.WalkParams(
         hip_flex_indices=(
             _qpos_index(info, "hip_flexion_l"),
@@ -134,15 +135,27 @@ def make_leg_walk_env_cfg(env_id: str, play: bool = False) -> ManagerBasedRlEnvC
         "critic": ObservationGroupCfg(dict(terms)),
     }
 
-    weights = kw.get("weighted_reward_keys", LegWalkEnvV0.DEFAULT_RWD_KEYS_AND_WEIGHTS)
-    rewards = {
-        key: RewardTermCfg(
-            func=walk_mdp.walk_term,
-            weight=float(weight),
-            params={"key": key, "walk": walk, "asset_cfg": robot},
-        )
-        for key, weight in weights.items()
-    }
+    weights = (
+        kw.get("weighted_reward_keys") or LegWalkEnvV0.DEFAULT_RWD_KEYS_AND_WEIGHTS
+    )
+    rewards = (
+        {
+            "task_only": RewardTermCfg(
+                func=walk_mdp.WalkTaskOnlyReward,
+                weight=1.0,
+                params={"walk": walk, "asset_cfg": robot},
+            )
+        }
+        if kw.get("reward_mode", "default") == "task_only"
+        else {
+            key: RewardTermCfg(
+                func=walk_mdp.walk_term,
+                weight=float(weight),
+                params={"key": key, "walk": walk, "asset_cfg": robot},
+            )
+            for key, weight in weights.items()
+        }
+    )
     terminations = {
         mdp.SYNC_TERM: TerminationTermCfg(func=mdp.sync_forward),
         "time_out": TerminationTermCfg(func=mdp.time_out, time_out=True),
@@ -166,15 +179,23 @@ def make_leg_walk_env_cfg(env_id: str, play: bool = False) -> ManagerBasedRlEnvC
         # Share of the episode's steps on target (the CPU "on_target" flag).
         "on_target": MetricsTermCfg(func=walk_mdp.walk_on_target, reduce="mean"),
     }
-    # CPU reset_type "init": keyframe 2 (qpos and qvel), on the joint couplings.
+    # CPU reset_type "init": keyframe 2 when >=3 keys exist, else keyframe 0 / qpos0.
+    if len(info.key_qpos) >= 3:
+        reset_qpos, reset_qvel = info.key_qpos[2], info.key_qvel[2]
+    elif info.key_qpos:
+        reset_qpos = info.key_qpos[0]
+        reset_qvel = (0.0,) * info.nv
+    else:
+        reset_qpos = info.qpos0
+        reset_qvel = (0.0,) * info.nv
     events = {
         "reset_scene_to_default": EventTermCfg(
             func=mdp.reset_to_cpu_state,
             mode="reset",
             params={
                 "asset_cfg": robot,
-                "qpos": info.key_qpos[2],
-                "qvel": info.key_qvel[2],
+                "qpos": reset_qpos,
+                "qvel": reset_qvel,
                 "couplings": info.couplings,
             },
         ),
@@ -185,7 +206,7 @@ def make_leg_walk_env_cfg(env_id: str, play: bool = False) -> ManagerBasedRlEnvC
         scene=SceneCfg(
             entities={
                 ENTITY: ref.robot_entity_cfg(
-                    task, init_qpos=info.key_qpos[2], spec_edits=(model_edit,)
+                    task, init_qpos=reset_qpos, spec_edits=(model_edit,)
                 )
             },
             num_envs=1,

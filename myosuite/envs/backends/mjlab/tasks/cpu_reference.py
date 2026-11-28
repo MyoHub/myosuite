@@ -166,9 +166,19 @@ class CpuTaskSpec:
         return self.kwargs.get("model_recipe") is not None
 
     @property
-    def is_subject(self) -> bool:
-        """Whether the model is scaled to a subject (``scales`` / ``total_mass``)."""
+    def has_scales(self) -> bool:
+        """Whether the model has explicit geometric ``scales`` / ``total_mass``."""
         return any(self.kwargs.get(k) is not None for k in ("scales", "total_mass"))
+
+    @property
+    def subject_profile(self) -> Any:
+        """Optional ``myo_sim`` cohort preset or ``SubjectProfile``."""
+        return self.kwargs.get("subject_profile")
+
+    @property
+    def is_subject(self) -> bool:
+        """Whether the model is scaled/personalised to a subject."""
+        return self.has_scales or self.subject_profile is not None
 
 
 def _with_features(registered: tuple[Any, ...], env_id: str) -> tuple[Any, ...]:
@@ -227,10 +237,18 @@ def cpu_task_spec(env_id: str) -> CpuTaskSpec:
                 f"{env_id} registers muscle-command wrappers on {env_cls.__name__}, "
                 "whose action pipeline does not run them."
             )
-    if task.is_subject and not getattr(env_cls, "supports_scales", False):
+    if task.has_scales and not getattr(env_cls, "supports_scales", False):
         raise NotImplementedError(
             f"{env_id} ({env_cls.__name__}) does not build its model for a "
             "subject; it takes no scales or total_mass."
+        )
+    if task.subject_profile is not None and not (
+        getattr(env_cls, "supports_subject_profile", False)
+        or getattr(env_cls, "supports_scales", False)
+    ):
+        raise NotImplementedError(
+            f"{env_id} ({env_cls.__name__}) does not build its model for a "
+            "subject; it takes no subject_profile."
         )
     return task
 
@@ -244,12 +262,22 @@ def build_cpu_spec(task: CpuTaskSpec) -> mujoco.MjSpec:
     Returns:
         A fresh spec (safe to attach into an mjlab scene).
     """
+    from myosuite.physics.compliant_plant import prepare_spec_for_plant
+
     kwargs = task.kwargs
     edit_fn = kwargs.get("edit_fn")
+    subject_profile = kwargs.get("subject_profile")
     if task.uses_recipe:
-        _, spec = build_from_recipe(kwargs["model_recipe"], edit_fn=edit_fn)
+        recipe_kw = (
+            {"subject_profile": subject_profile} if subject_profile is not None else {}
+        )
+        _, spec = build_from_recipe(
+            kwargs["model_recipe"], edit_fn=edit_fn, **recipe_kw
+        )
     else:
         builder = ModelBuilder.from_xml_file(kwargs["model_path"])
+        if subject_profile is not None:
+            builder = builder.apply_subject_profile(subject_profile)
         if edit_fn is not None:
 
             def _wrap(spec: mujoco.MjSpec) -> mujoco.MjSpec:
@@ -258,15 +286,15 @@ def build_cpu_spec(task: CpuTaskSpec) -> mujoco.MjSpec:
 
             builder = builder.apply_transform(_wrap)
         # A subject is scaled before compiling, as the CPU env does.
-        spec = builder.build_spec() if task.is_subject else builder.build()[1]
-    if task.is_subject:
+        spec = builder.build_spec() if task.has_scales else builder.build()[1]
+    if task.has_scales:
         spec = scale_spec(
             spec, kwargs.get("scales"), total_mass=kwargs.get("total_mass")
         )
     sarcopenia = task.wrapper_kwargs("SarcopeniaWrapper")
     if sarcopenia is not None:
         apply_sarcopenia_to_spec(spec, force_scale=sarcopenia.get("force_scale", 0.5))
-    return spec
+    return prepare_spec_for_plant(spec)
 
 
 @dataclass(frozen=True)
@@ -287,6 +315,8 @@ class CompiledModelInfo:
     actuator_targets: dict[int, tuple[str, ...]]
     na: int
     couplings: JointCouplings
+    nv: int = 0
+    model_generation: str = "v0"
 
 
 def _model_key(task: CpuTaskSpec) -> tuple[Any, ...]:
@@ -303,17 +333,18 @@ def _model_key(task: CpuTaskSpec) -> tuple[Any, ...]:
         if isinstance(scales, (str, os.PathLike))
         else None
     )
-    return (*key, json.dumps(plain, sort_keys=True), digest, kw.get("total_mass"))
+    return (
+        *key,
+        json.dumps(plain, sort_keys=True),
+        digest,
+        kw.get("total_mass"),
+        kw.get("subject_profile"),
+    )
 
 
-@functools.cache
-def _compiled_info(key: tuple[Any, ...]) -> CompiledModelInfo:
-    model_path, model_recipe, edit_fn = key[:3]
-    kwargs = {"model_path": model_path, "model_recipe": model_recipe}
-    if edit_fn is not None:
-        kwargs["edit_fn"] = edit_fn
-    if len(key) > 3:  # a subject (see _model_key)
-        kwargs["scales"], kwargs["total_mass"] = json.loads(key[3]), key[5]
+def _build_compiled_info_from_kwargs(kwargs: dict[str, Any]) -> CompiledModelInfo:
+    from myosuite.physics.compliant_plant import detect_model_generation
+
     model = build_cpu_spec(CpuTaskSpec("", kwargs, 0)).compile()
     return CompiledModelInfo(
         opt_timestep=float(model.opt.timestep),
@@ -330,7 +361,22 @@ def _compiled_info(key: tuple[Any, ...]) -> CompiledModelInfo:
         actuator_targets=_actuator_targets(model),
         na=int(model.na),
         couplings=JointCouplings.from_model(model),
+        nv=int(model.nv),
+        model_generation=detect_model_generation(model),
     )
+
+
+@functools.cache
+def _compiled_info(key: tuple[Any, ...]) -> CompiledModelInfo:
+    model_path, model_recipe, edit_fn = key[:3]
+    kwargs: dict[str, Any] = {"model_path": model_path, "model_recipe": model_recipe}
+    if edit_fn is not None:
+        kwargs["edit_fn"] = edit_fn
+    if len(key) > 3:  # a subject (see _model_key)
+        kwargs["scales"], kwargs["total_mass"] = json.loads(key[3]), key[5]
+        if len(key) > 6 and key[6] is not None:
+            kwargs["subject_profile"] = key[6]
+    return _build_compiled_info_from_kwargs(kwargs)
 
 
 def _actuator_targets(model: mujoco.MjModel) -> dict[int, tuple[str, ...]]:
@@ -367,7 +413,12 @@ def _cpu_init_qpos(model: mujoco.MjModel) -> np.ndarray:
 
 def compiled_info(task: CpuTaskSpec) -> CompiledModelInfo:
     """Compiled-model constants of *task* (cached per model)."""
-    return _compiled_info(_model_key(task))
+    key = _model_key(task)
+    try:
+        hash(key)
+    except TypeError:
+        return _build_compiled_info_from_kwargs(dict(task.kwargs))
+    return _compiled_info(key)
 
 
 def mujoco_cfg_from_model(
@@ -477,6 +528,7 @@ def init_state_from_model(
     qpos = info.init_qpos if qpos is None else qpos
     root: dict[str, tuple[float, ...]] = {}
     joint_pos: dict[str, float] = {}
+    has_ball = any(t == mujoco.mjtJoint.mjJNT_BALL for t in info.jnt_type)
     for name, jtype, adr in zip(
         info.joint_names, info.jnt_type, info.jnt_qposadr, strict=True
     ):
@@ -488,10 +540,14 @@ def init_state_from_model(
                 "rot": tuple(qpos[adr + 3 : adr + 7]),
             }
         elif jtype == mujoco.mjtJoint.mjJNT_BALL:
-            raise ValueError(f"Ball joint {name!r} is not supported.")
+            continue
         else:
             joint_pos[f"^{name}$"] = qpos[adr]
-    return EntityCfg.InitialStateCfg(**root, joint_pos=joint_pos, joint_vel={".*": 0.0})
+    return EntityCfg.InitialStateCfg(
+        **root,
+        joint_pos=None if has_ball else joint_pos,
+        joint_vel={".*": 0.0},
+    )
 
 
 @dataclass(frozen=True)
@@ -525,16 +581,22 @@ def free_joint_chains(info: CompiledModelInfo) -> tuple[FreeJointChain, ...]:
 
 
 def _entity_spec(
-    task: CpuTaskSpec, spec_edits: tuple[Callable[[mujoco.MjSpec], None], ...]
+    task: CpuTaskSpec,
+    spec_edits: tuple[Callable[[mujoco.MjSpec], None], ...],
+    key_qpos: tuple[float, ...] | None = None,
 ) -> mujoco.MjSpec:
     """CPU spec + task edits, keyframes removed (unnamed XML keys clash on attach;
     their values live in :class:`CompiledModelInfo` and reset events)."""
+    from myosuite.physics.compliant_plant import prepare_spec_for_plant
+
     spec = build_cpu_spec(task)
     for edit in spec_edits:
         edit(spec)
     for key in list(spec.keys):
         spec.delete(key)
-    return spec
+    if key_qpos is not None:
+        spec.add_key(name="init_state", qpos=list(key_qpos))
+    return prepare_spec_for_plant(spec)
 
 
 def demote_extra_freejoints(spec: mujoco.MjSpec) -> None:
@@ -589,6 +651,8 @@ def robot_entity_cfg(
         Entity config starting from the CPU reset pose.
     """
     info = compiled_info(task)
+    has_ball = any(t == mujoco.mjtJoint.mjJNT_BALL for t in info.jnt_type)
+    resolved_qpos = info.init_qpos if init_qpos is None else init_qpos
     actuators = tuple(
         XmlActuatorCfg(
             target_names_expr=tuple(f"^{n}$" for n in info.actuator_targets[trn_type]),
@@ -598,7 +662,12 @@ def robot_entity_cfg(
         if trn_type in info.actuator_targets
     )
     return EntityCfg(
-        spec_fn=functools.partial(_entity_spec, task, spec_edits),
+        spec_fn=functools.partial(
+            _entity_spec,
+            task,
+            spec_edits,
+            resolved_qpos if has_ball else None,
+        ),
         articulation=EntityArticulationInfoCfg(actuators=actuators),
         init_state=init_state_from_model(info, init_qpos),
     )

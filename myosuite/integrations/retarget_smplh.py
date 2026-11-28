@@ -300,7 +300,21 @@ SMPLH_MYOFULLBODY = SMPLHMap(
 )
 """AMASS SMPL+H (KIT and other subsets) on myo_sim's myofullbody."""
 
-SMPLH_MAPS: dict[str, SMPLHMap] = {"myofullbody": SMPLH_MYOFULLBODY}
+
+def _build_smplh_maps() -> dict[str, SMPLHMap]:
+    maps: dict[str, SMPLHMap] = {"myofullbody": SMPLH_MYOFULLBODY}
+    try:
+        import myo_sim  # type: ignore[import-untyped]
+    except ImportError:
+        return maps
+    composed = set(getattr(myo_sim, "_COMPOSED_MODELS", ()))
+    for cand in ("myofullbody_rigid", "myofullbody_simple", "myofullbody_simple_rigid"):
+        if cand in composed:
+            maps[cand] = SMPLH_MYOFULLBODY
+    return maps
+
+
+SMPLH_MAPS: dict[str, SMPLHMap] = _build_smplh_maps()
 """SMPL+H map per target model name."""
 
 

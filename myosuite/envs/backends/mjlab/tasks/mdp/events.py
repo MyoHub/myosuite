@@ -8,6 +8,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 
+import mujoco
 import torch
 from mjlab.managers.event_manager import EventTermCfg, requires_model_fields
 from mjlab.managers.manager_base import ManagerTermBase
@@ -162,7 +163,12 @@ class reset_to_cpu_state(ManagerTermBase):  # noqa: N801  (mjlab term style)
         model = env.sim.mj_model
         entity_q = sorted(torch.cat([idx.free_joint_q_adr, idx.joint_q_adr]).tolist())
         base, members = entity_q[0], set(entity_q)
-        joints = [j for j in range(model.njnt) if int(model.jnt_qposadr[j]) in members]
+        joints = [
+            j
+            for j in range(model.njnt)
+            if int(model.jnt_qposadr[j]) in members
+            and int(model.jnt_type[j]) != int(mujoco.mjtJoint.mjJNT_BALL)
+        ]
         self._noise_adr = torch.tensor(
             [int(model.jnt_qposadr[j]) - base for j in joints], device=env.device
         )

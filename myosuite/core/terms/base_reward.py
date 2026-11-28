@@ -545,12 +545,22 @@ def walk_env_reward(
         height = task_state["height_like"][..., com_height_index]
 
     # Rotation condition from the root quaternion qpos[3:7]:
-    # (R @ e_x)[0] = R[0, 0] = 1 - 2 * (qy^2 + qz^2).
+    # Legacy v0 leg models place -90 deg z on qpos[3:7] (|target_rot[3]| > 0.5), so
+    # local +x faces -y and lateral sway is R[0, 0] = 1 - 2 * (qy^2 + qz^2).
+    # Composed v1 models carry the -90 deg z inside "Full Body" (|target_rot[3]| <= 0.5),
+    # so local -y faces -y and lateral sway is -R[0, 1] = 2 * (qw * qz - qx * qy).
     qpos = task_state["qpos"]
     quat = qpos[..., 3:7]
-    qy, qz = quat[..., 2], quat[..., 3]
-    r00 = 1.0 - 2.0 * (qy * qy + qz * qz)
-    done = xp.logical_or(height < min_height, xp.abs(r00) > max_rot)
+    qw, qx, qy, qz = quat[..., 0], quat[..., 1], quat[..., 2], quat[..., 3]
+    target_rot_arr = _xp_asarray(xp, target_rot)
+    if getattr(xp, "__name__", "") == "torch":
+        target_rot_arr = target_rot_arr.to(quat)
+    r_lat = xp.where(
+        xp.abs(target_rot_arr[..., 3]) > 0.5,
+        1.0 - 2.0 * (qy * qy + qz * qz),
+        2.0 * (qw * qz - qx * qy),
+    )
+    done = xp.logical_or(height < min_height, xp.abs(r_lat) > max_rot)
 
     # Cyclic hip reward; phase_var is a scalar or carries a trailing size-1 axis.
     phase = task_state.get("phase_var", 0.0)
@@ -565,9 +575,6 @@ def walk_env_reward(
     )
 
     # Ref rotation reward.
-    target_rot_arr = _xp_asarray(xp, target_rot)
-    if getattr(xp, "__name__", "") == "torch":
-        target_rot_arr = target_rot_arr.to(quat)
     ref_rot = xp.exp(
         -xp.linalg.norm(_WALK_REF_ROT_SCALE * (quat - target_rot_arr), axis=-1)
     )

@@ -77,6 +77,7 @@ def materialize_recipe_xml(
     dest: Path | None = None,
     *,
     edit_fn: Callable[[mujoco.MjSpec], None] | None = None,
+    subject_profile: object | None = None,
 ) -> Path:
     """Write a recipe-built spec to a standalone MJCF file on disk.
 
@@ -98,6 +99,7 @@ def materialize_recipe_xml(
             content); required with *edit_fn*.
         edit_fn: In-place edit of the recipe spec, applied as an env applies
             its ``edit_fn`` kwarg (see :func:`build_from_recipe`).
+        subject_profile: Optional ``myo_sim`` cohort preset or ``SubjectProfile``.
 
     Returns:
         Absolute path to the written file. The write is atomic, so processes
@@ -114,7 +116,10 @@ def materialize_recipe_xml(
 
     from myosuite.core.builder.asset_path_resolver import write_atomic
 
-    model, spec = build_from_recipe(name, edit_fn=edit_fn)
+    recipe_kw = (
+        {"subject_profile": subject_profile} if subject_profile is not None else {}
+    )
+    model, spec = build_from_recipe(name, edit_fn=edit_fn, **recipe_kw)
     with suppress_empty_prefix_attach_warning():
         raw_xml = spec.to_xml()
     data = sanitize_spec_xml(
@@ -1640,7 +1645,46 @@ _TABLETENNIS_DEFAULT_KEY_QPOS = [
 
 def _add_tabletennis_default_key(spec: mujoco.MjSpec) -> mujoco.MjSpec:
     """Add the "default" keyframe (initial pose) TableTennisEnv resets to."""
-    spec.add_key(name="default", qpos=_TABLETENNIS_DEFAULT_KEY_QPOS)
+    tmp = spec.copy().compile()
+    if tmp.nq == len(_TABLETENNIS_DEFAULT_KEY_QPOS):
+        spec.add_key(name="default", qpos=_TABLETENNIS_DEFAULT_KEY_QPOS)
+        return spec
+    q = tmp.qpos0.copy()
+    q[tmp.joint("pelvis_x").qposadr[0]] = _TABLETENNIS_DEFAULT_KEY_QPOS[0]
+    for jname, idx in (
+        ("elv_angle_r", 37),
+        ("shoulder_elv_r", 38),
+        ("shoulder1_r2_r", 39),
+        ("shoulder_rot_r", 40),
+        ("elbow_flexion_r", 41),
+        ("pro_sup_r", 42),
+        ("deviation_r", 43),
+        ("flexion_r", 44),
+        ("cmc_abduction_r", 45),
+        ("cmc_flexion_r", 46),
+        ("mp_flexion_r", 47),
+        ("ip_flexion_r", 48),
+        ("mcp2_flexion_r", 49),
+        ("mcp2_abduction_r", 50),
+        ("pm2_flexion_r", 51),
+        ("md2_flexion_r", 52),
+        ("mcp3_flexion_r", 53),
+        ("mcp3_abduction_r", 54),
+        ("pm3_flexion_r", 55),
+        ("md3_flexion_r", 56),
+    ):
+        jid = mujoco.mj_name2id(tmp, mujoco.mjtObj.mjOBJ_JOINT, jname)
+        if jid >= 0:
+            q[tmp.jnt_qposadr[jid]] = _TABLETENNIS_DEFAULT_KEY_QPOS[idx]
+    pad_q = tmp.joint("paddle_freejoint").qposadr[0]
+    ball_q = tmp.joint("pingpong_freejoint").qposadr[0]
+    q[pad_q : pad_q + 7] = _TABLETENNIS_DEFAULT_KEY_QPOS[58:65]
+    q[ball_q : ball_q + 7] = _TABLETENNIS_DEFAULT_KEY_QPOS[65:72]
+    from myosuite.physics.joint_coupling import JointCouplings, project_joint_couplings
+
+    q2, v2 = q[None].copy(), np.zeros((1, tmp.nv))
+    project_joint_couplings(JointCouplings.from_model(tmp), q2, v2)
+    spec.add_key(name="default", qpos=q2[0].tolist())
     return spec
 
 
@@ -1846,3 +1890,95 @@ def _make_mm_spec_builder(name: str) -> Callable[[], mujoco.MjSpec]:
 
 for _mm_spec_name in _MUSCLEMIMIC_NAMES:
     register_spec_recipe(_mm_spec_name, _make_mm_spec_builder(_mm_spec_name))
+
+
+def _build_myo_sim_actor_scene_spec(
+    model_name: str,
+    build_kwargs: dict[str, object] | None = None,
+    *,
+    subject_profile: object | None = None,
+) -> mujoco.MjSpec:
+    """Build a standalone myo_sim actor spec with z=0 floor, standing keyframe, and pelvis_mimic site."""
+    import inspect
+    import myo_sim  # type: ignore[import-untyped]
+    from myosuite.physics.compliant_plant import prepare_spec_for_plant
+
+    has_postures = bool(getattr(myo_sim, "list_postures", lambda _: ())(model_name))
+    kw: dict[str, object] = dict(build_kwargs or {})
+    if has_postures and "postures" not in kw:
+        kw["postures"] = True
+    sig = inspect.signature(myo_sim.load_spec)
+    if kw and "build_kwargs" in sig.parameters:
+        spec = myo_sim.load_spec(model_name, build_kwargs=kw)
+    else:
+        spec = myo_sim.load_spec(model_name)
+
+    plane_geoms = [
+        g for g in spec.worldbody.geoms if g.type == mujoco.mjtGeom.mjGEOM_PLANE
+    ]
+    if not plane_geoms:
+        spec.worldbody.add_geom(
+            name="floor",
+            type=mujoco.mjtGeom.mjGEOM_PLANE,
+            size=[0.0, 0.0, 0.05],
+        )
+    else:
+        for g in plane_geoms:
+            if float(g.pos[2]) != 0.0:
+                dz = -float(g.pos[2])
+                g.pos[2] = 0.0
+                if len(spec.bodies) > 1:
+                    spec.bodies[1].pos[2] += dz
+                for k in spec.keys:
+                    if len(k.qpos) >= 3:
+                        q = list(k.qpos)
+                        q[2] += dz
+                        k.qpos = q
+
+    pelvis = spec.body("pelvis")
+    if pelvis is not None and spec.site("pelvis_mimic") is None:
+        pelvis.add_site(name="pelvis_mimic", group=4, pos=[0.0, 0.0, 0.0])
+    if subject_profile is not None:
+        from myosuite.core.body_scaling import apply_subject_profile_to_spec
+
+        spec = apply_subject_profile_to_spec(spec, subject_profile)
+    return prepare_spec_for_plant(spec)
+
+
+def _available_myo_sim_composed_models() -> set[str]:
+    try:
+        import myo_sim  # type: ignore[import-untyped]
+    except ImportError:
+        return set()
+    return set(getattr(myo_sim, "_COMPOSED_MODELS", ()))
+
+
+_V1_ACTOR_RECIPES: dict[str, tuple[str, dict[str, object]]] = {
+    "myolegs_v1": ("myolegs", {}),
+    "myofullbody_v1": ("myofullbody", {}),
+    "myofullbody_rigid": ("myofullbody_rigid", {}),
+    "myofullbody_simple": ("myofullbody_simple", {}),
+    "myofullbody_simple_rigid": ("myofullbody_simple_rigid", {}),
+}
+
+_AVAILABLE_COMPOSED = _available_myo_sim_composed_models()
+_HAS_V1_PLANT = False
+try:
+    from myo_sim import compliant as _myo_sim_compliant  # noqa: F401
+
+    _HAS_V1_PLANT = True
+except ImportError:
+    pass
+
+for _rname, (_mname, _bkw) in _V1_ACTOR_RECIPES.items():
+    if not _HAS_V1_PLANT or _mname not in _AVAILABLE_COMPOSED:
+        continue
+
+    def _register_v1_actor(rn: str, mn: str, bk: dict[str, object]) -> None:
+        @model_recipe(rn)
+        def _placeholder(b: ModelBuilder) -> ModelBuilder:  # noqa: ARG001
+            raise NotImplementedError(f"Use build_from_recipe({rn!r})")
+
+        register_spec_recipe(rn, lambda: _build_myo_sim_actor_scene_spec(mn, bk))
+
+    _register_v1_actor(_rname, _mname, _bkw)

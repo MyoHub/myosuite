@@ -371,25 +371,35 @@ def _build_native_mimic_bimanual_spec(
         Edited, uncompiled MjSpec.
     """
     import myo_sim
+    from myosuite.physics.compliant_plant import prepare_spec_for_plant
 
     spec = myo_sim.load_spec("myoarms")
 
     if config.disable_fingers:
-        model = spec.compile()
-        joint_pool = frozenset(
-            mujoco.mj_id2name(model, mujoco.mjtObj.mjOBJ_JOINT, i) or ""
-            for i in range(model.njnt)
-        )
-        actuator_pool = frozenset(
-            mujoco.mj_id2name(model, mujoco.mjtObj.mjOBJ_ACTUATOR, i) or ""
-            for i in range(model.nu)
-        )
-        joint_tokens = tuple(
-            _translate_finger_token(t, joint_pool) for t in FINGER_JOINT_TOKENS
-        )
-        muscle_tokens = tuple(
-            _translate_finger_token(t, actuator_pool) for t in FINGER_MUSCLE_TOKENS
-        )
+        try:
+            from myo_sim.build.hand import weld_hand_fingers  # type: ignore[import-not-found]
+        except ImportError:
+            weld_hand_fingers = None
+        if callable(weld_hand_fingers):
+            weld_hand_fingers(spec, sides=("r", "l"), weld_wrist=False)
+            joint_tokens: tuple[str, ...] = ()
+            muscle_tokens: tuple[str, ...] = ()
+        else:
+            model = spec.compile()
+            joint_pool = frozenset(
+                mujoco.mj_id2name(model, mujoco.mjtObj.mjOBJ_JOINT, i) or ""
+                for i in range(model.njnt)
+            )
+            actuator_pool = frozenset(
+                mujoco.mj_id2name(model, mujoco.mjtObj.mjOBJ_ACTUATOR, i) or ""
+                for i in range(model.nu)
+            )
+            joint_tokens = tuple(
+                _translate_finger_token(t, joint_pool) for t in FINGER_JOINT_TOKENS
+            )
+            muscle_tokens = tuple(
+                _translate_finger_token(t, actuator_pool) for t in FINGER_MUSCLE_TOKENS
+            )
     else:
         joint_tokens = FINGER_JOINT_TOKENS
         muscle_tokens = FINGER_MUSCLE_TOKENS
@@ -401,7 +411,7 @@ def _build_native_mimic_bimanual_spec(
         finger_joint_tokens=joint_tokens,
         finger_muscle_tokens=muscle_tokens,
     )
-    return spec
+    return prepare_spec_for_plant(spec)
 
 
 @cached_spec()
