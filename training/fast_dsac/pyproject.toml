@@ -1,0 +1,35 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "myosuite-fastdsac"
+version = "0.1.0"
+description = "FastDSAC (Xue, Wang et al., 2026) continuous distributional soft actor-critic with Dimension-wise Entropy Modulation for MyoSuite"
+readme = "README.md"
+requires-python = ">=3.10"
+license = { file = "LICENSE" }
+dependencies = [
+    "myosuite",
+    "numpy",
+    "torch",
+    "tyro",
+]
+
+[project.optional-dependencies]
+mjlab = ["myosuite[mjlab]"]
+rl = ["myosuite[rl]"]
+onnx = [
+    "myosuite[onnx]",
+    "onnx",
+]
+test = [
+    "pytest",
+    "tomli>=2.0; python_version < '3.11'",
+]
+
+[project.scripts]
+myosuite-fastdsac = "myosuite_fastdsac.train:cli"
+
+[tool.setuptools.packages.find]
+include = ["myosuite_fastdsac*"]
