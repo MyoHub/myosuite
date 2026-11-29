@@ -1,0 +1,413 @@
+# Copyright (c) MyoSuite Authors. All rights reserved.
+#
+# This source code is licensed under the Apache 2 license found in the
+# LICENSE file in the root directory of this source tree.
+"""Unified CPU and ``mjlab`` vectorised environment adapter for FlashSAC."""
+
+from __future__ import annotations
+
+from typing import Any, Literal
+
+import gymnasium as gym
+import numpy as np
+import torch
+
+import myosuite
+from myosuite import make_env
+from myosuite.core.config import EnvConfig
+from myosuite.utils.sb3_sweep import solved_from_info
+
+
+def scale_unit_actions(
+    actions: torch.Tensor, action_low: torch.Tensor, action_high: torch.Tensor
+) -> torch.Tensor:
+    """Clamp ``actions`` to ``[-1, 1]`` and map linearly onto ``[action_low, action_high]``."""
+    clamped = actions.clamp(-1.0, 1.0)
+    return action_low + 0.5 * (clamped + 1.0) * (action_high - action_low)
+
+
+def _bounds_from_term_cfg(
+    cfg: Any, dim: int, unwrapped: Any, device: torch.device
+) -> tuple[torch.Tensor, torch.Tensor]:
+    if getattr(cfg, "action_mode", None) == "excitation":
+        return (
+            torch.zeros(dim, dtype=torch.float32, device=device),
+            torch.ones(dim, dtype=torch.float32, device=device),
+        )
+    if hasattr(cfg, "normalize_act") and not bool(cfg.normalize_act):
+        entity = unwrapped.scene[cfg.entity_name]
+        ctrl_ids = entity.indexing.ctrl_ids.cpu().tolist()
+        ctrl_range = unwrapped.sim.mj_model.actuator_ctrlrange[ctrl_ids]
+        return (
+            torch.as_tensor(ctrl_range[:, 0], dtype=torch.float32, device=device),
+            torch.as_tensor(ctrl_range[:, 1], dtype=torch.float32, device=device),
+        )
+    low_val, high_val = getattr(cfg, "action_range", (-1.0, 1.0))
+    return (
+        torch.full((dim,), float(low_val), dtype=torch.float32, device=device),
+        torch.full((dim,), float(high_val), dtype=torch.float32, device=device),
+    )
+
+
+def _resolve_mjlab_term_bounds(
+    term: Any, unwrapped: Any, device: torch.device
+) -> tuple[torch.Tensor, torch.Tensor]:
+    dim = int(term.action_dim)
+    if hasattr(term, "action_map") and hasattr(term.cfg, "base"):
+        base_dim = len(term.action_map.muscle_names)
+        base_lo, base_hi = _bounds_from_term_cfg(
+            term.cfg.base, base_dim, unwrapped, device
+        )
+        if dim != base_dim:
+            return (
+                torch.full(
+                    (dim,),
+                    float(base_lo.min().item()),
+                    dtype=torch.float32,
+                    device=device,
+                ),
+                torch.full(
+                    (dim,),
+                    float(base_hi.max().item()),
+                    dtype=torch.float32,
+                    device=device,
+                ),
+            )
+        return base_lo, base_hi
+    return _bounds_from_term_cfg(term.cfg, dim, unwrapped, device)
+
+
+def _make_worker_env(env_id: str, task_kwargs: dict[str, Any]) -> gym.Env:
+    return make_env(EnvConfig(env_id=env_id, task_kwargs=dict(task_kwargs)))
+
+
+class FlashSACVecEnv:
+    """Vectorised environment wrapper exposing ``(num_envs, obs_dim)`` tensors for FlashSAC.
+
+    Captures exact pre-reset ``terminal_obs`` and ``time_outs`` (``truncated & ~terminated``)
+    across ``backend="cpu"`` (sync in-process or async multi-process Gymnasium) and
+    ``backend="mjlab"`` (``ManagerBasedRlEnv`` with ``auto_reset=False``).
+    """
+
+    def __init__(
+        self,
+        env_id: str,
+        *,
+        backend: Literal["cpu", "mjlab"] = "cpu",
+        num_envs: int = 1,
+        device: torch.device | str = "cpu",
+        seed: int = 1,
+        cpu_vec_mode: Literal["sync", "async"] = "sync",
+        task_kwargs: dict[str, Any] | None = None,
+    ) -> None:
+        if num_envs < 1:
+            raise ValueError("num_envs must be positive")
+        self.env_id = env_id
+        self.backend = backend
+        self.num_envs = num_envs
+        self.device = torch.device(device)
+        self.seed = seed
+        self.cpu_vec_mode = cpu_vec_mode
+        self._task_kwargs = dict(task_kwargs) if task_kwargs else {}
+        self._cpu_envs: list[Any] = []
+        self._async_env: Any = None
+        self._mjlab_env: Any = None
+
+        if backend == "cpu":
+            try:
+                if cpu_vec_mode == "async" and num_envs > 1:
+                    import functools
+
+                    if not hasattr(gym.vector, "AutoresetMode"):
+                        raise RuntimeError(
+                            "cpu_vec_mode='async' requires gymnasium>=1.1 "
+                            "(AutoresetMode.DISABLED); use cpu_vec_mode='sync' or "
+                            "upgrade gymnasium>=1.1."
+                        )
+                    fns = [
+                        functools.partial(_make_worker_env, env_id, self._task_kwargs)
+                        for _ in range(num_envs)
+                    ]
+                    self._async_env = gym.vector.AsyncVectorEnv(
+                        fns,
+                        context="spawn",
+                        autoreset_mode=gym.vector.AutoresetMode.DISABLED,
+                    )
+                    obs, _ = self._async_env.reset(seed=seed)
+                    self.num_obs = int(obs.shape[-1])
+                    single_act = self._async_env.single_action_space
+                    self.num_actions = int(np.prod(single_act.shape))
+                    self.action_low = torch.as_tensor(
+                        single_act.low, dtype=torch.float32, device=self.device
+                    )
+                    self.action_high = torch.as_tensor(
+                        single_act.high, dtype=torch.float32, device=self.device
+                    )
+                else:
+                    for rank in range(num_envs):
+                        env = make_env(
+                            EnvConfig(
+                                env_id=env_id, task_kwargs=dict(self._task_kwargs)
+                            )
+                        )
+                        self._cpu_envs.append(env)
+                        env.reset(seed=seed + rank)
+                    first = self._cpu_envs[0]
+                    self.num_obs = int(np.prod(first.observation_space.shape))
+                    self.num_actions = int(np.prod(first.action_space.shape))
+                    self.action_low = torch.as_tensor(
+                        first.action_space.low, dtype=torch.float32, device=self.device
+                    )
+                    self.action_high = torch.as_tensor(
+                        first.action_space.high, dtype=torch.float32, device=self.device
+                    )
+            except BaseException:
+                self.close()
+                raise
+        elif backend == "mjlab":
+            from mjlab.tasks.registry import load_rl_cfg
+
+            self._mjlab_env = make_env(
+                EnvConfig(
+                    env_id=env_id,
+                    num_envs=num_envs,
+                    task_kwargs=dict(self._task_kwargs),
+                ),
+                backend="mjlab",
+                device=str(self.device),
+                seed=seed,
+            )
+            self._mjlab_actor_groups: tuple[str, ...] = tuple(
+                load_rl_cfg(env_id).obs_groups["actor"]
+            )
+            unwrapped = self._mjlab_env.unwrapped
+            unwrapped.cfg.auto_reset = False
+            obs_dict, _ = self._mjlab_env.reset(seed=seed)
+            cat_obs = self._cat_mjlab_obs(obs_dict)
+            self.num_obs = int(cat_obs.shape[-1])
+            self.num_actions = int(unwrapped.action_manager.total_action_dim)
+            cpu_bounds: tuple[torch.Tensor, torch.Tensor] | None = None
+            if env_id in myosuite.gym_registry_specs():
+                cpu_ref = make_env(
+                    EnvConfig(env_id=env_id, task_kwargs=dict(self._task_kwargs))
+                )
+                try:
+                    if cpu_ref.action_space.shape == (self.num_actions,):
+                        cpu_bounds = (
+                            torch.as_tensor(
+                                cpu_ref.action_space.low,
+                                dtype=torch.float32,
+                                device=self.device,
+                            ),
+                            torch.as_tensor(
+                                cpu_ref.action_space.high,
+                                dtype=torch.float32,
+                                device=self.device,
+                            ),
+                        )
+                finally:
+                    cpu_ref.close()
+            if cpu_bounds is not None:
+                self.action_low, self.action_high = cpu_bounds
+            else:
+                low_parts: list[torch.Tensor] = []
+                high_parts: list[torch.Tensor] = []
+                for term_name in unwrapped.action_manager.active_terms:
+                    term = unwrapped.action_manager.get_term(term_name)
+                    lo, hi = _resolve_mjlab_term_bounds(term, unwrapped, self.device)
+                    low_parts.append(lo)
+                    high_parts.append(hi)
+                self.action_low = (
+                    torch.cat(low_parts)
+                    if low_parts
+                    else torch.full(
+                        (self.num_actions,),
+                        -1.0,
+                        dtype=torch.float32,
+                        device=self.device,
+                    )
+                )
+                self.action_high = (
+                    torch.cat(high_parts)
+                    if high_parts
+                    else torch.full(
+                        (self.num_actions,),
+                        1.0,
+                        dtype=torch.float32,
+                        device=self.device,
+                    )
+                )
+        else:
+            raise ValueError(
+                f"Unsupported backend {backend!r}; expected 'cpu' or 'mjlab'"
+            )
+
+    def _cat_mjlab_obs(self, obs: Any) -> torch.Tensor:
+        if isinstance(obs, torch.Tensor):
+            return obs.float()
+        parts = [obs[group].float() for group in self._mjlab_actor_groups]
+        return parts[0] if len(parts) == 1 else torch.cat(parts, dim=-1)
+
+    def scale_actions(self, actions: torch.Tensor) -> torch.Tensor:
+        """Map ``[-1, 1]`` actor outputs to the environment's action bounds."""
+        return scale_unit_actions(actions, self.action_low, self.action_high)
+
+    def reset(self, *, seed: int | None = None) -> torch.Tensor:
+        """Reset all environments and return ``(num_envs, num_obs)`` float32 observations."""
+        base_seed = self.seed if seed is None else seed
+        if self.backend == "cpu":
+            if self._async_env is not None:
+                obs, _ = self._async_env.reset(seed=base_seed)
+                return torch.as_tensor(
+                    np.asarray(obs, dtype=np.float32).reshape(self.num_envs, -1),
+                    dtype=torch.float32,
+                    device=self.device,
+                )
+            obs_list = []
+            for rank, env in enumerate(self._cpu_envs):
+                obs, _ = env.reset(seed=base_seed + rank)
+                obs_list.append(np.asarray(obs, dtype=np.float32).reshape(-1))
+            return torch.as_tensor(
+                np.stack(obs_list, axis=0), dtype=torch.float32, device=self.device
+            )
+        obs_dict, _ = self._mjlab_env.reset(seed=base_seed)
+        return self._cat_mjlab_obs(obs_dict)
+
+    @torch.no_grad()
+    def step(
+        self, actions: torch.Tensor
+    ) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor, dict[str, Any]]:
+        """Step environments with ``[-1, 1]`` actions and return post-reset ``next_obs``."""
+        env_actions = self.scale_actions(actions)
+        if self.backend == "cpu":
+            act_np = env_actions.detach().cpu().numpy()
+            if self._async_env is not None:
+                obs_arr, rew_arr, term_arr, trunc_arr, info_dict = self._async_env.step(
+                    act_np
+                )
+                done_mask = np.logical_or(term_arr, trunc_arr)
+                timeout_mask = np.logical_and(trunc_arr, ~term_arr)
+                solved_np = np.zeros(self.num_envs, dtype=np.float32)
+                for idx in range(self.num_envs):
+                    per_info: dict[str, Any] = {}
+                    if "solved" in info_dict:
+                        per_info["solved"] = info_dict["solved"][idx]
+                    if "rwd_dict" in info_dict and isinstance(
+                        info_dict["rwd_dict"], dict
+                    ):
+                        rwd_s = info_dict["rwd_dict"].get("solved")
+                        if rwd_s is not None:
+                            per_info["rwd_dict"] = {"solved": rwd_s[idx]}
+                    solved_np[idx] = float(solved_from_info(per_info))
+                term_obs_np = np.asarray(obs_arr, dtype=np.float32).reshape(
+                    self.num_envs, -1
+                )
+                next_obs_np = term_obs_np
+                if bool(done_mask.any()):
+                    reset_obs, _ = self._async_env.reset(
+                        options={"reset_mask": done_mask}
+                    )
+                    next_obs_np = np.asarray(reset_obs, dtype=np.float32).reshape(
+                        self.num_envs, -1
+                    )
+                return (
+                    torch.as_tensor(
+                        next_obs_np, dtype=torch.float32, device=self.device
+                    ),
+                    torch.as_tensor(
+                        np.asarray(rew_arr, dtype=np.float32),
+                        dtype=torch.float32,
+                        device=self.device,
+                    ),
+                    torch.as_tensor(
+                        done_mask.astype(np.int64), dtype=torch.long, device=self.device
+                    ),
+                    {
+                        "terminal_obs": torch.as_tensor(
+                            term_obs_np, dtype=torch.float32, device=self.device
+                        ),
+                        "time_outs": torch.as_tensor(
+                            timeout_mask.astype(np.int64),
+                            dtype=torch.long,
+                            device=self.device,
+                        ),
+                        "solved": torch.as_tensor(
+                            solved_np, dtype=torch.float32, device=self.device
+                        ),
+                    },
+                )
+
+            next_obs_list: list[np.ndarray] = []
+            term_obs_list: list[np.ndarray] = []
+            rewards = np.zeros(self.num_envs, dtype=np.float32)
+            dones = np.zeros(self.num_envs, dtype=np.int64)
+            time_outs = np.zeros(self.num_envs, dtype=np.int64)
+            solved = np.zeros(self.num_envs, dtype=np.float32)
+
+            for idx, env in enumerate(self._cpu_envs):
+                obs, rew, terminated, truncated, info = env.step(act_np[idx])
+                obs_arr = np.asarray(obs, dtype=np.float32).reshape(-1)
+                term_obs_list.append(obs_arr)
+                done = bool(terminated or truncated)
+                rewards[idx] = float(rew)
+                dones[idx] = int(done)
+                time_outs[idx] = int(bool(truncated and not terminated))
+                solved[idx] = float(solved_from_info(info))
+                if done:
+                    reset_obs, _ = env.reset()
+                    next_obs_list.append(
+                        np.asarray(reset_obs, dtype=np.float32).reshape(-1)
+                    )
+                else:
+                    next_obs_list.append(obs_arr)
+
+            next_obs_t = torch.as_tensor(
+                np.stack(next_obs_list, axis=0), dtype=torch.float32, device=self.device
+            )
+            term_obs_t = torch.as_tensor(
+                np.stack(term_obs_list, axis=0), dtype=torch.float32, device=self.device
+            )
+            rew_t = torch.as_tensor(rewards, dtype=torch.float32, device=self.device)
+            done_t = torch.as_tensor(dones, dtype=torch.long, device=self.device)
+            timeout_t = torch.as_tensor(time_outs, dtype=torch.long, device=self.device)
+            solved_t = torch.as_tensor(solved, dtype=torch.float32, device=self.device)
+            return (
+                next_obs_t,
+                rew_t,
+                done_t,
+                {
+                    "terminal_obs": term_obs_t,
+                    "time_outs": timeout_t,
+                    "solved": solved_t,
+                },
+            )
+
+        obs_dict, rew, term, trunc, _ = self._mjlab_env.step(env_actions)
+        terminal_obs = self._cat_mjlab_obs(obs_dict)
+        done = term | trunc
+        ids = done.nonzero(as_tuple=False).squeeze(-1)
+        next_obs = terminal_obs
+        if len(ids) > 0:
+            obs2, _ = self._mjlab_env.reset(env_ids=ids)
+            next_obs = self._cat_mjlab_obs(obs2)
+        return (
+            next_obs,
+            rew.float(),
+            done.long(),
+            {
+                "terminal_obs": terminal_obs,
+                "time_outs": (trunc & ~term).long(),
+            },
+        )
+
+    def close(self) -> None:
+        """Close all underlying environments."""
+        if self._async_env is not None:
+            self._async_env.close()
+            self._async_env = None
+        envs, self._cpu_envs = list(self._cpu_envs), []
+        for env in envs:
+            env.close()
+        if self._mjlab_env is not None:
+            self._mjlab_env.close()
+            self._mjlab_env = None
