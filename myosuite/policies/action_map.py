@@ -458,3 +458,213 @@ def load_policy(
         checkpoint, action_dim, action_map_applied=trained is not None
     )
     return policy, trained
+
+
+@register_action_map
+@dataclass
+class SynergyResidual(ActionMap):
+    """Anatomical muscle-synergy + per-actuator residual action map.
+
+    Policy action ``z`` has ``n_groups + n_muscles`` elements in ``[-1, 1]``:
+    ``n_groups`` bilateral functional synergy drives followed by ``n_muscles``
+    per-actuator residuals. Muscle channels evaluate
+    ``exc = sigmoid(logit(u0) + synergy_gain * (z_syn @ M) + residual_gain * z_res)``
+    and invert the target env's excitation curve (``"direct"``, ``"buchanan"``, or
+    ``"sigmoid"``) so resting ``z = 0`` yields exact muscle excitation ``u0``.
+    Non-muscle or unbounded channels pass their residual straight through.
+    """
+
+    kind: ClassVar[str] = "synergy_residual"
+
+    group_names: tuple[str, ...]
+    muscle_names_tuple: tuple[str, ...]
+    expand_matrix: np.ndarray
+    tonic_excitation: np.ndarray
+    is_muscle: np.ndarray
+    low: np.ndarray
+    high: np.ndarray
+    synergy_gain: float = 2.0
+    residual_gain: float = 1.0
+    excitation_mode: str = "direct"
+    buchanan_shape_A: float = -2.0
+    _torch_cache: dict[tuple[Any, Any], tuple[Any, ...]] = field(
+        default_factory=dict, init=False, repr=False, compare=False
+    )
+
+    @property
+    def action_dim(self) -> int:
+        return len(self.group_names) + len(self.muscle_names_tuple)
+
+    @property
+    def muscle_names(self) -> list[str]:
+        return list(self.muscle_names_tuple)
+
+    @classmethod
+    def from_env(
+        cls,
+        env: gym.Env,
+        *,
+        synergy_gain: float = 2.0,
+        residual_gain: float = 1.0,
+    ) -> SynergyResidual:
+        """Construct a :class:`SynergyResidual` matched to *env*'s model and excitation mode."""
+        import mujoco  # noqa: PLC0415
+        from myosuite.core.muscle_groups import build_anatomical_synergy_map  # noqa: PLC0415
+        from myosuite.core.terms.base_action import DEFAULT_BUCHANAN_SHAPE_A  # noqa: PLC0415
+
+        unwrapped = env.unwrapped
+        model = unwrapped.model
+        smap = build_anatomical_synergy_map(model)
+        box = env.action_space
+        if not isinstance(box, gym.spaces.Box) or len(box.shape) != 1:
+            raise TypeError(
+                f"SynergyResidual requires 1-D Box action space, got {box!r}"
+            )
+        names = tuple(model.actuator(i).name.split("/")[-1] for i in range(model.nu))
+        is_muscle = np.asarray(
+            model.actuator_dyntype == int(mujoco.mjtDyn.mjDYN_MUSCLE), dtype=bool
+        )
+        if model.nuser_actuator >= 2:
+            is_muscle = is_muscle | np.isin(model.actuator_user[:, 0], (1.0, 2.0))
+        norm = bool(getattr(unwrapped, "normalize_act", False)) and int(model.na) > 0
+        exc_mode = (
+            str(getattr(unwrapped, "muscle_excitation", "buchanan"))
+            if norm
+            else "direct"
+        )
+        shape_a = float(
+            getattr(unwrapped, "buchanan_shape_A", DEFAULT_BUCHANAN_SHAPE_A)
+        )
+        return cls(
+            group_names=smap.group_names,
+            muscle_names_tuple=names,
+            expand_matrix=smap.expand_matrix.astype(np.float32),
+            tonic_excitation=smap.tonic_excitation.astype(np.float32),
+            is_muscle=is_muscle,
+            low=box.low.astype(np.float32),
+            high=box.high.astype(np.float32),
+            synergy_gain=float(synergy_gain),
+            residual_gain=float(residual_gain),
+            excitation_mode=exc_mode,
+            buchanan_shape_A=shape_a,
+        )
+
+    def forward(self, z: np.ndarray, state: Mapping[str, Any]) -> np.ndarray:
+        del state
+        from myosuite.core.terms.base_action import inverse_buchanan_excitation  # noqa: PLC0415
+
+        arr = np.clip(np.asarray(z, dtype=np.float32), -1.0, 1.0)
+        n_grp = len(self.group_names)
+        a_syn = arr[..., :n_grp]
+        a_res = arr[..., n_grp:]
+        u0 = np.clip(self.tonic_excitation, 1e-4, 1.0 - 1e-4)
+        base_logit = np.log(u0 / (1.0 - u0)).astype(np.float32)
+        logits = (
+            base_logit
+            + np.float32(self.synergy_gain) * (a_syn @ self.expand_matrix)
+            + np.float32(self.residual_gain) * a_res
+        )
+        exc = (1.0 / (1.0 + np.exp(-np.clip(logits, -20.0, 20.0)))).astype(np.float32)
+
+        finite_bounds = np.isfinite(self.low) & np.isfinite(self.high)
+        use_muscle = self.is_muscle & finite_bounds
+        if self.excitation_mode == "buchanan":
+            mapped = inverse_buchanan_excitation(
+                exc, np, shape_A=self.buchanan_shape_A
+            ).astype(np.float32)
+        elif self.excitation_mode == "sigmoid":
+            exc_c = np.clip(exc, 1e-5, 1.0 - 1e-5)
+            mapped = np.clip(0.5 - 0.2 * np.log(1.0 / exc_c - 1.0), -1.0, 1.0).astype(
+                np.float32
+            )
+        else:
+            safe_lo = np.where(finite_bounds, self.low, 0.0)
+            safe_hi = np.where(finite_bounds, self.high, 1.0)
+            mapped = (safe_lo + exc * (safe_hi - safe_lo)).astype(np.float32)
+
+        passthrough = np.clip(a_res, self.low, self.high).astype(np.float32)
+        return np.where(use_muscle, mapped, passthrough).astype(np.float32)
+
+    def _cached_torch_tensors(self, dev: Any, dt: Any) -> tuple[Any, ...]:
+        import torch  # noqa: PLC0415
+
+        key = (dev, dt)
+        cached = self._torch_cache.get(key)
+        if cached is not None:
+            return cached
+        u0 = torch.as_tensor(
+            np.clip(self.tonic_excitation, 1e-4, 1.0 - 1e-4), dtype=dt, device=dev
+        )
+        base_logit = torch.log(u0 / (1.0 - u0))
+        mat = torch.as_tensor(self.expand_matrix, dtype=dt, device=dev)
+        low = torch.as_tensor(self.low, dtype=dt, device=dev)
+        high = torch.as_tensor(self.high, dtype=dt, device=dev)
+        is_m = torch.as_tensor(self.is_muscle, dtype=torch.bool, device=dev)
+        finite_bounds = torch.isfinite(low) & torch.isfinite(high)
+        use_muscle = is_m & finite_bounds
+        safe_lo = torch.where(finite_bounds, low, torch.zeros_like(low))
+        safe_hi = torch.where(finite_bounds, high, torch.ones_like(high))
+        cached = (base_logit, mat, low, high, use_muscle, safe_lo, safe_hi)
+        self._torch_cache[key] = cached
+        return cached
+
+    def forward_torch(self, z: Any, state: Mapping[str, Any]) -> Any:
+        del state
+        import torch  # noqa: PLC0415
+        from myosuite.core.terms.base_action import inverse_buchanan_excitation  # noqa: PLC0415
+
+        base_logit, mat, low, high, use_muscle, safe_lo, safe_hi = (
+            self._cached_torch_tensors(z.device, z.dtype)
+        )
+        arr = torch.clamp(z, -1.0, 1.0)
+        n_grp = len(self.group_names)
+        a_syn, a_res = arr[..., :n_grp], arr[..., n_grp:]
+        logits = (
+            base_logit + self.synergy_gain * (a_syn @ mat) + self.residual_gain * a_res
+        )
+        exc = torch.sigmoid(torch.clamp(logits, -20.0, 20.0))
+
+        if self.excitation_mode == "buchanan":
+            mapped = inverse_buchanan_excitation(
+                exc, torch, shape_A=self.buchanan_shape_A
+            )
+        elif self.excitation_mode == "sigmoid":
+            exc_c = torch.clamp(exc, 1e-5, 1.0 - 1e-5)
+            mapped = torch.clamp(0.5 - 0.2 * torch.log(1.0 / exc_c - 1.0), -1.0, 1.0)
+        else:
+            mapped = safe_lo + exc * (safe_hi - safe_lo)
+
+        passthrough = torch.clamp(a_res, low, high)
+        return torch.where(use_muscle, mapped, passthrough)
+
+    def to_manifest(self) -> dict[str, Any]:
+        return {
+            "kind": self.kind,
+            "group_names": list(self.group_names),
+            "muscle_names": list(self.muscle_names_tuple),
+            "expand_matrix": self.expand_matrix.tolist(),
+            "tonic_excitation": self.tonic_excitation.tolist(),
+            "is_muscle": self.is_muscle.tolist(),
+            "low": [float(x) for x in self.low],
+            "high": [float(x) for x in self.high],
+            "synergy_gain": float(self.synergy_gain),
+            "residual_gain": float(self.residual_gain),
+            "excitation_mode": self.excitation_mode,
+            "buchanan_shape_A": float(self.buchanan_shape_A),
+        }
+
+    @classmethod
+    def from_manifest(cls, manifest: Mapping[str, Any]) -> SynergyResidual:
+        return cls(
+            group_names=tuple(manifest["group_names"]),
+            muscle_names_tuple=tuple(manifest["muscle_names"]),
+            expand_matrix=np.asarray(manifest["expand_matrix"], dtype=np.float32),
+            tonic_excitation=np.asarray(manifest["tonic_excitation"], dtype=np.float32),
+            is_muscle=np.asarray(manifest["is_muscle"], dtype=bool),
+            low=np.asarray(manifest["low"], dtype=np.float32),
+            high=np.asarray(manifest["high"], dtype=np.float32),
+            synergy_gain=float(manifest.get("synergy_gain", 2.0)),
+            residual_gain=float(manifest.get("residual_gain", 1.0)),
+            excitation_mode=str(manifest.get("excitation_mode", "direct")),
+            buchanan_shape_A=float(manifest.get("buchanan_shape_A", -2.0)),
+        )

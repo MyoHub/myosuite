@@ -836,6 +836,27 @@ class ModelBuilder:
 
         return self.apply_transform(_sarco)
 
+    def apply_subject_profile(
+        self, subject_profile: Any, *, scale_geometry: bool = True
+    ) -> ModelBuilder:
+        """Apply a ``myo_sim`` cohort or custom :class:`SubjectProfile` to the built spec.
+
+        Args:
+            subject_profile: Preset name or ``SubjectProfile`` accepted by ``myo_sim``.
+            scale_geometry: Scale segment lengths and body mass to match the profile.
+
+        Returns:
+            Self, for method chaining.
+        """
+        from myosuite.core.body_scaling import apply_subject_profile_to_spec
+
+        def _profile(spec: mujoco.MjSpec) -> mujoco.MjSpec:
+            return apply_subject_profile_to_spec(
+                spec, subject_profile, scale_geometry=scale_geometry
+            )
+
+        return self.apply_transform(_profile)
+
     def build(self) -> tuple[mujoco.MjModel, mujoco.MjSpec]:
         """Compose a fresh spec (see :meth:`build_spec`) and compile it into a MjModel.
 
@@ -930,7 +951,9 @@ class ModelBuilder:
                     geom.contype = 0
                     geom.conaffinity = 0
 
-        return spec
+        from myosuite.physics.compliant_plant import prepare_spec_for_plant
+
+        return prepare_spec_for_plant(spec)
 
 
 def list_recipes() -> list[str]:
@@ -1111,15 +1134,27 @@ def _recipe_spec(
 
     *recipe_fn* and *spec_fn* tell re-registered recipes apart, *cwd* the relative asset
     paths a recipe may write (the TableTennis furniture meshes), *params* the
-    reserved recipe kwargs.
+    reserved recipe kwargs (e.g. ``subject_profile``).
     """
+    params_dict = dict(params)
+    subject_profile = params_dict.pop("subject_profile", None)
+    if params_dict:
+        raise TypeError(
+            f"build_from_recipe() got unexpected keyword arguments: {sorted(params_dict)}"
+        )
     with suppress_empty_prefix_attach_warning():
         spec = (
             spec_fn() if spec_fn is not None else recipe_fn(ModelBuilder()).build_spec()
         )
+        if subject_profile is not None:
+            from myosuite.core.body_scaling import apply_subject_profile_to_spec
+
+            spec = apply_subject_profile_to_spec(spec, subject_profile)
         if edit_fn is not None:
             edit_fn(spec)
-    return spec
+    from myosuite.physics.compliant_plant import prepare_spec_for_plant
+
+    return prepare_spec_for_plant(spec)
 
 
 def build_from_recipe(
@@ -1139,7 +1174,7 @@ def build_from_recipe(
         name: Recipe name registered via @model_recipe.
         edit_fn: In-place edit of the recipe spec, e.g. the ``edit_fn``
             kwarg of an env; built and cached with the recipe.
-        **kwargs: Unused; reserved for future recipe parameterisation.
+        **kwargs: Optional recipe parameterisation (supports ``subject_profile``).
 
     Returns:
         Tuple of (MjModel, MjSpec).

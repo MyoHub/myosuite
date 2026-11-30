@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import dataclasses
 import functools
+import json
 from typing import Any
 
 import mujoco
@@ -51,19 +52,12 @@ class _ResetInfo:
     couplings: JointCouplings
 
 
-@functools.cache
-def _reset_info(
-    model_key: tuple[Any, ...],
+def _build_reset_info_from_kwargs(
+    kwargs: dict[str, Any],
     site: str,
     qpos: tuple[float, ...] | None,
     qvel: tuple[float, ...] | None,
 ) -> _ResetInfo:
-    model_path, model_recipe, edit_fn = model_key
-    kwargs = {
-        "model_path": model_path,
-        "model_recipe": model_recipe,
-        "edit_fn": edit_fn,
-    }
     model = ref.build_cpu_spec(ref.CpuTaskSpec("", kwargs, 0)).compile()
     pos, vel = initial_state(model, qpos, qvel)
     layout = RootLayout.from_model(model)
@@ -79,6 +73,26 @@ def _reset_info(
         layout,
         JointCouplings.from_model(model),
     )
+
+
+@functools.cache
+def _reset_info(
+    model_key: tuple[Any, ...],
+    site: str,
+    qpos: tuple[float, ...] | None,
+    qvel: tuple[float, ...] | None,
+) -> _ResetInfo:
+    model_path, model_recipe, edit_fn = model_key[:3]
+    kwargs: dict[str, Any] = {
+        "model_path": model_path,
+        "model_recipe": model_recipe,
+        "edit_fn": edit_fn,
+    }
+    if len(model_key) > 3:
+        kwargs["scales"], kwargs["total_mass"] = json.loads(model_key[3]), model_key[5]
+        if len(model_key) > 6 and model_key[6] is not None:
+            kwargs["subject_profile"] = model_key[6]
+    return _build_reset_info_from_kwargs(kwargs, site, qpos, qvel)
 
 
 def make_waypoint_env_cfg(env_id: str, play: bool = False) -> ManagerBasedRlEnvCfg:
@@ -120,12 +134,17 @@ def make_waypoint_env_cfg(env_id: str, play: bool = False) -> ManagerBasedRlEnvC
         cpu.kwargs.get("initial_qpos"),
         cpu.kwargs.get("initial_qvel"),
     )
-    reset = _reset_info(
-        ref._model_key(task),
-        task_cfg.site_name,
-        None if init_qpos is None else tuple(map(float, init_qpos)),
-        None if init_qvel is None else tuple(map(float, init_qvel)),
-    )
+    model_key = ref._model_key(task)
+    qpos_arg = None if init_qpos is None else tuple(map(float, init_qpos))
+    qvel_arg = None if init_qvel is None else tuple(map(float, init_qvel))
+    try:
+        hash(model_key)
+    except TypeError:
+        reset = _build_reset_info_from_kwargs(
+            dict(task.kwargs), task_cfg.site_name, qpos_arg, qvel_arg
+        )
+    else:
+        reset = _reset_info(model_key, task_cfg.site_name, qpos_arg, qvel_arg)
     robot = SceneEntityCfg(ENTITY)
 
     obs_funcs = {

@@ -563,6 +563,8 @@ class SarcopeniaWrapper(
             )
         self.force_scale = force_scale
         apply_sarcopenia_to_model(host.model, force_scale=force_scale)
+        if hasattr(host, "_myosuite_compliant_plant"):
+            delattr(host, "_myosuite_compliant_plant")
         host._sarcopenia_applied = True
 
     def _pickle_kwargs(self) -> dict[str, Any]:
@@ -802,3 +804,80 @@ def apply_features(env: gym.Env, features: Iterable[WrapperSpec]) -> gym.Env:
     for spec in features:
         env = load_env_creator(spec.entry_point)(env, **(spec.kwargs or {}))
     return env
+
+
+class SynergyResidualActionWrapper(
+    _ForwardPublicAttributes, RecordConstructorArgs, gym.ActionWrapper
+):
+    """Apply :class:`~myosuite.policies.action_map.SynergyResidual` on a CPU environment.
+
+    Exposes ``[-1, 1]^(n_groups + nu)`` actions (functional synergy drives plus
+    per-actuator residuals) via MyoSuite's :class:`~myosuite.policies.action_map.ActionMap`
+    interface so the identical map serializes to checkpoint manifests and runs on
+    ``mjlab`` via :func:`~myosuite.envs.backends.mjlab.tasks.mdp.action_map.apply_action_map`
+    (passing this wrapper in ``EnvConfig.features`` wraps the CPU env only).
+
+    Args:
+        env: Environment to wrap.
+        synergy_gain: Logit gain applied to the ``n_groups`` synergy coordinates.
+        residual_gain: Logit gain applied to the ``nu`` residual coordinates.
+    """
+
+    def __init__(
+        self,
+        env: gym.Env,
+        *,
+        synergy_gain: float = 2.0,
+        residual_gain: float = 1.0,
+    ) -> None:
+        from myosuite.policies.action_map import SynergyResidual  # noqa: PLC0415
+
+        RecordConstructorArgs.__init__(
+            self, synergy_gain=synergy_gain, residual_gain=residual_gain
+        )
+        gym.ActionWrapper.__init__(self, env)
+        self.action_map = SynergyResidual.from_env(
+            env, synergy_gain=synergy_gain, residual_gain=residual_gain
+        )
+        self.synergy_gain = float(synergy_gain)
+        self.residual_gain = float(residual_gain)
+        self.action_space = gym.spaces.Box(
+            low=-1.0,
+            high=1.0,
+            shape=(self.action_map.action_dim,),
+            dtype=np.float32,
+        )
+
+    def action(self, action: np.ndarray) -> np.ndarray:
+        return self.action_map.forward(action, {})
+
+
+class TaskOnlyRewardWrapper(
+    _ForwardPublicAttributes, RecordConstructorArgs, gym.Wrapper
+):
+    """Strip method-specific dense reward shaping, exposing pure task outcome rewards.
+
+    Returns ``float(info['solved']) - (1.0 if terminated and not solved else 0.0)`` as
+    the step reward while preserving the original dense reward under
+    ``info['shaped_reward']``. Passing this wrapper in ``EnvConfig.features`` wraps
+    the CPU env only; for ``mjlab`` twins, pass ``reward_mode='task_only'``.
+
+    Args:
+        env: Environment to wrap.
+        fail_penalty: Penalty subtracted when ``terminated`` without ``solved``.
+    """
+
+    def __init__(self, env: gym.Env, *, fail_penalty: float = 1.0) -> None:
+        RecordConstructorArgs.__init__(self, fail_penalty=fail_penalty)
+        gym.Wrapper.__init__(self, env)
+        self.fail_penalty = float(fail_penalty)
+
+    def step(self, action: Any) -> tuple[Any, float, bool, bool, dict[str, Any]]:
+        obs, shaped_rwd, terminated, truncated, info = self.env.step(action)
+        info = dict(info)
+        info["shaped_reward"] = float(shaped_rwd)
+        solved = bool(info.get("solved", False))
+        task_rwd = float(solved) - (
+            self.fail_penalty if (terminated and not solved) else 0.0
+        )
+        return obs, task_rwd, terminated, truncated, info

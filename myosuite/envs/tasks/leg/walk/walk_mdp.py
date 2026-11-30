@@ -227,6 +227,13 @@ def walk_components(
         feet = env.sim.data.xpos[:, model.feet, 2].mean(1)
         knee = (task_state["height"] - feet) < walk.knee_margin
         comps["done"] = torch.logical_or(comps["done"], knee)
+    act = accessor.muscle_act()
+    na = act.shape[-1]
+    comps["act_mag"] = (
+        torch.linalg.norm(act, dim=-1) / na
+        if na
+        else torch.zeros_like(comps["vel_reward"])
+    )
     comps["vel_error"] = torch.linalg.norm(target_vel - com_vel, dim=1)
     return comps
 
@@ -326,6 +333,31 @@ class WalkSolved(ManagerTermBase):
     ) -> torch.Tensor:
         self._steps = locomotion_streak(self._steps, _on_target(env))
         return locomotion_sustained(self._steps, env.step_dt).float()
+
+
+class WalkTaskOnlyReward(ManagerTermBase):
+    """CPU ``reward_mode='task_only'`` reward: ``solved - (1.0 if done and not solved else 0.0)``."""
+
+    def __init__(self, cfg: ManagerTermBaseCfg, env: ManagerBasedRlEnv) -> None:
+        super().__init__(env)
+        self._steps = torch.zeros(env.num_envs, dtype=torch.long, device=env.device)
+
+    def reset(self, env_ids: torch.Tensor | slice | None = None) -> None:
+        self._steps[slice(None) if env_ids is None else env_ids] = 0
+
+    def __call__(
+        self,
+        env: ManagerBasedRlEnv,
+        walk: WalkParams,
+        asset_cfg: SceneEntityCfg,
+    ) -> torch.Tensor:
+        del walk, asset_cfg
+        comps = _step_components(env)
+        done = comps["done"].bool()
+        on_tgt = locomotion_solved(torch, comps["vel_error"], done)
+        self._steps = locomotion_streak(self._steps, on_tgt)
+        solved = locomotion_sustained(self._steps, env.step_dt)
+        return solved.float() - (done & ~solved).float()
 
 
 from myosuite.envs.backends.mjlab.bootstrap import (  # noqa: E402

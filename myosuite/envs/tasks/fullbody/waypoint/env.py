@@ -155,16 +155,27 @@ def build_model(
     model_recipe: str | None = None,
     model_path: str | None = None,
     edit_fn: Callable[[mujoco.MjSpec], None] | None = None,
+    *,
+    subject_profile: Any = None,
 ) -> mujoco.MjModel:
     """Compile the model of a registration: a recipe or an XML file, plus *edit_fn*."""
     if (model_recipe is None) == (model_path is None):
         raise ValueError("Pass exactly one of model_recipe and model_path")
     if model_recipe is not None:
-        return build_from_recipe(model_recipe, edit_fn)[0]
+        recipe_kw = (
+            {"subject_profile": subject_profile} if subject_profile is not None else {}
+        )
+        return build_from_recipe(model_recipe, edit_fn, **recipe_kw)[0]
     spec = mujoco.MjSpec.from_file(str(model_path))
+    if subject_profile is not None:
+        from myosuite.core.body_scaling import apply_subject_profile_to_spec
+
+        spec = apply_subject_profile_to_spec(spec, subject_profile)
     if edit_fn is not None:
         edit_fn(spec)
-    return spec.compile()
+    from myosuite.physics.compliant_plant import prepare_spec_for_plant
+
+    return prepare_spec_for_plant(spec).compile()
 
 
 class WaypointEnv(CtrlStageHost, MyoGymnasiumEnv, EzPickle):
@@ -178,6 +189,7 @@ class WaypointEnv(CtrlStageHost, MyoGymnasiumEnv, EzPickle):
             no compiled model or MJCF path is supplied.
         model_path: MJCF path (alternative to a recipe).
         edit_fn: In-place ``MjSpec`` edit adding the scene (terrain, obstacles).
+        subject_profile: Optional ``myo_sim`` cohort name or ``SubjectProfile``.
         initial_qpos: Reset pose; default keyframe 0, else ``qpos0``.
         initial_qvel: Reset velocity with *initial_qpos* (default zero).
         frame_skip: Physics substeps per control step.
@@ -191,6 +203,8 @@ class WaypointEnv(CtrlStageHost, MyoGymnasiumEnv, EzPickle):
     simulation divergence. Use ``TimeLimit`` (``max_episode_steps``) for a deadline.
     """
 
+    supports_subject_profile = True
+
     def __init__(
         self,
         model: mujoco.MjModel | None = None,
@@ -199,6 +213,7 @@ class WaypointEnv(CtrlStageHost, MyoGymnasiumEnv, EzPickle):
         model_recipe: str | None = None,
         model_path: str | None = None,
         edit_fn: Callable[[mujoco.MjSpec], None] | None = None,
+        subject_profile: Any = None,
         initial_qpos: ArrayLike | None = None,
         initial_qvel: ArrayLike | None = None,
         frame_skip: int = 5,
@@ -216,11 +231,22 @@ class WaypointEnv(CtrlStageHost, MyoGymnasiumEnv, EzPickle):
         if model is None:
             if model_recipe is None and model_path is None:
                 model_recipe = DEFAULT_MODEL_RECIPE
-            model = build_model(model_recipe, model_path, edit_fn)
-        elif model_recipe is not None or model_path is not None or edit_fn is not None:
+            model = build_model(
+                model_recipe,
+                model_path,
+                edit_fn,
+                subject_profile=subject_profile,
+            )
+        elif (
+            model_recipe is not None
+            or model_path is not None
+            or edit_fn is not None
+            or subject_profile is not None
+        ):
             raise ValueError("Pass a compiled model or a model source, not both")
         else:
             model = copy.deepcopy(orig_model)
+        self.subject_profile = subject_profile
         self.task = task or WaypointTaskCfg()
         site_id = mujoco.mj_name2id(
             model, mujoco.mjtObj.mjOBJ_SITE, self.task.site_name
@@ -235,6 +261,7 @@ class WaypointEnv(CtrlStageHost, MyoGymnasiumEnv, EzPickle):
             model_recipe=orig_recipe,
             model_path=model_path,
             edit_fn=edit_fn,
+            subject_profile=subject_profile,
             initial_qpos=initial_qpos,
             initial_qvel=initial_qvel,
             frame_skip=frame_skip,
@@ -269,7 +296,7 @@ class WaypointEnv(CtrlStageHost, MyoGymnasiumEnv, EzPickle):
             low.astype(np.float32), high.astype(np.float32)
         )
         self._task_state = self.reset_task(self.np_random)
-        mujoco.mj_forward(model, self.data)
+        self._refresh_physics_after_reset()
         accessor = CpuEnvAccessor(model, self.data, self._ctrl_dt)
         self.observation_space = self._unbounded_obs_space(
             self._obs_dict_to_vec(self._get_obs_dict(accessor)).size

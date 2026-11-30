@@ -23,6 +23,7 @@ import warnings
 import xml.etree.ElementTree as ET
 from collections.abc import Callable
 from pathlib import Path
+from typing import Any
 
 import mujoco
 from ml_collections import config_dict
@@ -400,11 +401,19 @@ def build_mimic_fullbody_spec(
 
 @cached_spec(min_uses=1)
 def _native_fullbody_spec(
-    disable_fingers: bool, model_name: str = NATIVE_FULLBODY_MODEL
+    disable_fingers: bool,
+    model_name: str = NATIVE_FULLBODY_MODEL,
+    build_kwargs_items: tuple[tuple[str, Any], ...] = (),
+    subject_profile: Any = None,
 ) -> mujoco.MjSpec:
-    """Native full-body spec, built once per ``disable_fingers`` and myo_sim model."""
+    """Native full-body spec, built once per ``disable_fingers``, model, kwargs and profile."""
     return _build_native_mimic_fullbody_spec(
-        config_dict.create(disable_fingers=disable_fingers, model_name=model_name)
+        config_dict.create(
+            disable_fingers=disable_fingers,
+            model_name=model_name,
+            build_kwargs=dict(build_kwargs_items),
+            subject_profile=subject_profile,
+        )
     )
 
 
@@ -418,63 +427,71 @@ def build_native_mimic_fullbody_spec(config: config_dict.ConfigDict) -> mujoco.M
     Args:
         config: At least ``disable_fingers`` (see
             :func:`default_mimic_fullbody_config`); optionally ``model_name``, the
-            myo_sim model to load (default :data:`NATIVE_FULLBODY_MODEL`).
+            myo_sim model to load (default :data:`NATIVE_FULLBODY_MODEL`),
+            ``build_kwargs`` forwarded to ``myo_sim.load_spec``, and
+            ``subject_profile``.
 
     Returns:
         Edited, uncompiled MjSpec.
     """
+    bkw = dict(config.get("build_kwargs", {}) or {})
     return _native_fullbody_spec(
         bool(config.disable_fingers),
         str(config.get("model_name", NATIVE_FULLBODY_MODEL)),
+        tuple(sorted(bkw.items())),
+        config.get("subject_profile", None),
     )
 
 
 def _build_native_mimic_fullbody_spec(
     config: config_dict.ConfigDict,
 ) -> mujoco.MjSpec:
-    """Build a myo_sim-native Mimic-compatible full-body MjSpec.
-
-    Applies the same edits as :func:`build_mimic_fullbody_spec` (mimic
-    tracking sites, optional finger removal, muscle ctrlrange) to myo_sim's
-    own composed ``myofullbody`` model instead of the external
-    ``musclemimic_models`` MJCF. Every body :data:`FULLBODY_BODY2SITES_FOR_MIMIC`
-    needs (pelvis, lumbar1, head, and the 7 limb-segment pairs) already
-    exists in myo_sim's ``myofullbody`` under the same names.
-
-    This is NOT bit-exact parity with the external MuscleMimic codebase's
-    model (different muscle/mesh calibration) — checkpoints trained against
-    the real ``musclemimic_models`` MJCF are not guaranteed to transfer.
-    It exists so Mimic full-body envs remain usable without the optional
-    ``musclemimic_models`` dependency installed.
-
-    Args:
-        config: At least ``disable_fingers`` (see
-            :func:`default_mimic_fullbody_config`).
-
-    Returns:
-        Edited, uncompiled MjSpec.
-    """
+    """Build a myo_sim-native Mimic-compatible full-body MjSpec."""
+    import inspect
     import myo_sim
+    from myosuite.physics.compliant_plant import prepare_spec_for_plant
 
-    spec = myo_sim.load_spec(str(config.get("model_name", NATIVE_FULLBODY_MODEL)))
+    model_name = str(config.get("model_name", NATIVE_FULLBODY_MODEL))
+    bkw = dict(config.get("build_kwargs", {}) or {})
+    subject_profile = config.get("subject_profile", None)
+    sig = inspect.signature(myo_sim.load_spec)
+    if bkw and "build_kwargs" in sig.parameters:
+        spec = myo_sim.load_spec(model_name, build_kwargs=bkw)
+    else:
+        spec = myo_sim.load_spec(model_name)
+
+    welded_via_library = False
     if config.disable_fingers:
-        # From the spec: compiling here would leave its sizes stale after the deletions,
-        # and MjSpec.attach checks keyframes against those.
-        joint_pool = frozenset(joint.name for joint in spec.joints)
-        actuator_pool = frozenset(actuator.name for actuator in spec.actuators)
-        joint_tokens = tuple(
-            _translate_finger_token(t, joint_pool) for t in FINGER_JOINT_TOKENS
-        )
-        muscle_tokens = tuple(
-            _translate_finger_token(t, actuator_pool) for t in FINGER_MUSCLE_TOKENS
-        )
+        try:
+            from myo_sim.build.hand import weld_hand_fingers  # type: ignore[import-not-found]
+        except ImportError:
+            weld_hand_fingers = None
+        if callable(weld_hand_fingers):
+            weld_hand_fingers(spec, sides=("r", "l"), weld_wrist=False)
+            spec = _apply_mimic_fullbody_spec_changes(spec, False, (), ())
+            welded_via_library = True
+        else:
+            joint_pool = frozenset(joint.name for joint in spec.joints)
+            actuator_pool = frozenset(actuator.name for actuator in spec.actuators)
+            joint_tokens = tuple(
+                _translate_finger_token(t, joint_pool) for t in FINGER_JOINT_TOKENS
+            )
+            muscle_tokens = tuple(
+                _translate_finger_token(t, actuator_pool) for t in FINGER_MUSCLE_TOKENS
+            )
     else:
         joint_tokens = FINGER_JOINT_TOKENS
         muscle_tokens = FINGER_MUSCLE_TOKENS
 
-    return _apply_mimic_fullbody_spec_changes(
-        spec, bool(config.disable_fingers), joint_tokens, muscle_tokens
-    )
+    if not welded_via_library:
+        spec = _apply_mimic_fullbody_spec_changes(
+            spec, bool(config.disable_fingers), joint_tokens, muscle_tokens
+        )
+    if subject_profile is not None:
+        from myosuite.core.body_scaling import apply_subject_profile_to_spec
+
+        spec = apply_subject_profile_to_spec(spec, subject_profile)
+    return prepare_spec_for_plant(spec)
 
 
 def compile_mimic_fullbody_mjmodel(
@@ -535,6 +552,7 @@ def default_mimic_fullbody_config() -> config_dict.ConfigDict:
         model_disableflags=int(mujoco.mjtDisableBit.mjDSBL_EULERDAMP),
         model_path=None,
         model_version=None,
+        subject_profile=None,
         disable_fingers=True,
         arena_memory=MIMIC_FULLBODY_ARENA_BYTES,
         nconmax=4096,

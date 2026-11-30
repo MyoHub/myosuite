@@ -97,14 +97,25 @@ def _model_names(names: Sequence[str], info: ModelInfo) -> list[str]:
 
 
 def load_clip(
-    path: str, info: ModelInfo, R_off: np.ndarray
+    path: str,
+    info: ModelInfo,
+    R_off: np.ndarray,
+    *,
+    allow_missing_joints: bool = False,
 ) -> tuple[float, np.ndarray, np.ndarray, np.ndarray]:
-    """``(fps, root_pos (T,3), root_quat (T,4) of the free-joint body, indep. joints (T,J))``."""
+    """``(fps, root_pos (T,3), root_quat (T,4) of the free-joint body, indep. qpos cols (T,Q_indep))``."""
     data = np.load(path, allow_pickle=False)
     names = _model_names(data["joint_names"], info)
     missing = [n for n in info.indep_names if n not in names]
-    if missing:
-        raise ValueError(f"{path}: no data for joints {missing}")
+    if missing and not allow_missing_joints:
+        raise ValueError(f"{path}: missing independent joints {missing}")
+    matched = [n for n in info.indep_names if n in names]
+    if not matched and info.indep_names:
+        raise ValueError(
+            f"{path}: no independent joints matched model joints {info.indep_names}"
+        )
+
+    m = info.m
     if "qpos" not in data.files:
         q = np.asarray(data["joint_pos"], np.float64)
         if q.shape[1] != len(names):
@@ -112,11 +123,19 @@ def load_clip(
                 f"{path}: {q.shape[1]} joint columns for {len(names)} names"
             )
         R = mt.quat_to_mat(np, np.asarray(data["root_quat"], np.float64)) @ R_off.T
+        T_len = len(q)
+        q_indep = np.tile(info.qpos0[info.indep_qadr], (T_len, 1))
+        col = 0
+        for jid, jname in zip(info.indep_ids, info.indep_names, strict=True):
+            w = 4 if m.jnt_type[jid] == mujoco.mjtJoint.mjJNT_BALL else 1
+            if jname in names and w == 1:
+                q_indep[:, col] = q[:, names.index(jname)]
+            col += w
         return (
             float(data["fps"]),
             np.asarray(data["root_pos"], np.float64),
             mt.mat_to_quat(np, R),
-            q[:, [names.index(n) for n in info.indep_names]],
+            q_indep,
         )
     free = int(mujoco.mjtJoint.mjJNT_FREE)
     types = (
@@ -135,11 +154,22 @@ def load_clip(
     if "split_points" in data.files and len(data["split_points"]) != 2:
         raise ValueError(f"{path}: several trajectories in one file")
     quat = qpos[:, 3:7] / np.linalg.norm(qpos[:, 3:7], axis=-1, keepdims=True)
+    T_len = len(qpos)
+    q_indep = np.tile(info.qpos0[info.indep_qadr], (T_len, 1))
+    col = 0
+    for jid, jname in zip(info.indep_ids, info.indep_names, strict=True):
+        w = 4 if m.jnt_type[jid] == mujoco.mjtJoint.mjJNT_BALL else 1
+        if jname in names:
+            idx_c = names.index(jname)
+            w_c = QPOS_WIDTH[int(types[idx_c])]
+            if w_c == w:
+                q_indep[:, col : col + w] = qpos[:, adr[idx_c] : adr[idx_c] + w]
+        col += w
     return (
         float(data["frequency"]),
         qpos[:, :3].copy(),
         np.where(quat[:, :1] < 0, -quat, quat),
-        qpos[:, [adr[names.index(n)] for n in info.indep_names]],
+        q_indep,
     )
 
 
@@ -174,9 +204,11 @@ def _angular_velocity(R: np.ndarray, dt: float) -> np.ndarray:
 
 def _process_clip(
     path: str, m: mujoco.MjModel, info: ModelInfo, R_off: np.ndarray,
-    tracked: np.ndarray, dt: float,
+    tracked: np.ndarray, dt: float, allow_missing_joints: bool = False,
 ) -> dict[str, np.ndarray]:  # fmt: skip
-    fps, p, quat, j = load_clip(path, info, R_off)
+    fps, p, quat, j = load_clip(
+        path, info, R_off, allow_missing_joints=allow_missing_joints
+    )
     T_src = p.shape[0]
     if T_src < 2:
         raise ValueError(f"{path}: a clip needs at least two frames")
@@ -186,11 +218,34 @@ def _process_clip(
     t = np.arange(n) * dt * fps
     i0 = np.minimum(np.floor(t).astype(np.int64), T_src - 2)
     a = np.clip(t - i0, 0.0, 1.0)[:, None]
+    j_src = j
     p = p[i0] * (1 - a) + p[i0 + 1] * a
-    j = j[i0] * (1 - a) + j[i0 + 1] * a
+    j = j_src[i0] * (1 - a) + j_src[i0 + 1] * a
     quat = _slerp(quat[i0], quat[i0 + 1], a[:, 0])
     R = mt.quat_to_mat(np, quat)
-    v, w, jd = _gradient(p, dt), _angular_velocity(R, dt), _gradient(j, dt)
+    v, w = _gradient(p, dt), _angular_velocity(R, dt)
+    if len(info.indep_qadr) == len(info.indep_dadr):
+        jd = _gradient(j, dt)
+    else:
+        # Mixed scalar + ball joints (e.g. v1 acromioclavicular_r/l)
+        jd_parts = []
+        q_col = 0
+        for jid in info.indep_ids:
+            if m.jnt_type[jid] == mujoco.mjtJoint.mjJNT_BALL:
+                qb = _slerp(
+                    j_src[i0, q_col : q_col + 4],
+                    j_src[i0 + 1, q_col : q_col + 4],
+                    a[:, 0],
+                )
+                j[:, q_col : q_col + 4] = qb
+                Rb_j = mt.quat_to_mat(np, qb)
+                wb_j = _angular_velocity(Rb_j, dt)
+                jd_parts.append((Rb_j.swapaxes(-1, -2) @ wb_j[..., None])[..., 0])
+                q_col += 4
+            else:
+                jd_parts.append(_gradient(j[:, q_col : q_col + 1], dt))
+                q_col += 1
+        jd = np.concatenate(jd_parts, axis=-1) if jd_parts else np.zeros((n, 0))
     w_body = (R.swapaxes(-1, -2) @ w[..., None])[..., 0]
 
     def full_state(q: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
@@ -316,21 +371,9 @@ class MotionLib:
 def build_motion_lib(
     files: Sequence[str], m: mujoco.MjModel, tracked: Sequence[str], dt: float,
     bin_s: float = 1.0, workers: int = 1, cache_dir: str | os.PathLike = "",
+    *, allow_missing_joints: bool = False,
 ) -> MotionLib:  # fmt: skip
-    """Load, resample and process clips on the body model *m*.
-
-    Args:
-        files: Clip files.
-        m: The body (or scene) model.
-        tracked: Tracked body names, the one welded to the root first.
-        dt: Control step.
-        bin_s: Reset bin length in seconds.
-        workers: Threads processing clips (MuJoCo releases the GIL).
-        cache_dir: Optional persistent data cache; empty disables disk caching.
-
-    Returns:
-        The library.
-    """
+    """Load, resample and process clips on the body model *m*."""
     if not files:
         raise ValueError("no motion clips")
     if isinstance(workers, bool) or not isinstance(workers, int) or workers < 1:
@@ -341,14 +384,18 @@ def build_motion_lib(
         raise ValueError("at least one tracked body is required")
     files = tuple(str(Path(f).resolve()) for f in files)
     if not cache_dir:
-        return _build_motion_lib(files, m, tracked, dt, bin_s, workers)
+        return _build_motion_lib(
+            files, m, tracked, dt, bin_s, workers, allow_missing_joints
+        )
     key = _motion_key(files, m, tracked, dt, bin_s)
-    return _load_or_build(key, files, m, tracked, dt, bin_s, workers, cache_dir)
+    return _load_or_build(
+        key, files, m, tracked, dt, bin_s, workers, cache_dir, allow_missing_joints
+    )
 
 
 def _build_motion_lib(
     files: Sequence[str], m: mujoco.MjModel, tracked: Sequence[str], dt: float,
-    bin_s: float, workers: int,
+    bin_s: float, workers: int, allow_missing_joints: bool = False,
 ) -> MotionLib:  # fmt: skip
     from myosuite.biomechanics.retarget import read_refit_meta  # noqa: PLC0415
 
@@ -360,7 +407,13 @@ def _build_motion_lib(
             f"the first tracked body {tracked[0]!r} must be welded to the root"
         )
     work = functools.partial(
-        _process_clip, m=m, info=info, R_off=R_off, tracked=ids, dt=dt
+        _process_clip,
+        m=m,
+        info=info,
+        R_off=R_off,
+        tracked=ids,
+        dt=dt,
+        allow_missing_joints=allow_missing_joints,
     )
     if workers == 1:
         clips = list(map(work, files))
@@ -572,6 +625,7 @@ def _write_cache(path: Path, key: str, lib: MotionLib) -> None:
 def _load_or_build(
     key: str, files: Sequence[str], m: mujoco.MjModel, tracked: Sequence[str],
     dt: float, bin_s: float, workers: int, cache_dir: str | os.PathLike,
+    allow_missing_joints: bool = False,
 ) -> MotionLib:  # fmt: skip
     path = (
         Path(cache_dir).expanduser() / f"motion-v{_CACHE_SCHEMA}-{key}.npz"
@@ -582,7 +636,7 @@ def _load_or_build(
         cached = _read_cache(path, key, m, tracked, files, dt, bin_s)
         if cached is not None:
             return cached
-    lib = _build_motion_lib(files, m, tracked, dt, bin_s, workers)
+    lib = _build_motion_lib(files, m, tracked, dt, bin_s, workers, allow_missing_joints)
     if _motion_key(files, m, tracked, dt, bin_s) != key:
         raise RuntimeError("motion inputs changed during preprocessing; retry loading")
     if path is not None:
@@ -593,6 +647,7 @@ def _load_or_build(
 def write_synthetic_clip(
     path: str | os.PathLike, m: mujoco.MjModel, seconds: float, speed: float,
     amp: float, seed: int, climb: float = 0.0, model_name: str = "myofullbody",
+    *, subject_profile: Any = None,
 ) -> None:  # fmt: skip
     """A clip for tests: the default pose moving along x at *speed* (and up at *climb*),
     each independent joint oscillating by *amp* of its half range at 1 Hz, sampled at
@@ -612,13 +667,20 @@ def write_synthetic_clip(
     qpos[:, 2] += climb * t
     rng = np.random.default_rng(seed)
     for j in ModelInfo(m).indep_ids:
+        if m.jnt_type[j] == mujoco.mjtJoint.mjJNT_BALL:
+            continue
         adr, (lo, hi) = m.jnt_qposadr[j], m.jnt_range[j]
         wave = amp * 0.5 * (hi - lo) * np.sin(2 * np.pi * t + rng.uniform(0, 2 * np.pi))
         qpos[:, adr] = np.clip(m.qpos0[adr] + wave, lo, hi)
     names = np.array([m.joint(j).name for j in range(m.njnt)])
-    meta = {"source": "synthetic", "model": model_name,
-            "model_version": model_version(model_name),
-            "model_fingerprint": kinematic_fingerprint(model_name)}  # fmt: skip
+    meta = {
+        "source": "synthetic",
+        "model": model_name,
+        "model_version": model_version(model_name),
+        "model_fingerprint": kinematic_fingerprint(
+            model_name, subject_profile=subject_profile
+        ),
+    }
     np.savez(
         Path(path), qpos=qpos, joint_names=names, jnt_type=m.jnt_type, frequency=fps,
         **{REFIT_META_KEY: np.array(json.dumps(meta))},
@@ -628,6 +690,7 @@ def write_synthetic_clip(
 def load_motion_lib(
     clips: str, root: str, model: str, self_collisions: bool, dt: float, bin_s: float,
     *, workers: int = 1, cache_dir: str | os.PathLike = "",
+    strict_refit_meta: bool = True, subject_profile: Any = None,
 ) -> MotionLib:  # fmt: skip
     """The (cached) library of a :class:`~.config.MotionCfg` on a task model.
 
@@ -640,6 +703,9 @@ def load_motion_lib(
         bin_s: Reset bin length.
         workers: Threads preprocessing clips.
         cache_dir: Optional directory for persistent, data-only NumPy archives.
+        strict_refit_meta: Enforce exact model/fingerprint metadata match (disable to
+            load cross-model or legacy joint-subset clips).
+        subject_profile: Optional ``myo_sim`` cohort name or ``SubjectProfile``.
 
     Repeated calls whose clip files keep their size, modification time and inode reuse
     the clips' content key without reading them.
@@ -667,25 +733,53 @@ def load_motion_lib(
     stamps = tuple(
         (f, s.st_size, s.st_mtime_ns, s.st_ino) for f, s in zip(files, stats)
     )
-    key = _checked_motion_key(stamps, model, self_collisions, dt, bin_s)
-    scene = compiled_scene(model, self_collisions)
+    scene = compiled_scene(model, self_collisions, subject_profile=subject_profile)
     tracked = model_cfg(model).tracked_bodies
     directory = str(Path(cache_dir).expanduser().resolve()) if cache_dir else ""
-    return _cached_motion_lib(key, files, scene, tracked, dt, bin_s, workers, directory)
+    try:
+        hash(subject_profile)
+    except TypeError:
+        key = _compute_checked_motion_key(
+            stamps,
+            model,
+            self_collisions,
+            dt,
+            bin_s,
+            strict_refit_meta,
+            subject_profile,
+        )
+    else:
+        key = _checked_motion_key(
+            stamps,
+            model,
+            self_collisions,
+            dt,
+            bin_s,
+            strict_refit_meta,
+            subject_profile,
+        )
+    return _cached_motion_lib(
+        key,
+        files,
+        scene,
+        tracked,
+        dt,
+        bin_s,
+        workers,
+        directory,
+        not strict_refit_meta,
+    )
 
 
-@functools.lru_cache(maxsize=8)
-def _checked_motion_key(
-    stamps: tuple[tuple[str, int, int, int], ...], model: str, self_collisions: bool,
-    dt: float, bin_s: float,
-) -> str:  # fmt: skip
-    """Refit-metadata check and content key of the clips, once per set of file stamps.
-
-    Hashing reads every clip (about 9 ms per 0.7 MB), which each env paid again before
-    it could reuse the library in memory. A stamp is a file's path, size, modification
-    time and inode (Python's bytecode cache checks size and modification time): an
-    edited clip gets a new stamp and is checked and hashed again.
-    """
+def _compute_checked_motion_key(
+    stamps: tuple[tuple[str, int, int, int], ...],
+    model: str,
+    self_collisions: bool,
+    dt: float,
+    bin_s: float,
+    strict_refit_meta: bool = True,
+    subject_profile: Any = None,
+) -> str:
     from myosuite.biomechanics.retarget import check_refit_meta  # noqa: PLC0415
 
     from myosuite.envs.tasks.mimic.tracking.models import (
@@ -696,16 +790,39 @@ def _checked_motion_key(
     )
 
     files = tuple(stamp[0] for stamp in stamps)
-    version, fingerprint = model_version(model), kinematic_fingerprint(model)
-    for f in files:
-        check_refit_meta(f, model, version, fingerprint)
-    scene = compiled_scene(model, self_collisions)
+    if strict_refit_meta:
+        version = model_version(model)
+        fingerprint = kinematic_fingerprint(model, subject_profile=subject_profile)
+        for f in files:
+            check_refit_meta(f, model, version, fingerprint)
+    scene = compiled_scene(model, self_collisions, subject_profile=subject_profile)
     return _motion_key(files, scene, model_cfg(model).tracked_bodies, dt, bin_s)
+
+
+@functools.lru_cache(maxsize=8)
+def _checked_motion_key(
+    stamps: tuple[tuple[str, int, int, int], ...], model: str, self_collisions: bool,
+    dt: float, bin_s: float, strict_refit_meta: bool = True,
+    subject_profile: Any = None,
+) -> str:  # fmt: skip
+    """Refit-metadata check and content key of the clips, once per set of file stamps."""
+    return _compute_checked_motion_key(
+        stamps,
+        model,
+        self_collisions,
+        dt,
+        bin_s,
+        strict_refit_meta,
+        subject_profile,
+    )
 
 
 @functools.lru_cache(maxsize=2)
 def _cached_motion_lib(
     key: str, files: tuple[str, ...], m: mujoco.MjModel, tracked: tuple[str, ...],
     dt: float, bin_s: float, workers: int, cache_dir: str,
+    allow_missing_joints: bool = False,
 ) -> MotionLib:  # fmt: skip
-    return _load_or_build(key, files, m, tracked, dt, bin_s, workers, cache_dir)
+    return _load_or_build(
+        key, files, m, tracked, dt, bin_s, workers, cache_dir, allow_missing_joints
+    )
