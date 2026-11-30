@@ -745,7 +745,8 @@ def _cpu_target_velocity(env) -> np.ndarray | None:
     """Target planar velocity of a CPU walking env (``None`` if it has none)."""
     env = env.unwrapped
     if hasattr(env, "target_y_vel"):
-        return np.array([env.target_x_vel, env.target_y_vel])
+        # the walk tasks measure velocity with the sign flipped (the model faces -y)
+        return -np.array([env.target_x_vel, env.target_y_vel])
     return None
 
 
@@ -770,7 +771,8 @@ def _mjlab_velocity_fn(env):
         if p.default is not inspect.Parameter.empty
     } | dict(term.params)
     if "target_y_vel" in params:
-        velocity = np.array([params["target_x_vel"], params["target_y_vel"]])
+        # as on the CPU: target in the walk tasks' flipped frame (the model faces -y)
+        velocity = -np.array([params["target_x_vel"], params["target_y_vel"]])
         return lambda i: velocity
     if "command_name" in params and "target_speed" in params:  # directional walks
         name, speed = params["command_name"], params["target_speed"]
