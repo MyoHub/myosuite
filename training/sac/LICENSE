@@ -6,8 +6,8 @@ under the Apache License, Version 2.0 (Copyright (c) MyoSuite Authors; full
 license text included below).
 
 --------------------------------------------------------------------------------
-Unit-norm inverted-residual blocks and truncated-Zeta temporal action-noise
-repetition in `myosuite_sac/networks.py` are adapted from
+Hyperspherical RMS feature normalization (`HypersphereNorm`) and truncated-Zeta
+temporal action-noise repetition in `myosuite_sac/networks.py` are adapted from
 https://github.com/Holiday-Robot/FlashSAC (Kim, Lee et al., 2026):
 
 MIT License

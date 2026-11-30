@@ -9,6 +9,7 @@ description = "Canonical high-throughput distributional Soft Actor-Critic (SAC) 
 readme = "README.md"
 requires-python = ">=3.10"
 license = { file = "LICENSE" }
+# Uses myosuite.utils.{deployment_manifest,export_onnx}; install MyoSuite from the same checkout (or dev) first.
 dependencies = [
     "myosuite",
     "numpy",

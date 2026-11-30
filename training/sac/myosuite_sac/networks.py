@@ -235,6 +235,12 @@ class SACActor(nn.Module):
         dones: torch.Tensor | None = None,
         deterministic: bool = False,
     ) -> torch.Tensor:
+        """Sample rollout actions on-device.
+
+        ``self.expl_scales`` intentionally modulates both per-actuator DEM softmax
+        concentration (when ``use_dem=True``) and the per-environment overall Gaussian
+        exploration radius (whether ``use_dem`` is enabled or disabled).
+        """
         if deterministic:
             return self.deterministic_action(obs)
         if dones is not None:

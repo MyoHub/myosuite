@@ -79,6 +79,29 @@ def test_nstep_replay_buffer_and_normalizer() -> None:
     assert y.shape == (32, 6)
     assert int(norm.count.item()) == 32
 
+    rb_one = SimpleReplayBuffer(
+        n_env=2, buffer_size=8, n_obs=4, n_act=2, n_steps=3, gamma=0.9
+    )
+    rb_one.extend(
+        {
+            "observations": torch.ones(2, 4),
+            "actions": torch.zeros(2, 2),
+            "next": {
+                "observations": torch.full((2, 4), 2.0),
+                "rewards": torch.full((2,), 5.0),
+                "truncations": torch.zeros(2, dtype=torch.long),
+                "dones": torch.zeros(2, dtype=torch.long),
+            },
+        }
+    )
+    b_one = rb_one.sample(batch_per_env=2)
+    np.testing.assert_allclose(
+        b_one["next"]["effective_n_steps"].numpy(), np.ones(4, dtype=np.float32)
+    )
+    np.testing.assert_allclose(
+        b_one["next"]["rewards"].numpy(), np.full(4, 5.0, dtype=np.float32)
+    )
+
     rb = SimpleReplayBuffer(
         n_env=2, buffer_size=8, n_obs=4, n_act=2, n_steps=3, gamma=0.9
     )
@@ -118,6 +141,18 @@ def test_dimension_adaptive_sizing_and_alpha_scaling(tmp_path: Path) -> None:
             )
         )
 
+    with pytest.raises(ValueError, match="policy_frequency"):
+        train_sac(
+            SACConfig(
+                env_id="myoFingerReachFixed-v0",
+                backend="cpu",
+                policy_frequency=0,
+                max_global_steps=2,
+                eval_episodes=0,
+                export_onnx=False,
+            )
+        )
+
     run_dir = tmp_path / "adaptive_low_dof"
     summary = train_sac(
         SACConfig(
@@ -129,8 +164,9 @@ def test_dimension_adaptive_sizing_and_alpha_scaling(tmp_path: Path) -> None:
             max_global_steps=4,
             buffer_size=16,
             batch_size=2,
-            learning_starts=2,
-            num_updates=1,
+            learning_starts=0,
+            num_updates=2,
+            policy_frequency=1,
             alpha_init=0.05,
             scale_alpha_by_action_dim=True,
             target_sigma=0.15,
@@ -140,6 +176,7 @@ def test_dimension_adaptive_sizing_and_alpha_scaling(tmp_path: Path) -> None:
         )
     )
     assert summary["updates"] > 0
+    assert summary["last_actor_loss"] != 0.0
     cfg_saved = json.loads((run_dir / "config.json").read_text(encoding="utf-8"))
     ckpt = torch.load(
         run_dir / "model_final.pt", map_location="cpu", weights_only=False

@@ -155,7 +155,10 @@ class SimpleReplayBuffer(nn.Module):
     @torch.no_grad()
     def sample(self, batch_per_env: int) -> dict[str, Any]:
         """Sample ``n_env * batch_per_env`` transitions with n-step discounted returns."""
-        if self.n_steps == 1:
+        if self.ptr <= 0:
+            raise RuntimeError("Cannot sample from an empty replay buffer (ptr=0)")
+        n_steps_cur = min(self.n_steps, self.ptr)
+        if n_steps_cur == 1:
             indices = torch.randint(
                 0,
                 min(self.buffer_size, self.ptr),
@@ -204,7 +207,7 @@ class SimpleReplayBuffer(nn.Module):
                     device=self.device,
                 )
             else:
-                max_start_idx = max(1, self.ptr - self.n_steps + 1)
+                max_start_idx = max(1, self.ptr - n_steps_cur + 1)
                 indices = torch.randint(
                     0,
                     max_start_idx,
@@ -225,17 +228,17 @@ class SimpleReplayBuffer(nn.Module):
                 .float()
             )
 
-            seq_offsets = torch.arange(self.n_steps, device=self.device).view(1, 1, -1)
+            seq_offsets = torch.arange(n_steps_cur, device=self.device).view(1, 1, -1)
             all_indices = (indices.unsqueeze(-1) + seq_offsets) % self.buffer_size
 
             all_rewards = torch.gather(
-                self.rewards.unsqueeze(-1).expand(-1, -1, self.n_steps), 1, all_indices
+                self.rewards.unsqueeze(-1).expand(-1, -1, n_steps_cur), 1, all_indices
             )
             all_dones = torch.gather(
-                self.dones.unsqueeze(-1).expand(-1, -1, self.n_steps), 1, all_indices
+                self.dones.unsqueeze(-1).expand(-1, -1, n_steps_cur), 1, all_indices
             )
             all_truncations = torch.gather(
-                self.truncations.unsqueeze(-1).expand(-1, -1, self.n_steps),
+                self.truncations.unsqueeze(-1).expand(-1, -1, n_steps_cur),
                 1,
                 all_indices,
             )
@@ -248,7 +251,7 @@ class SimpleReplayBuffer(nn.Module):
             effective_n_steps_2d = done_masks.sum(dim=2)
 
             discounts = torch.pow(
-                self.gamma, torch.arange(self.n_steps, device=self.device)
+                self.gamma, torch.arange(n_steps_cur, device=self.device)
             )
             n_step_rewards = (all_rewards * done_masks * discounts.view(1, 1, -1)).sum(
                 dim=2
@@ -257,10 +260,10 @@ class SimpleReplayBuffer(nn.Module):
             first_done = torch.argmax((all_dones > 0).float(), dim=2)
             first_trunc = torch.argmax((all_truncations > 0).float(), dim=2)
             first_done = torch.where(
-                all_dones.sum(dim=2) == 0, self.n_steps - 1, first_done
+                all_dones.sum(dim=2) == 0, n_steps_cur - 1, first_done
             )
             first_trunc = torch.where(
-                all_truncations.sum(dim=2) == 0, self.n_steps - 1, first_trunc
+                all_truncations.sum(dim=2) == 0, n_steps_cur - 1, first_trunc
             )
             final_indices = torch.minimum(first_done, first_trunc)
             final_next_obs_indices = torch.gather(

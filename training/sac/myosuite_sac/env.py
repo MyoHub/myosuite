@@ -29,10 +29,18 @@ def scale_unit_actions(
 def _bounds_from_term_cfg(
     cfg: Any, dim: int, unwrapped: Any, device: torch.device
 ) -> tuple[torch.Tensor, torch.Tensor]:
-    if getattr(cfg, "action_mode", None) == "excitation":
+    action_mode = getattr(cfg, "action_mode", None)
+    if action_mode == "excitation":
         return (
             torch.zeros(dim, dtype=torch.float32, device=device),
             torch.ones(dim, dtype=torch.float32, device=device),
+        )
+    if action_mode in ("sigmoid", "direct") or (
+        type(cfg).__name__ == "SARMuscleActivationActionCfg"
+    ):
+        return (
+            torch.full((dim,), -1.0, dtype=torch.float32, device=device),
+            torch.full((dim,), 1.0, dtype=torch.float32, device=device),
         )
     if hasattr(cfg, "normalize_act") and not bool(cfg.normalize_act):
         entity = unwrapped.scene[cfg.entity_name]

@@ -1,5 +1,6 @@
-# Copyright (c) 2026 Holiday Robotics (unit-sphere parameter normalization and warmup-cosine
-# schedule adapted under MIT License; see training/sac/LICENSE).
+# Copyright (c) 2026 Holiday Robotics (hyperspherical RMS feature normalization,
+# warmup-cosine LR schedule, and truncated-Zeta noise repetition adapted under MIT
+# License; see training/sac/LICENSE).
 # Copyright (c) 2026 FastDSAC authors and EIT-EAST-Lab (continuous Gaussian distributional
 # Huber critic update and DEM entropy regularization adapted under MIT License; see
 # training/sac/LICENSE).
@@ -265,6 +266,8 @@ def train_sac(cfg: SACConfig) -> dict[str, Any]:
         )
     if cfg.num_steps < 1:
         raise ValueError(f"Expected num_steps >= 1, got {cfg.num_steps}")
+    if cfg.policy_frequency < 1:
+        raise ValueError(f"Expected policy_frequency >= 1, got {cfg.policy_frequency}")
     if not (0.0 < cfg.lr_end_factor <= 1.0):
         raise ValueError(f"Expected 0 < lr_end_factor <= 1.0, got {cfg.lr_end_factor}")
 
@@ -643,7 +646,7 @@ def train_sac(cfg: SACConfig) -> dict[str, Any]:
             dones = next_dones
 
             if global_step >= cfg.learning_starts:
-                for upd_idx in range(cfg.num_updates):
+                for _upd_idx in range(cfg.num_updates):
                     raw_batch = rb.sample(batch_per_env)
                     if obs_normalizer is not None:
                         with torch.no_grad():
@@ -655,11 +658,7 @@ def train_sac(cfg: SACConfig) -> dict[str, Any]:
                             )
                     last_qf_loss, last_q_mean = _update_critic(raw_batch)
                     updates += 1
-                    if cfg.num_updates > 1:
-                        should_update_actor = (upd_idx % cfg.policy_frequency) == 1
-                    else:
-                        should_update_actor = (global_step % cfg.policy_frequency) == 0
-                    if should_update_actor:
+                    if (updates % cfg.policy_frequency) == 0:
                         last_actor_loss, alpha_t = _update_actor_and_alpha(raw_batch)
                         last_alpha = alpha_t.squeeze(0)
 
