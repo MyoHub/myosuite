@@ -19,8 +19,14 @@ Changes since **v3.1.0**.
   `myoLegWalk-v0` and the rough, hilly and stairs walks along +y; the tasks reward walking along -y (the model faces
   -y and their `com_vel` is sign-flipped). The arrow now points along the walking direction on both backends.
 
+* **Small-batch warning in `scripts/train_mjlab.py` ([#966]).** It warned only for `--env.scene.num-envs` <= 8, so
+  a run with 16 envs x 48 steps (768 transitions per PPO update) trained silently and did not reproduce the
+  `myoLegWalk-v0` baseline. It now warns whenever `num_envs * num_steps_per_env` is below 1024 x 24, the smallest
+  documented setup.
+
 [#963]: https://github.com/MyoHub/myosuite/pull/963
 [#964]: https://github.com/MyoHub/myosuite/pull/964
+[#966]: https://github.com/MyoHub/myosuite/pull/966
 
 ## [3.1.0] - 2026-11-11
 
