@@ -2,7 +2,27 @@
 
 All notable changes to this project are documented in this file.
 
-## [3.1.0] - unreleased
+## [3.1.1] - unreleased
+
+Changes since **v3.1.0**.
+
+### Changed
+
+* **`myoLegWalk-v0` baseline for the 3.1 reset ([#963]).** The `v3.1` / `v3.1.0` tags of the baselines repo hold
+  `model_1360.pt`, trained on 3.1.0 from the coupled-knee reset (100% mean-action success on seeds 0-4, mjlab and
+  CPU). It replaces `model_3000.pt`, which falls from that reset and stays under `v3.0`;
+  `docs/baseline_checkpoints.md` lists the new checkpoint.
+
+### Fixed
+
+* **Walk target-velocity arrow ([#964]).** `scripts/eval_mjlab_policy.py` drew the target velocity of
+  `myoLegWalk-v0` and the rough, hilly and stairs walks along +y; the tasks reward walking along -y (the model faces
+  -y and their `com_vel` is sign-flipped). The arrow now points along the walking direction on both backends.
+
+[#963]: https://github.com/MyoHub/myosuite/pull/963
+[#964]: https://github.com/MyoHub/myosuite/pull/964
+
+## [3.1.0] - 2026-11-11
 
 Changes since **v3.0.0** (2026-10-07). `git log v3.0.0..v3.1.0` has the full commit list.
 
