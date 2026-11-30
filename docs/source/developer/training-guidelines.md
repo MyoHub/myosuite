@@ -14,6 +14,16 @@ Each method should be a self-contained Python project with its own `pyproject.to
 
 Do not add method-specific training dependencies to the root MyoSuite `pyproject.toml`.
 
+## Canonical method names and iterative evolution
+
+Use generic, family-level names for general-purpose learning algorithms rather than paper-specific or MyoSuite-prefixed names — for example `training/sac/`, `training/ppo/`, and `training/td3/` (rather than `training/flash_sac/`, `training/fast_dsac/`, `training/fast_td3/`, or `training/myo_sac/`). Reserve separate `training/<method>/` directories for fundamentally distinct paradigms whose training loop, model structure, or dependencies do not belong to an existing family (for example world-model imagination in `training/supermimic/`).
+
+Each canonical trainer should maintain one cohesive implementation exposing only essential parameters, without carrying presets or switches solely to replicate external repositories 1:1. When a new variant of an existing family (such as a new SAC, TD3, or PPO improvement) appears:
+
+1. Implement and benchmark it privately or on a separate fork/branch against the current canonical `training/<family>/` baseline.
+2. If it yields a clear improvement in policy quality, sample efficiency, stability, or training speed on MyoSuite tasks, identify the key mechanisms responsible and merge those features into the canonical trainer (updating upstream attribution and license notices per [Attribution and licensing](#attribution-and-licensing)).
+3. Introduce a larger rework of `training/<family>/` or a separate `training/<method>/` package only when the required changes are too structural or the algorithm is too different to integrate cleanly.
+
 ## Dependency isolation
 
 Different methods may require incompatible versions of PyTorch, JAX, mjlab, or other research dependencies. Do not assume training methods can share one environment.
