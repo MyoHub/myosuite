@@ -1,0 +1,179 @@
+# Copyright (c) MyoSuite Authors. All rights reserved.
+#
+# This source code is licensed under the Apache 2 license found in the
+# LICENSE file in the root directory of this source tree.
+"""Network, CPU smoke, ONNX and CLI tests for ``myosuite_td3``."""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+import numpy as np
+import pytest
+import torch
+
+from myosuite_td3.networks import Actor, Critic
+from myosuite_td3.reward import RewardNormalizer
+from myosuite_td3.train import TD3Config, cli, train_td3
+
+ELBOW = "myoElbowPose1D6MRandom-v0"
+
+
+@pytest.mark.tier1
+def test_actor_bounds_and_per_env_noise_redraw() -> None:
+    torch.manual_seed(0)
+    actor = Actor(n_obs=5, n_act=3, num_envs=4, hidden_dim=32, std_min=0.1, std_max=0.3)
+    obs = torch.randn(4, 5)
+    assert actor(obs).shape == (4, 3)
+    scales = actor.noise_scales.clone()
+    assert bool(((scales >= 0.1) & (scales <= 0.3)).all())
+    act = actor.explore(obs, dones=torch.tensor([1, 0, 0, 0]))
+    assert bool((act.abs() <= 1.0).all())
+    assert torch.equal(actor.noise_scales[1:], scales[1:])  # only env 0 redraws
+
+
+@pytest.mark.tier1
+def test_projection_is_a_distribution_and_shifts_by_reward() -> None:
+    torch.manual_seed(0)
+    critic = Critic(
+        n_obs=4, n_act=2, num_atoms=11, v_min=-5.0, v_max=5.0, hidden_dim=32
+    )
+    obs, act = torch.randn(3, 4), torch.rand(3, 2) * 2 - 1
+    rewards = torch.tensor([1.0, -2.0, 100.0])
+    q1, q2 = critic.projection(
+        obs, act, rewards, bootstrap=torch.zeros(3), discount=torch.ones(3)
+    )
+    for proj in (q1, q2):
+        torch.testing.assert_close(proj.sum(dim=1), torch.ones(3))
+        # No bootstrap: all mass at the (clamped) reward.
+        torch.testing.assert_close(
+            critic.get_value(proj), torch.tensor([1.0, -2.0, 5.0])
+        )
+    # With bootstrap the expected value is r + discount * E[Z].
+    q1b, _ = critic.projection(
+        obs,
+        act,
+        torch.zeros(3),
+        bootstrap=torch.ones(3),
+        discount=torch.full((3,), 0.5),
+    )
+    expected = 0.5 * critic.get_value(torch.softmax(critic.qnet1(obs, act), dim=1))
+    torch.testing.assert_close(critic.get_value(q1b), expected, atol=1e-5, rtol=1e-5)
+
+
+@pytest.mark.tier1
+def test_reward_normalizer_bounds_scaled_returns() -> None:
+    norm = RewardNormalizer(num_envs=2, gamma=0.9, g_max=10.0)
+    for _ in range(200):
+        norm.update_stats(torch.tensor([-50.0, -30.0]), torch.zeros(2))
+    # |G| <= 500, so scaled returns stay within g_max = 10.
+    scaled_return = norm(torch.tensor(-50.0)) / (1.0 - 0.9)
+    assert abs(float(scaled_return)) <= 10.0 + 1e-4
+
+
+@pytest.mark.tier1
+def test_config_validation() -> None:
+    with pytest.raises(ValueError, match="v_min < 0 < v_max"):
+        train_td3(TD3Config(v_min=1.0, export_onnx=False))
+    with pytest.raises(ValueError, match="policy_frequency"):
+        train_td3(TD3Config(policy_frequency=0, export_onnx=False))
+
+
+@pytest.mark.tier2
+def test_cpu_smoke_writes_artifacts_and_onnx(tmp_path: Path) -> None:
+    pytest.importorskip("onnx")
+    ort = pytest.importorskip("onnxruntime")
+    run_dir = tmp_path / "run"
+    summary = train_td3(
+        TD3Config(
+            env_id=ELBOW,
+            run_dir=run_dir,
+            num_envs=2,
+            max_global_steps=60,
+            learning_starts=10,
+            batch_size=32,
+            buffer_size=64,
+            eval_episodes=1,
+            eval_every=30,
+            log_every=0,
+        )
+    )
+    assert summary["env_steps"] == 120
+    assert summary["updates"] == 2 * 50
+    assert [p["env_steps"] for p in summary["learning_curve"]] == [60, 120]
+    assert summary["eval_return"] is not None
+    for name in ("model_final.pt", "model_final.onnx", "summary.json", "manifest.json"):
+        assert (run_dir / name).is_file(), name
+    assert json.loads((run_dir / "summary.json").read_text())["method"] == "td3"
+
+    ckpt = torch.load(run_dir / "model_final.pt", weights_only=False)
+    actor = Actor(
+        n_obs=ckpt["obs_dim"], n_act=ckpt["act_dim"], num_envs=2, hidden_dim=256
+    )
+    actor.load_state_dict(ckpt["actor"])
+    assert ckpt["reward_normalizer"] is not None
+
+    obs = np.random.default_rng(0).normal(size=(4, ckpt["obs_dim"])).astype(np.float32)
+    onnx_act = ort.InferenceSession(str(run_dir / "model_final.onnx")).run(
+        None, {"obs": obs}
+    )[0]
+    assert onnx_act.shape == (4, 6)
+    assert bool((np.abs(onnx_act) <= 1.0 + 1e-6).all())
+
+
+@pytest.mark.tier2
+def test_cli_and_benchmark_harness(tmp_path: Path) -> None:
+    assert (
+        cli(
+            [
+                "--run-dir",
+                str(tmp_path / "cli"),
+                "--max-global-steps",
+                "20",
+                "--learning-starts",
+                "5",
+                "--eval-episodes",
+                "0",
+                "--no-export-onnx",
+                "--log-every",
+                "0",
+            ]
+        )
+        == 0
+    )
+    assert (tmp_path / "cli" / "summary.json").is_file()
+    assert not (tmp_path / "cli" / "model_final.onnx").exists()
+
+    import importlib.util
+
+    script = Path(__file__).resolve().parents[1] / "scripts" / "benchmark_ppo.py"
+    spec = importlib.util.spec_from_file_location("td3_benchmark_ppo", script)
+    assert spec is not None and spec.loader is not None
+    bench = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(bench)
+    out = tmp_path / "bench"
+    bench.main(
+        [
+            "--method", "td3", "--backend", "cpu", "--env-id", ELBOW,
+            "--num-envs", "2", "--env-steps", "40", "--eval-episodes", "1",
+            "--out-dir", str(out), "--learning-starts", "5", "--no-export-onnx",
+        ]
+    )  # fmt: skip
+    summary = json.loads((out / "cpu" / ELBOW / "td3_s1" / "summary.json").read_text())
+    assert summary["env_steps"] == 40
+    assert summary["eval_return"] is not None
+
+
+@pytest.mark.tier1
+def test_projection_keeps_mass_at_the_support_edges() -> None:
+    """Targets at or beyond ``v_min``/``v_max`` stay on the last atoms without losing mass."""
+    critic = Critic(
+        n_obs=2, n_act=1, num_atoms=101, v_min=-10.0, v_max=10.0, hidden_dim=16
+    )
+    obs, act = torch.zeros(2, 2), torch.zeros(2, 1)
+    q1, _ = critic.projection(
+        obs, act, torch.tensor([10.0, -1e6]), torch.zeros(2), torch.ones(2)
+    )
+    torch.testing.assert_close(q1.sum(dim=1), torch.ones(2))
+    torch.testing.assert_close(critic.get_value(q1), torch.tensor([10.0, -10.0]))
