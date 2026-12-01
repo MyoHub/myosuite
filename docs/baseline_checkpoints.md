@@ -155,11 +155,11 @@ baseline set.
 
 ### Baselines on MuJoCo 4.0
 
-All published baselines were trained and are validated on MuJoCo 3.x. On 4.0.1 (measured as in the table above):
+All published baselines were trained and are validated on MuJoCo 3.x. Only the ones below were evaluated on 4.0.1 (as in the table above); the others, e.g. the directional, stand and torso checkpoints, were not.
 
 | Baseline | On MuJoCo 4.0 | Cause |
 | --- | --- | --- |
-| `myoLegRoughTerrainWalk-v0` `model_4176.pt` | 48% -> 36% success (100 seeds, p ~ 0.09: weak evidence) | Capsule-heightfield contacts are computed more accurately in 4.0 |
+| `myoLegRoughTerrainWalk-v0` `model_4176.pt` | 48% -> 36% success (100 seeds, p ~ 0.09: weak evidence) | Most likely the more accurate capsule-heightfield contacts of 4.0; not isolated |
 | `onnx/chasetag_fbvs_baseline.onnx` | no longer tags an idle player within 600 steps | Most likely the moved muscle paths (side-site rule) of the full body; not isolated |
 | `myoArmReachRandom-v0` `model_4999.pt` | unchanged (74% both, 100 seeds) | |
 | `myoElbowPose1D6MRandom-v0`, `myoFingerReachRandom-v0`, `myoHandReachRandom-v0`, `myoHandPose3Fixed-v0`, `myoLegWalk-v0` | unchanged (20 seeds) | |
