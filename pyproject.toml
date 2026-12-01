@@ -233,6 +233,7 @@ markers = [
     "tier3: Performance, tutorials, and legacy integration tests.",
     "slow: Slow-running tests (benchmarks, long rollouts, or heavy external deps).",
     "legacy: Tests that exercise deprecated BaseV0/env_base paths or legacy-style APIs.",
+    "mujoco3_reference: Frozen MuJoCo 3 reference results; skipped on MuJoCo 4 (docs/baseline_checkpoints.md, 'Baselines on MuJoCo 4.0').",
     "mjlab: Tests in modules that use mjlab / MuJoCo Warp (set by conftest.py; CI runs them in their own job).",
 ]
 # A test module with no explicit `pytestmark = pytest.mark.tierN` is defaulted to
