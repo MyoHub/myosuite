@@ -18,7 +18,9 @@ speed profiles ``(T,)``, complementing the muscle-effort metrics in
 - :func:`discrete_frechet_alignment`, :func:`discrete_frechet_distance`, and
   :func:`compare_rollout_trajectories`: phase-free Discrete Fréchet bottleneck alignment
   (Eiter & Mannila, 1994) and multi-quantity rollout-to-reference trajectory comparison.
-  These use tslearn (``pip install 'myosuite[analysis]'``); its numba kernels compile on
+- :func:`dtw_alignment` and :func:`dtw_distance`: multidimensional Dynamic Time Warping with
+  an optional Sakoe-Chiba band (Sakoe & Chiba, 1978; Berndt & Clifford, 1994).
+  The Fréchet and DTW functions use tslearn (``pip install 'myosuite[analysis]'``); its numba kernels compile on
   the first call in each process.
 """
 
@@ -597,7 +599,7 @@ def _tslearn_metrics() -> ModuleType:
         from tslearn import metrics
     except ImportError as exc:
         raise ImportError(
-            "Discrete Fréchet metrics need tslearn: pip install 'myosuite[analysis]'."
+            "Fréchet and DTW metrics need tslearn: pip install 'myosuite[analysis]'."
         ) from exc
     return metrics
 
@@ -646,6 +648,92 @@ def discrete_frechet_distance(
     """
     x, y = _validate_trajectory_pair(seq_x, seq_y, zero_start=zero_start)
     return float(_tslearn_metrics().frechet(x, y))
+
+
+@dataclass(frozen=True)
+class DTWAlignment:
+    """Dynamic Time Warping alignment between two trajectories.
+
+    Attributes:
+        total_cost: Sum of Euclidean distances along the optimal warping path.
+        normalized_distance: Mean per-step Euclidean distance ``total_cost / len(path)``.
+        path: Integer index pairs of shape ``(K, 2)`` (``int64``) monotonically mapping
+            ``seq_x`` to ``seq_y`` from ``(0, 0)`` to ``(T1 - 1, T2 - 1)``.
+    """
+
+    total_cost: float
+    normalized_distance: float
+    path: np.ndarray
+
+
+def dtw_alignment(
+    seq_x: np.ndarray,
+    seq_y: np.ndarray,
+    *,
+    window: int | None = None,
+    zero_start: bool = False,
+) -> DTWAlignment:
+    """Align two trajectories with Dynamic Time Warping (Sakoe & Chiba, 1978).
+
+    The local cost is the Euclidean distance between samples, summed (not squared) along
+    the path. It is computed exactly in NumPy and passed to
+    ``tslearn.metrics.dtw_path_from_metric`` as a precomputed matrix.
+
+    Args:
+        seq_x: First trajectory of shape ``(T1, D)`` or ``(T1,)``.
+        seq_y: Second trajectory of shape ``(T2, D)`` or ``(T2,)``.
+        window: Optional non-negative Sakoe-Chiba radius in steps. For unequal lengths,
+            tslearn widens the band by ``abs(T1 - T2)`` so the endpoint stays reachable.
+            ``None`` leaves the alignment unconstrained.
+        zero_start: If ``True``, subtract each trajectory's initial sample prior to alignment.
+
+    Returns:
+        :class:`DTWAlignment` with total cost, path-length-normalized distance, and path.
+    """
+    if window is not None and int(window) < 0:
+        raise ValueError(f"window must be non-negative or None, got {window}")
+    x, y = _validate_trajectory_pair(seq_x, seq_y, zero_start=zero_start)
+    band = (
+        {}
+        if window is None
+        else {"global_constraint": "sakoe_chiba", "sakoe_chiba_radius": int(window)}
+    )
+    # Direct differences keep identical samples at exactly zero cost; scikit-learn's
+    # Euclidean kernel uses the dot-product expansion and leaves ~1e-10 residuals.
+    cost = np.linalg.norm(x[:, None, :] - y[None, :, :], axis=-1)
+    path, total = _tslearn_metrics().dtw_path_from_metric(
+        cost, metric="precomputed", **band
+    )
+    path_arr = np.asarray(path, dtype=np.int64)
+    return DTWAlignment(
+        total_cost=float(total),
+        normalized_distance=float(total) / float(len(path_arr)),
+        path=path_arr,
+    )
+
+
+def dtw_distance(
+    seq_x: np.ndarray,
+    seq_y: np.ndarray,
+    *,
+    window: int | None = None,
+    normalize: bool = True,
+    zero_start: bool = False,
+) -> float:
+    """Compute the scalar Dynamic Time Warping distance between two trajectories.
+
+    Args:
+        seq_x: First trajectory of shape ``(T1, D)`` or ``(T1,)``.
+        seq_y: Second trajectory of shape ``(T2, D)`` or ``(T2,)``.
+        window: Optional non-negative Sakoe-Chiba radius in steps (see :func:`dtw_alignment`).
+        normalize: Return the mean per-step distance instead of the total path cost.
+        zero_start: If ``True``, subtract each trajectory's initial sample prior to alignment.
+
+    Returns:
+        Non-negative DTW distance.
+    """
+    res = dtw_alignment(seq_x, seq_y, window=window, zero_start=zero_start)
+    return res.normalized_distance if normalize else res.total_cost
 
 
 def _resample_trajectory_linear(x: np.ndarray, target_len: int) -> np.ndarray:
@@ -733,6 +821,7 @@ def compare_rollout_trajectories(
 
 __all__ = [
     "CohortComparison",
+    "DTWAlignment",
     "EntityTrajectoryMetrics",
     "FrechetAlignment",
     "KinematicTrialSummary",
@@ -741,6 +830,8 @@ __all__ = [
     "dimensionless_squared_jerk",
     "discrete_frechet_alignment",
     "discrete_frechet_distance",
+    "dtw_alignment",
+    "dtw_distance",
     "endpoint_error",
     "energy_distance",
     "fitts_index_of_difficulty",
