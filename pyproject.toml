@@ -35,9 +35,11 @@ dependencies = [
     "pandas",
     "osqp",
     # 3.11 fixes a crash when reading tendon wrap targets on copied specs
-    # (google-deepmind/mujoco#3406); every recipe spec is a copy. 3.11+ ships no
-    # Intel (x86_64) macOS wheels, so Intel Macs are unsupported.
-    "mujoco>=3.11,<4",
+    # (google-deepmind/mujoco#3406); every recipe spec is a copy.
+    "mujoco>=3.11,<4; sys_platform != 'darwin' or platform_machine != 'x86_64'",
+    # Intel Macs stay on 3.10, the last release with x86_64 macOS wheels, and keep
+    # that crash; mink>=1.3 needs mujoco>=3.10.
+    "mujoco>=3.10,<3.11; sys_platform == 'darwin' and platform_machine == 'x86_64'",
     # Patched Pillow wheels require Python >=3.11; 3.10 retains known advisories.
     "Pillow>=13.0.0; python_version >= '3.11'",
     "Pillow>=12.3.0,<13; python_version < '3.11'",
@@ -89,9 +91,10 @@ examples = []
 capture = ["ezc3d>=1.5"]
 mjlab = [
     "torch>=2.13.0; python_version >= '3.10'",
-    # mjlab 1.4 and 1.5 pin MuJoCo 3.8 and 3.10, below the core floor.
-    "mjlab>=1.6.0; python_version >= '3.10' and python_version < '3.14'",
-    "mujoco-warp>=3.11.0,<4; python_version >= '3.10' and python_version < '3.14'",
+    # mjlab 1.4 and 1.5 pin MuJoCo 3.8 and 3.10, below the core floor. mjlab 1.6
+    # pins MuJoCo 3.11, so Intel Macs (MuJoCo 3.10) skip both packages.
+    "mjlab>=1.6.0; python_version >= '3.10' and python_version < '3.14' and (sys_platform != 'darwin' or platform_machine != 'x86_64')",
+    "mujoco-warp>=3.11.0,<4; python_version >= '3.10' and python_version < '3.14' and (sys_platform != 'darwin' or platform_machine != 'x86_64')",
     "warp-lang>=1.12.0; python_version >= '3.10'",
     # mjlab's own rsl_rl dependency (rsl-rl-lib) still passes the deprecated
     # wandb.Settings(start_method=...) kwarg; wandb>=0.29.0 rewrote Settings to
@@ -135,10 +138,11 @@ mjx = [
     "mediapy>=1.2.0; python_version >= '3.10' and sys_platform != 'win32'",
     "imageio>=2.31.0; python_version >= '3.10' and sys_platform != 'win32'",
     "wandb>=0.21.0; python_version >= '3.10' and sys_platform != 'win32'",
-	"mujoco>=3.11",
+	# Intel Macs stay on MuJoCo 3.10 (see core), below mujoco-mjx 3.11's floor.
+	"mujoco>=3.11; sys_platform != 'darwin' or platform_machine != 'x86_64'",
 	# mujoco-mjx 4 requires mujoco-core 4, which installs a second `mujoco` module
 	# over MuJoCo 3 (core caps mujoco<4), so `mujoco.mjx` fails to import.
-	"mujoco-mjx>=3.11,<4",
+	"mujoco-mjx>=3.11,<4; sys_platform != 'darwin' or platform_machine != 'x86_64'",
 ]
 # CUDA-enabled MJX stack for GPU.
 # Install with: uv sync --extra mjx-cuda

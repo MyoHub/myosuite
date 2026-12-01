@@ -4,7 +4,10 @@ Installation
 Python 3.11+ is recommended (Python 3.10–3.14 is supported; the GPU ``[mjlab]`` extra needs Python ≤3.13).
 
 MyoSuite needs MuJoCo 3.11 or newer, which publishes wheels for Linux (x86_64 and aarch64), Windows (x86_64)
-and Apple-silicon Macs. Intel Macs are not supported.
+and Apple-silicon Macs. Intel Macs get MuJoCo 3.10, the last release with Intel macOS wheels. MuJoCo 3.10
+crashes when code reads a tendon wrap's target on a copied spec (google-deepmind/mujoco#3406). On Intel Macs,
+the ``[mjlab]`` and ``[mjx]`` extras do not install, and MyoSuite needs Python 3.13 or older, because
+onnxruntime publishes no Intel macOS wheels for Python 3.14.
 
 Security updates
 ~~~~~~~~~~~~~~~~
