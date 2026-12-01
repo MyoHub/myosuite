@@ -1152,7 +1152,7 @@ class SuperMimicRunner:
         model = self.cmd.cfg.model
         return {"obs": obs, "actuators": list(self.cmd.info.muscle_names), "model": model,
                 "model_version": model_version(model),
-                "model_digest": model_identity(compiled_body(model))["physical_sha256"], "step_dt": round(float(self.uenv.step_dt), 9),
+                "model_physical_sha256": model_identity(compiled_body(model))["physical_sha256"], "step_dt": round(float(self.uenv.step_dt), 9),
                 "stride": self.cmd.stride, "lookahead": self.cmd.lookahead}  # fmt: skip
 
     def _check_contract(self, ck: dict) -> None:
@@ -1170,8 +1170,14 @@ class SuperMimicRunner:
                 if v != mine_dims[k]
             ]
         else:
-            same_body = saved.get("model_digest") == mine["model_digest"]
-            skip = {"model_digest", "model_version"} if same_body else {"model_digest"}
+            same_body = (
+                saved.get("model_physical_sha256") == mine["model_physical_sha256"]
+            )
+            skip = (
+                {"model_physical_sha256", "model_version"}
+                if same_body
+                else {"model_physical_sha256"}
+            )
             diff = [
                 f"{k}: checkpoint {saved.get(k)!r} != env {mine[k]!r}"
                 for k in mine
