@@ -628,15 +628,18 @@ def test_a_checkpoint_with_another_task_contract_is_rejected(
     ) as err:  # another body: the exact version decides
         runner.load(str(tmp_path / "version.pt"))
     assert "obs" not in str(err.value) and "model_digest" not in str(err.value)
+    ck["contract"]["model_version"] = runner.task_contract()["model_version"]
+    torch.save(ck, tmp_path / "sameversion.pt")
+    runner.load(
+        str(tmp_path / "sameversion.pt")
+    )  # another digest, same version: loads as before
+    ck["contract"]["model_version"] = "0.0.0"
     del ck["contract"][
         "model_digest"
     ]  # saved before the digest: the exact version decides too
     torch.save(ck, tmp_path / "nodigest.pt")
     with pytest.raises(ValueError, match="model_version"):
         runner.load(str(tmp_path / "nodigest.pt"))
-    ck["contract"]["model_version"] = runner.task_contract()["model_version"]
-    torch.save(ck, tmp_path / "sameversion.pt")
-    runner.load(str(tmp_path / "sameversion.pt"))
     runner.cfg.accept_contract_mismatch = True
     runner.load(str(tmp_path / "swapped.pt"))
     runner.cfg.accept_contract_mismatch = False

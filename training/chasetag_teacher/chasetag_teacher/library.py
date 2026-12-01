@@ -76,10 +76,9 @@ def load_library(
         raise MissingMotionData(
             f"{len(missing)} of {len(files)} clips missing under {root} (e.g. {missing[0]})"
         )
+    # A clip stores poses: the body's kinematics decide, not the myo_sim version.
     fingerprint = kinematic_fingerprint(MODEL)
-    for f in (
-        files
-    ):  # a clip stores poses: the body's kinematics decide, not the myo_sim version
+    for f in files:
         check_refit_meta(f, MODEL, version, fingerprint)
     m = compiled_scene(MODEL)
     motion = build_motion_lib(
