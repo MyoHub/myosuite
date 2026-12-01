@@ -10,14 +10,14 @@ Runtime modules in `myosuite/` must not import `training`, `tools`, `scripts` or
 
 | Subpackage | May import (`myosuite.*`, at runtime) |
 |---|---|
-| `core/` | `core` |
-| `physics/` | `core`, `physics` |
-| `scenes/` | `core`, `scenes` |
-| `terms/` | `core`, `physics`, `terms` |
+| `core/` | `core`, `physics` |
+| `physics/` | `physics` |
+| `scenes/` | `core`, `scenes` (aliases only) |
+| `terms/` | `core`, `physics`, `terms` (aliases, the catalog and the ChaseTag terms) |
 | `biomechanics/` | `core`, `physics`, `biomechanics` |
 | `integrations/` | `core`, `terms`, `physics`, `biomechanics`, `utils`, `integrations` |
-| `envs/` | `core`, `scenes`, `terms`, `physics`, `biomechanics`, `integrations`, `utils`, `envs` |
-| `viz/` | `core`, `scenes`, `physics`, `biomechanics`, `envs`, `viz` |
+| `envs/` | `core`, `terms`, `physics`, `biomechanics`, `integrations`, `utils`, `envs` |
+| `viz/` | `core`, `physics`, `biomechanics`, `envs`, `viz` |
 | `logger/` | `core`, `physics`, `logger` |
 | `utils/` | `core`, `terms`, `physics`, `biomechanics`, `envs`, `viz`, `utils` |
 
@@ -27,6 +27,12 @@ Every subpackage may also import the package root (`myosuite/__init__.py`, `vers
 new import has to follow the table, and an entry whose import is gone must be removed, so a fixed import cannot
 come back. The table still has cycles (for example `envs` -> `utils` -> `envs`); it records today's layering rather
 than a strict hierarchy.
+
+Modules that moved keep an alias at their old path (`myosuite/terms/*`, `myosuite/scenes/*`, and
+`myosuite/utils/{spec_processing,mujoco_geom_utils,mujoco_joint_utils,asset_path_resolver,colored_noise}.py`):
+the old module name is the same module object as the new one, so old imports and monkeypatching keep working.
+Code inside `myosuite/` imports the new paths; the test lists the aliases in `_COMPATIBILITY_MODULE_SHIMS` and
+rejects runtime imports of them. Don't add code to an alias module.
 
 ## Top-Level
 
@@ -46,18 +52,20 @@ tools/             # standalone data/perception CLIs with isolated dependencies 
 | Directory | Contents |
 |---|---|
 | `core/` | Registry and `make_env`, config dataclasses (`EnvConfig`, `TaskConfig`), model builder/recipes, muscle conditions |
-| `terms/` | Backend-agnostic pure term functions (obs, reward, action, event, termination) |
-| `physics/` | Model-level runtime math — quaternions, fatigue, joint couplings, min-jerk. No backend imports. |
+| `core/builder/` | Scene and MJCF/spec assembly helpers: `scene_library.py` (`SCENES`, `SceneSpec`), `scene_builder.py`, `model_editor.py`, `spec_processing.py`, `mujoco_geom_utils.py`, `mujoco_joint_utils.py`, `asset_path_resolver.py` |
+| `core/terms/` | Backend-agnostic pure term functions (obs, reward, action, event, termination, mimic, waypoint, multiplayer heading) |
+| `terms/` | Aliases of the moved term modules, the `myosuite-terms` catalog (`catalog.py`) and the ChaseTag VS terms (`multiplayer/chase_tag_vs_*.py`) |
+| `physics/` | Model-level runtime math — quaternions, fatigue, joint couplings, min-jerk, colored noise. No backend imports. |
 | `biomechanics/` | Musculoskeletal analysis of motions (inverse kinematics and dynamics, static optimization, CMC, OpenSim motions). NumPy / SciPy / MuJoCo only. |
 | `envs/` | `gymnasium_env.py` (CPU base), `modular_env.py` and `multi_agent_modular_env.py` (data-driven envs), `wrappers.py` and `muscle_stages.py` (muscle noise / fatigue / reafferentation / sarcopenia as wrappers) |
 | `envs/myo/tasks/` | Task definitions organized by collection (`basic/`, `challenge/`, `mimic/`) |
 | `envs/myo/backends/` | `mjx/` (JAX) and `mjlab/` (Warp) execution backends |
-| `envs/myo/myoedits/` | Model-editing helpers and the registered edit variants |
+| `envs/myo/myoedits/` | The registered edit variants (the model-editing helpers are in `core/builder/model_editor.py`) |
 | `utils/` | Generic helpers — dict, xml, path, tensor, onnx export, plotting, `env_check.py` (the single-env check shared by `TestEnvs` and the wheel smoke test). No domain math. Checkpoint playback: `rslrl_policy.py`, `checkpoint_manifest.py`, `action_map.py` (action maps such as DynSyn: policy actions -> per-muscle actions, CPU wrapper, checkpoint reading) |
 | `viz/` | Rendering and visualization; `blender_render.py` (USD export and Blender studio scene), `muscle_tubes.py` (volumetric muscle geometry) and `skin.py` (`.skn` body skin; bundled skin in `assets/`) |
 | `integrations/` | Third-party adapters only (musclemimic, capture); task-specific scenes, controllers and observations live with their task |
 | `logger/` | Rollout logging / grouped datasets |
-| `scenes/` | Scene assembly helpers |
+| `scenes/` | Aliases of `core/builder/scene_library.py` and `scene_builder.py` |
 | `tests/` | Test suites (tiers 1–3, see pyproject markers); `tests/benchmarks/` holds the throughput benchmarks. Not shipped in built wheels; `.github/smoke_wheel.py` checks an installed wheel instead |
 
 ## Task Layout (as it exists)
@@ -98,7 +106,7 @@ guaranteed long-term.)
 |---|---|
 | Add/change CPU env registration | `myosuite/core/registry.py` + the suite `__init__.py` |
 | Add/change model composition | `myosuite/core/model_builder.py`, `model_recipes.py` |
-| Add/change a term function | `myosuite/terms/base_*.py` |
+| Add/change a term function | `myosuite/core/terms/base_*.py` |
 | Add/change biomechanics math | `myosuite/physics/` |
 | Analyse a motion (IK, ID, static optimization, CMC), retarget motion data (SMPL+H, InstantHMR), muscle effort of rollouts | `myosuite/biomechanics/`, `tools/instanthmr/` |
 | Add a CPU env (MyoGymnasiumEnv) | `envs/myo/tasks/basic/<effector>/` or `challenge/` |

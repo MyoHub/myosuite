@@ -53,6 +53,13 @@ Changes since **v3.1.0** (2026-11-11).
   compares a `pickle` round trip (the same checks as `TestEnvs`, shared through `myosuite.utils.env_check`).
   The unused `flatten_dict` package is no longer a base dependency; MyoSuite uses its own
   `myosuite.utils.dict_utils.flatten_dict`.
+* **Scene/spec helpers and pure terms move into `myosuite.core` ([#936]).** The scene library and `SceneBuilder`,
+  `model_editor`, `spec_processing`, `mujoco_geom_utils`, `mujoco_joint_utils` and `asset_path_resolver` now live in
+  `myosuite.core.builder`, the backend-agnostic term modules (`base_*`, `mimic_*`, `waypoint`,
+  `opponent_relative_obs`, `multiplayer.common`, `multiplayer.heading`) in `myosuite.core.terms`, and
+  `ColoredNoiseProcess` in `myosuite.physics.colored_noise`. The old modules under `myosuite.scenes`, `myosuite.terms`,
+  `myosuite.utils` and `myosuite.envs.myo.myoedits.model_editor` stay as aliases of the new ones (the same module
+  object), so existing imports, attribute access and monkeypatching keep working.
 
 ### Fixed
 
@@ -432,6 +439,7 @@ Changes since **v3.1.0** (2026-11-11).
 [#810]: https://github.com/MyoHub/myosuite/pull/810
 [#923]: https://github.com/MyoHub/myosuite/pull/923
 [#935]: https://github.com/MyoHub/myosuite/pull/935
+[#936]: https://github.com/MyoHub/myosuite/pull/936
 ## [3.1.0] - 2026-11-11
 
 Changes since **v3.0.0** (2026-10-07). `git log v3.0.0..v3.1.0` has the full commit list.
