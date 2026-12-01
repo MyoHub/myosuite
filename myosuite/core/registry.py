@@ -534,6 +534,15 @@ def _import_mjx(module: str) -> Any:
         ) from e
 
 
+def register_mjlab_twins() -> None:
+    """Register the MyoSuite twins with mjlab's task registry (idempotent).
+
+    Without this, they exist only when myosuite is pip-installed (mjlab's entry point)
+    or something else imported the backend first. Needs mjlab.
+    """
+    import myosuite.envs.myo.backends.mjlab  # noqa: F401, PLC0415
+
+
 def _make_mjlab(config: EnvConfig, overrides: dict[str, Any]) -> Any:
     try:
         import mjlab.envs
@@ -542,10 +551,7 @@ def _make_mjlab(config: EnvConfig, overrides: dict[str, Any]) -> Any:
             "mjlab backend requires mjlab. Install with: pip install myosuite[mjlab]"
         ) from e
 
-    # Register the MyoSuite twins with mjlab's task registry (idempotent). Without
-    # this, they exist only when myosuite is pip-installed (mjlab's entry point) or
-    # something else imported the backend first.
-    import myosuite.envs.myo.backends.mjlab  # noqa: F401, PLC0415
+    register_mjlab_twins()
 
     # The subject (scales, total_mass) is a task kwarg every twin takes: it rebuilds
     # the twin from the CPU registration, as it does on the CPU. Other task kwargs

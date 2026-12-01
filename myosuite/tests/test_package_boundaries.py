@@ -47,7 +47,7 @@ _ALLOWED_INTERNAL_IMPORTS: dict[str, frozenset[str]] = {
     "terms": frozenset({"__root__", "core", "physics", "terms"}),
     # Solvers & lightweight source/ecosystem adapters
     "biomechanics": frozenset({"__root__", "core", "physics", "biomechanics"}),
-    # `integrations -> utils`: the checkpoint/ONNX policy helpers still live in `utils/`.
+    # `integrations -> utils`: `utils/video_io.py` (write_video) still lives in `utils/`.
     "integrations": frozenset(
         {
             "__root__",
@@ -89,7 +89,7 @@ _ALLOWED_INTERNAL_IMPORTS: dict[str, frozenset[str]] = {
     ),
 }
 
-# Imports on dev that break the table (47, as (importing file, imported module)), removed as
+# Imports on dev that break the table (40, as (importing file, imported module)), removed as
 # migrations land. Do not add entries here; place new runtime logic in its canonical layer.
 _LEGACY_CROSS_IMPORTS: frozenset[tuple[str, str]] = frozenset(
     {
@@ -166,25 +166,27 @@ _LEGACY_CROSS_IMPORTS: frozenset[tuple[str, str]] = frozenset(
             "terms/multiplayer/chase_tag_vs_reward.py",
             "myosuite.envs.myo.tasks.challenge.chase_tag_vs.chase_tag_vs_model",
         ),
-        (
-            "utils/checkpoint_manifest.py",
-            "myosuite.integrations.musclemimic.model_versions",
-        ),
-        ("utils/export_onnx.py", "myosuite.integrations.musclemimic.actor_tree"),
-        (
-            "utils/export_onnx.py",
-            "myosuite.integrations.musclemimic.fullbody_checkpoint_io",
-        ),
-        (
-            "utils/export_onnx.py",
-            "myosuite.integrations.musclemimic.fullbody_local_policy",
-        ),
-        ("utils/onnx_checkpoint.py", "myosuite.integrations.musclemimic.actor_onnx"),
         ("utils/policy_utils.py", "myosuite.logger.grouped_datasets"),
-        ("viz/blender_render.py", "myosuite.utils.checkpoint_utils"),
         ("viz/blender_render.py", "myosuite.utils.video_io"),
         ("viz/mjlab_play.py", "myosuite.integrations.musclemimic.mjlab_policy_runner"),
-        ("viz/mjlab_play.py", "myosuite.utils.onnx_checkpoint"),
+    }
+)
+
+# Imports from core/policies/ into higher layers that the table does not allow. Each one is
+# made inside the function that needs it (checked below), so importing core/policies never
+# loads envs/ or integrations/. Do not add entries; move generic helpers into core instead.
+_LAZY_UPWARD_IMPORTS: frozenset[tuple[str, str]] = frozenset(
+    {
+        # write_manifest records the MuscleMimic model-asset version of MuscleMimic envs.
+        (
+            "core/policies/checkpoint_manifest.py",
+            "myosuite.integrations.musclemimic.model_versions",
+        ),
+        # export_orbax_to_onnx reads MuscleMimic Orbax checkpoints.
+        (
+            "core/policies/export_onnx.py",
+            "myosuite.integrations.musclemimic.fullbody_local_policy",
+        ),
     }
 )
 
@@ -197,6 +199,28 @@ _COMPATIBILITY_MODULE_SHIMS: tuple[tuple[str, str], ...] = (
     ("myosuite.utils.mujoco_joint_utils", "myosuite.core.builder.mujoco_joint_utils"),
     ("myosuite.utils.asset_path_resolver", "myosuite.core.builder.asset_path_resolver"),
     ("myosuite.utils.colored_noise", "myosuite.physics.colored_noise"),
+    ("myosuite.utils.action_map", "myosuite.core.policies.action_map"),
+    (
+        "myosuite.utils.checkpoint_manifest",
+        "myosuite.core.policies.checkpoint_manifest",
+    ),
+    ("myosuite.utils.checkpoint_utils", "myosuite.core.policies.checkpoint_utils"),
+    (
+        "myosuite.utils.deployment_manifest",
+        "myosuite.core.policies.deployment_manifest",
+    ),
+    ("myosuite.utils.export_onnx", "myosuite.core.policies.export_onnx"),
+    ("myosuite.utils.onnx_checkpoint", "myosuite.core.policies.onnx_checkpoint"),
+    ("myosuite.utils.onnxruntime_utils", "myosuite.core.policies.onnxruntime_utils"),
+    ("myosuite.utils.rslrl_policy", "myosuite.core.policies.rslrl_policy"),
+    (
+        "myosuite.integrations.musclemimic.actor_tree",
+        "myosuite.core.policies.actor_tree",
+    ),
+    (
+        "myosuite.integrations.musclemimic.fullbody_checkpoint_io",
+        "myosuite.core.policies.checkpoint_ref",
+    ),
     ("myosuite.terms._array", "myosuite.core.terms._array"),
     ("myosuite.terms.base_action", "myosuite.core.terms.base_action"),
     ("myosuite.terms.base_event", "myosuite.core.terms.base_event"),
@@ -294,8 +318,12 @@ def _is_import_module_call(func: ast.expr) -> bool:
     return False
 
 
-def _runtime_imports(py_file: Path) -> list[str]:
-    """Extract runtime import targets (including literal ``import_module(...)`` calls), ignoring ``if TYPE_CHECKING:`` bodies."""
+def _runtime_imports(py_file: Path, *, import_time_only: bool = False) -> list[str]:
+    """Extract runtime import targets (including literal ``import_module(...)`` calls), ignoring ``if TYPE_CHECKING:`` bodies.
+
+    With ``import_time_only``, function bodies are skipped as well: only what importing
+    the module runs (module level and class bodies) is reported.
+    """
     source = py_file.read_text(encoding="utf-8")
     tree = ast.parse(source, filename=str(py_file))
 
@@ -304,6 +332,13 @@ def _runtime_imports(py_file: Path) -> list[str]:
         if isinstance(node, ast.If) and _is_type_checking_guard(node.test):
             for stmt in node.body:
                 type_checking_nodes.update(ast.walk(stmt))
+        elif import_time_only and isinstance(
+            node, (ast.FunctionDef, ast.AsyncFunctionDef)
+        ):
+            for stmt in node.body:
+                type_checking_nodes.update(ast.walk(stmt))
+        elif import_time_only and isinstance(node, ast.Lambda):
+            type_checking_nodes.update(ast.walk(node.body))
 
     rel_parts = list(py_file.relative_to(_PACKAGE).with_suffix("").parts)
     is_pkg = rel_parts[-1] == "__init__"
@@ -464,14 +499,14 @@ def test_myosuite_internal_imports_follow_the_table() -> None:
         "Non-facade runtime modules must import canonical paths rather than compatibility shims:\n  "
         + "\n  ".join(sorted(shim_imports))
     )
-    unexpected = sorted(violations - _LEGACY_CROSS_IMPORTS)
+    unexpected = sorted(violations - _LEGACY_CROSS_IMPORTS - _LAZY_UPWARD_IMPORTS)
     assert not unexpected, (
         "Forbidden cross-subpackage runtime imports detected (see docs/source/developer/repository-map.md):\n  "
         + "\n  ".join(f"{src} -> {dst}" for src, dst in unexpected)
     )
-    stale = sorted(_LEGACY_CROSS_IMPORTS - violations)
+    stale = sorted((_LEGACY_CROSS_IMPORTS | _LAZY_UPWARD_IMPORTS) - violations)
     assert not stale, (
-        "Stale _LEGACY_CROSS_IMPORTS entries no longer occur — remove them so fixed imports cannot return:\n  "
+        "Stale _LEGACY_CROSS_IMPORTS / _LAZY_UPWARD_IMPORTS entries no longer occur — remove them so fixed imports cannot return:\n  "
         + "\n  ".join(f"{src} -> {dst}" for src, dst in stale)
     )
 
@@ -522,6 +557,51 @@ def test_legacy_exceptions_are_per_imported_module() -> None:
         "core/registry.py",
         "myosuite.envs.gymnasium_env",
     ) not in _LEGACY_CROSS_IMPORTS
+
+
+def test_lazy_upward_imports_stay_inside_functions() -> None:
+    """Each ``_LAZY_UPWARD_IMPORTS`` entry is imported only inside a function body."""
+    for rel, mod in sorted(_LAZY_UPWARD_IMPORTS):
+        early = [
+            n
+            for n in _runtime_imports(_PACKAGE / rel, import_time_only=True)
+            if n == mod or n.startswith(f"{mod}.")
+        ]
+        assert (
+            not early
+        ), f"{rel} imports {mod} at import time; keep it inside the function"
+
+
+def test_import_time_imports_include_class_bodies_and_import_module(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Class bodies, relative imports and module-level ``import_module`` calls run at import time."""
+    pkg = tmp_path / "myosuite"
+    (pkg / "core" / "policies").mkdir(parents=True)
+    sample = pkg / "core" / "policies" / "sample.py"
+    sample.write_text(
+        "import importlib\n"
+        "class C:\n"
+        "    from myosuite.envs import wrappers\n"
+        "    def m(self):\n"
+        "        import myosuite.logger\n"
+        "from ...integrations.musclemimic import model_versions\n"
+        "importlib.import_module('myosuite.viz')\n"
+        "importlib.import_module('..biomechanics', package='myosuite.core')\n"
+        "def f():\n"
+        "    import myosuite.scenes\n",
+        encoding="utf-8",
+    )
+    monkeypatch.setattr("myosuite.tests.test_package_boundaries._PACKAGE", pkg)
+    found = set(_runtime_imports(sample, import_time_only=True))
+    assert {
+        "myosuite.envs.wrappers",
+        "myosuite.integrations.musclemimic.model_versions",
+        "myosuite.viz",
+        "myosuite.biomechanics",
+    } <= found
+    assert not {"myosuite.logger", "myosuite.scenes"} & found
+    assert {"myosuite.logger", "myosuite.scenes"} <= set(_runtime_imports(sample))
 
 
 def test_compatibility_shims_are_pure_aliases() -> None:
@@ -585,6 +665,8 @@ def test_scenes_package_binds_library_submodule_in_fresh_process() -> None:
         "assert hasattr(s, 'library') and s.library.SCENES; "
         "assert myosuite.utils.spec_processing is not None; "
         "assert myosuite.utils.asset_path_resolver is not None; "
+        "assert myosuite.utils.action_map is not None; "
+        "assert myosuite.utils.checkpoint_utils.load_policy is not None; "
         "assert myosuite.terms.waypoint is not None; "
         "assert myosuite.terms.opponent_relative_obs is not None; "
         "assert myosuite.terms.multiplayer.heading is not None"

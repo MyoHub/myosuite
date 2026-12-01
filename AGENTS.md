@@ -104,7 +104,7 @@ Use these boundaries for new code and small, compatible refactors. This PR defin
 | Location | Responsibility |
 |---|---|
 | `myo_sim` | Anatomical assets/composition, reusable model mechanics and physical transforms. MyoSuite consumes its public APIs. |
-| `core/` | Environment configuration, registration and task assembly (`make_env`, `ModelBuilder`, recipes), delegating anatomical composition to `myo_sim`. |
+| `core/` | Environment configuration, registration and task assembly (`make_env`, `ModelBuilder`, recipes), delegating anatomical composition to `myo_sim`; runtime policy loading, ONNX export, checkpoint/deployment manifests and action maps (`core/policies/`), used by `envs/`, `integrations/` and `viz/`. |
 | `physics/` | Shared numerical helpers and compatibility imports; delegate canonical model mechanics to `myo_sim`. |
 | `motion/` (target) | Small, flat subpackage: `clip.py` (motion contracts), `io.py` (model-coordinate trajectory I/O), `transforms.py` (trajectory transforms). |
 | `biomechanics/` | Scientific fitting, analysis and control: IK/retargeting solvers, inverse dynamics, static optimization, CMC, EMG, effort and diagnostics. |

@@ -64,6 +64,24 @@ Changes since **v3.1.0** (2026-11-11).
   `ColoredNoiseProcess` in `myosuite.physics.colored_noise`. The old modules under `myosuite.scenes`, `myosuite.terms`,
   `myosuite.utils` and `myosuite.envs.myo.myoedits.model_editor` stay as aliases of the new ones (the same module
   object), so existing imports, attribute access and monkeypatching keep working.
+* **Runtime policy code moves into `myosuite.core.policies` ([#938]).** Checkpoint and policy loading
+  (`checkpoint_utils`, `rslrl_policy`, `onnx_checkpoint`, `onnxruntime_utils`), ONNX export (`export_onnx`; the
+  `myosuite-export-onnx` command is unchanged), checkpoint and deployment manifests (`checkpoint_manifest`,
+  `deployment_manifest`), action maps (`action_map`), and the MuscleMimic `actor_tree` and checkpoint path resolution
+  (`fullbody_checkpoint_io`, now `checkpoint_ref`) live in `myosuite.core.policies`, below `envs`, `integrations` and
+  `viz`, which load policies. `OnnxActorSession`, `load_onnx_session` and `load_onnx_session_from_bytes` move from
+  `myosuite.integrations.musclemimic.actor_onnx` into `myosuite.core.policies.onnxruntime_utils`, and `file_sha256`
+  and `kinematic_fingerprint` from `myosuite.biomechanics.retarget` into `myosuite.core.fingerprints`; the old
+  modules re-export them. `myosuite.core.registry.register_mjlab_twins()` registers the mjlab twins for `make_env`
+  and `mjlab_experiment`.
+
+### Deprecated
+
+* The 3.1.0 policy module paths `myosuite.utils.{action_map,checkpoint_manifest,checkpoint_utils,export_onnx,
+  onnx_checkpoint,onnxruntime_utils,rslrl_policy}` and `myosuite.integrations.musclemimic.fullbody_checkpoint_io`
+  are aliases of their `myosuite.core.policies` modules (the same module object, so imports, attribute access,
+  monkeypatching and `python -m myosuite.utils.export_onnx` keep working). They stay until MyoSuite 4.0; new code
+  imports `myosuite.core.policies` ([#938]).
 
 ### Fixed
 
@@ -445,6 +463,7 @@ Changes since **v3.1.0** (2026-11-11).
 [#923]: https://github.com/MyoHub/myosuite/pull/923
 [#935]: https://github.com/MyoHub/myosuite/pull/935
 [#936]: https://github.com/MyoHub/myosuite/pull/936
+[#938]: https://github.com/MyoHub/myosuite/pull/938
 ## [3.1.0] - 2026-11-11
 
 Changes since **v3.0.0** (2026-10-07). `git log v3.0.0..v3.1.0` has the full commit list.

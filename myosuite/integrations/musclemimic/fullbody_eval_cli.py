@@ -352,7 +352,7 @@ def _mjlab_onnx_main(
     import mujoco
     import numpy as np
 
-    from myosuite.integrations.musclemimic.fullbody_checkpoint_io import (
+    from myosuite.core.policies.checkpoint_ref import (
         resolve_checkpoint_ref,
     )
     from myosuite.integrations.musclemimic.fullbody_local_policy import (
@@ -636,7 +636,7 @@ def _mjlab_play_main(argv: list[str]) -> int:
         and "--wandb-run-path" not in extra_argv
     ):
         try:
-            from myosuite.integrations.musclemimic.fullbody_checkpoint_io import (
+            from myosuite.core.policies.checkpoint_ref import (
                 resolve_checkpoint_ref,
             )
 

@@ -17,8 +17,8 @@ from typing import Any
 
 from myosuite import make_env
 from myosuite.envs.wrappers import PerturbationWrapper
-from myosuite.utils.checkpoint_utils import find_vec_normalize, load_policy
-from myosuite.utils.deployment_manifest import (
+from myosuite.core.policies.checkpoint_utils import find_vec_normalize, load_policy
+from myosuite.core.policies.deployment_manifest import (
     artifact_record,
     env_deployment_manifest,
     model_identity,

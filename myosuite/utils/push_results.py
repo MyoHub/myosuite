@@ -15,7 +15,7 @@ from typing import Any
 import numpy as np
 from scipy.stats import binomtest, bootstrap
 
-from myosuite.utils.deployment_manifest import artifact_record
+from myosuite.core.policies.deployment_manifest import artifact_record
 from myosuite.utils.push_metrics import RecoveryCriteria, summarize_trial
 from myosuite.utils.push_recovery import PairedPushTrial
 
