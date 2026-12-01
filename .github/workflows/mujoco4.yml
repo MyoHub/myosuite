@@ -4,9 +4,9 @@
 # Manual only for now (dispatchable once the file is on the default branch): myo-sim
 # 0.2.5 caps mujoco<4, so the install step cannot resolve MuJoCo 4.0 until a myo_sim
 # patch release allows it. Add the pull_request and push triggers of python-app.yml then.
-# Until per-major references exist, the tests that replay MuJoCo 3 recordings are expected
-# to fail on 4.0: four parity baselines, the TERRA rollout and the ChaseTag ONNX baseline
-# (docs/baseline_checkpoints.md).
+# The tests that replay MuJoCo 3 recordings (four parity baselines, the TERRA rollout and
+# the ChaseTag ONNX baseline) carry the mujoco3_reference marker and are skipped on 4.0
+# (docs/baseline_checkpoints.md, "Baselines on MuJoCo 4.0").
 
 name: MuJoCo 4.0 (CPU)
 

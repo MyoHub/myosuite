@@ -75,7 +75,7 @@ Headless video on Linux often needs `MUJOCO_GL=egl`; on macOS use `MUJOCO_GL=glf
 
 ## Models
 
-The models come from the `myo-sim` package, which MyoSuite requires as 0.2.5 or a later 0.2.x patch release on PyPI and installs automatically. A plain `pip install myosuite` or `pip install -e .` gives the models the notebooks use; no extra install step is needed. The few MPL, YCB and furniture assets are bundled in `myosuite/envs/myo/assets/`.
+The models come from the `myo-sim` package, which MyoSuite requires as 0.2.5 or a later 0.2.x patch release on PyPI and installs automatically. A plain `pip install myosuite` or `pip install -e .` installs the models; no extra install step is needed. The few MPL, YCB and furniture assets are bundled in `myosuite/envs/myo/assets/`.
 
 The `.[dev]` extra is only for development (tests and linters), not for models. The baseline policies in the tutorials are tied to the 0.2.5 models on MuJoCo 3; to reproduce them exactly, install `"myo-sim==0.2.5" "mujoco<4"`.
 

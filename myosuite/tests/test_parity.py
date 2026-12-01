@@ -26,6 +26,7 @@ from __future__ import annotations
 
 import pickle
 from pathlib import Path
+from typing import Any
 
 import numpy as np
 import pytest
@@ -83,9 +84,26 @@ RELAXED_RWD_ATOL: dict[str, float] = {
 }
 
 
-def _get_baseline_env_ids() -> list[str]:
-    """Return env IDs that have a .pkl baseline file."""
-    return [p.stem for p in sorted(BASELINE_DIR.glob("*.pkl"))]
+# Replays that leave their tolerance on MuJoCo 4.0 (docs/baseline_checkpoints.md,
+# "Baselines on MuJoCo 4.0"); the frozen baselines stay the MuJoCo 3 reference.
+MUJOCO3_REFERENCE_ENVS = frozenset(
+    {
+        "myoChallengeBaodingP2-v1",
+        "myoChallengeRelocateP1-v0",
+        "myoHandReorient8-v0",
+        "myoLegRoughTerrainWalk-v0",
+    }
+)
+
+
+def _get_baseline_env_ids() -> list[Any]:
+    """Return env IDs that have a .pkl baseline file (MuJoCo 3 references marked)."""
+    return [
+        pytest.param(p.stem, marks=pytest.mark.mujoco3_reference)
+        if p.stem in MUJOCO3_REFERENCE_ENVS
+        else p.stem
+        for p in sorted(BASELINE_DIR.glob("*.pkl"))
+    ]
 
 
 @pytest.mark.parametrize("env_id", _get_baseline_env_ids())

@@ -506,6 +506,7 @@ class TestChaseTagFullbodyBody:
                     muscle.gainprm, native.actuator(muscle_id).gainprm
                 )
 
+    @pytest.mark.mujoco3_reference
     def test_baseline_policy_tags_an_idle_player(self) -> None:
         ort = pytest.importorskip("onnxruntime")
 
