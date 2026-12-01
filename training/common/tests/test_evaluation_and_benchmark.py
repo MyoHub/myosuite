@@ -108,6 +108,28 @@ def test_results_table_refuses_mismatched_budgets(
 
 
 @pytest.mark.tier1
+@pytest.mark.parametrize(
+    ("second", "match"),
+    [
+        ({"seed": 1, "eval_return": 2.0}, "repeated seeds"),
+        ({"seed": 2, "eval_return": None}, "only 1 of 2 seeds"),
+    ],
+)
+def test_results_table_refuses_duplicate_seeds_and_partial_metrics(
+    tmp_path: Path, second: dict, match: str
+) -> None:
+    for name, extra in [
+        ("ppo_s1", {"seed": 1, "eval_return": 1.0}),
+        ("ppo_s1_old", second),
+    ]:
+        run = tmp_path / "cpu" / ELBOW / name
+        run.mkdir(parents=True)
+        (run / "summary.json").write_text(json.dumps({"env_steps": 1000, **extra}))
+    with pytest.raises(ValueError, match=match):
+        results_table(tmp_path)
+
+
+@pytest.mark.tier1
 def test_gpu_ppo_arm_exposes_a_gpu(monkeypatch: pytest.MonkeyPatch) -> None:
     """``run_train`` falls back to the CPU without ``CUDA_VISIBLE_DEVICES``."""
     import os

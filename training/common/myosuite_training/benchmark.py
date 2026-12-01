@@ -417,6 +417,8 @@ def run_ppo_baseline(
     require_myosuite_apis()
     run_dir = Path(run_dir)
     run_dir.mkdir(parents=True, exist_ok=True)
+    # A crashed rerun must not leave the previous result for results_table.
+    (run_dir / "summary.json").unlink(missing_ok=True)
     if backend == "cpu":
         return _run_ppo_cpu(
             env_id,
@@ -461,8 +463,9 @@ def results_table(out_dir: Path) -> str:
         One Markdown table row per backend, task and method, with mean ± std over seeds.
 
     Raises:
-        ValueError: If the seeds of one row differ in ``env_steps`` or ``num_envs``, or
-            the methods of one backend and task differ in ``env_steps``.
+        ValueError: If one row repeats a seed, its seeds differ in ``env_steps`` or
+            ``num_envs``, or only some of them report a metric; or if the methods of one
+            backend and task differ in ``env_steps``.
     """
     groups: dict[tuple[str, str, str], list[dict[str, Any]]] = {}
     for path in sorted(Path(out_dir).glob("*/*/*_s*/summary.json")):
@@ -472,6 +475,9 @@ def results_table(out_dir: Path) -> str:
         groups.setdefault(key, []).append(summary)
     budgets: dict[tuple[str, str], set[Any]] = {}
     for (backend, env_id, method), runs in groups.items():
+        seeds = [r["seed"] for r in runs if r.get("seed") is not None]
+        if len(set(seeds)) != len(seeds):
+            raise ValueError(f"{backend}/{env_id}/{method}: repeated seeds {seeds}.")
         for field in ("env_steps", "num_envs"):
             values = {r.get(field) for r in runs}
             if len(values) > 1:
@@ -496,6 +502,11 @@ def results_table(out_dir: Path) -> str:
 
         def col(key: str, scale: float = 1.0, runs: list[dict[str, Any]] = runs) -> str:
             vals = [float(r[key]) * scale for r in runs if r.get(key) is not None]
+            if 0 < len(vals) < len(runs):
+                raise ValueError(
+                    f"{backend}/{env_id}/{method}: only {len(vals)} of {len(runs)} "
+                    f"seeds report {key}."
+                )
             return _mean_std(vals)
 
         mpjpe = [

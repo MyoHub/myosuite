@@ -12,7 +12,7 @@ MyoSuite never imports this package, and this package never imports a method.
 
 | Module | Contents | Needs |
 | :--- | :--- | :--- |
-| `adapters.py` | `VecEnvAdapter`: `(num_envs, num_obs)` tensors over `myosuite.make_env` for `backend="cpu"` (sync or async) and `"mjlab"`; pre-reset `terminal_obs` as its own tensor, `time_outs = truncated & ~terminated`, `[-1, 1]` policy actions mapped onto each env's action bounds | `torch` |
+| `adapters.py` | `VecEnvAdapter`: `(num_envs, num_obs)` tensors over `myosuite.make_env` for `backend="cpu"` (sync or async) and `"mjlab"`; pre-reset `terminal_obs` (a separate tensor whenever an environment was reset), `time_outs = truncated & ~terminated`, `[-1, 1]` policy actions mapped onto each env's action bounds | `torch` |
 | `buffer.py` | `SimpleReplayBuffer` (per-env circular, n-step returns that stop at terminations and bootstrap time-outs from the true final observation) and `EmpiricalNormalization` | `torch` |
 | `evaluation.py` | `evaluate_policy_cpu`: seeded deterministic CPU episodes, final-step and any-step success, `myoMimic-v0` clip tracking | — |
 | `artifacts.py` | `DeterministicPolicy`, `export_onnx_bundle` (normalizer and action bounds folded in, native checkpoint embedded, parity-checked), `write_run_manifests` | `torch`, `onnx` for export |
@@ -21,9 +21,11 @@ MyoSuite never imports this package, and this package never imports a method.
 `import myosuite_training` loads no torch; submodules are imported on first use.
 
 The adapter, buffer, evaluation and ONNX export were moved from the SAC trainer
-(`training/sac` on `feat/training-sac` at `c9b7a7a1`, not yet on `dev`) with their behaviour kept, plus two changes:
-`artifacts.py` takes any deterministic actor module, and the `mjlab` adapter copies
-`terminal_obs` before resetting finished environments.
+(`training/sac` on `feat/training-sac` at `c9b7a7a1`, not yet on `dev`) with their behaviour kept, plus these changes:
+`artifacts.py` takes any deterministic actor module, the `mjlab` adapter copies
+`terminal_obs` before resetting finished environments and requires mjlab>=1.6, and
+evaluation draws `myoMimic-v0` starts uniformly (`EVAL_TASK_KWARGS`), so they don't
+depend on the evaluated policy.
 
 ## Attribution
 
