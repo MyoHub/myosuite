@@ -25,7 +25,7 @@ def test_mjviser_capped_before_mujoco_core_4_while_mujoco_3_allowed() -> None:
     reqs = [Requirement(raw) for raw in config["project"]["dependencies"]]
     # The core range is split by platform markers; check every branch.
     mujoco_specs = [req.specifier for req in reqs if req.name == "mujoco"]
-    (mjviser_spec,) = [req.specifier for req in reqs if req.name == "mjviser"]
+    (mjviser_spec,) = (req.specifier for req in reqs if req.name == "mjviser")
     assert mujoco_specs
     if any(spec.contains("3.11.0") for spec in mujoco_specs):
         assert mjviser_spec.contains("0.0.14")
