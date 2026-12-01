@@ -1,26 +1,19 @@
 # Continuous Gaussian distributional Huber critic updates and DEM regularization adapted
-# from FastDSAC (see training/sac/LICENSE); MyoSuite trainer, CLI, evaluation, and ONNX
-# integration by MyoSuite Authors (Apache-2.0).
+# from FastDSAC (see training/sac/LICENSE); MyoSuite trainer and CLI by MyoSuite Authors
+# (Apache-2.0). The vector env, replay buffer, evaluation and ONNX export come from
+# training/common (myosuite-training).
 """Canonical Soft Actor-Critic (SAC) trainer for MyoSuite CPU and ``mjlab`` environments."""
 
 from __future__ import annotations
 
 import copy
-import importlib.util
 import json
 import math
 import random
-import sys
 import time
-from collections.abc import Callable
 from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any, Literal
-
-try:
-    import resource
-except ImportError:  # pragma: no cover - unavailable on Windows
-    resource = None  # type: ignore[assignment]
 
 import numpy as np
 import torch
@@ -29,32 +22,18 @@ import torch.optim as optim
 import tyro
 from torch.amp import GradScaler, autocast
 
-import myosuite  # noqa: F401
-from myosuite.utils.checkpoint_manifest import write_manifest
-
-try:
-    from myosuite.utils.deployment_manifest import (
-        env_deployment_manifest,
-        write_deployment_manifest,
-    )
-except ImportError as exc:  # pragma: no cover - guards pre-3.2 PyPI installs
-    raise ImportError(
-        "myosuite-sac requires MyoSuite installed from the same checkout (or >=3.2) "
-        "with myosuite.utils.deployment_manifest; run `pip install -e .` at the repo root first."
-    ) from exc
-from myosuite.utils.onnxruntime_utils import require_onnxruntime
-from myosuite_sac.buffer import EmpiricalNormalization, SimpleReplayBuffer
-from myosuite_sac.env import SACVecEnv, scale_unit_actions
 from myosuite_sac.networks import GaussianDistCritic, SACActor, ZetaNoiseSampler
-
-
-def get_peak_rss_mb() -> float | None:
-    """Return process peak resident set size in MiB, or ``None`` if unavailable."""
-    if resource is None:
-        return None
-    rss = float(resource.getrusage(resource.RUSAGE_SELF).ru_maxrss)
-    divisor = 1024.0 * 1024.0 if sys.platform == "darwin" else 1024.0
-    return round(rss / divisor, 2)
+from myosuite_training.adapters import VecEnvAdapter, resolve_device, scale_unit_actions
+from myosuite_training.artifacts import (
+    DeterministicPolicy,
+    check_onnx_export_deps,
+    export_onnx_bundle,
+    require_myosuite_apis,
+    write_run_manifests,
+)
+from myosuite_training.benchmark import peak_rss_mb
+from myosuite_training.buffer import EmpiricalNormalization, SimpleReplayBuffer
+from myosuite_training.evaluation import evaluate_policy_cpu, has_cpu_registration
 
 
 @dataclass
@@ -114,90 +93,16 @@ class SACConfig:
     export_onnx: bool = True
 
 
-def _resolve_device(device_spec: str, backend: str) -> torch.device:
-    if device_spec != "auto":
-        return torch.device(device_spec)
-    if backend == "mjlab" and torch.cuda.is_available():
-        return torch.device("cuda:0")
-    return torch.device("cpu")
+class DeterministicActor(nn.Module):
+    """Exposes :meth:`SACActor.deterministic_action` as ``forward`` for ONNX export."""
 
+    def __init__(self, actor: SACActor) -> None:
+        super().__init__()
+        self.actor = actor
 
-def evaluate_policy_cpu(
-    env_id: str,
-    act_fn: Callable[[np.ndarray], np.ndarray],
-    *,
-    episodes: int,
-    seed: int,
-    mimic_clips: int = 0,
-) -> dict[str, Any]:
-    """Evaluate an ``obs -> env_action`` callable on fresh seeded CPU episodes (`#953`)."""
-    from myosuite import make_env
-    from myosuite.envs.myo.tasks.mimic.tracking.metrics import (
-        evaluate as evaluate_mimic,
-    )
-    from myosuite.utils.sb3_sweep import solved_from_info
-
-    if episodes <= 0 and mimic_clips == 0:
-        return {
-            "mean_return": 0.0,
-            "final_solved_rate": 0.0,
-            "any_step_solved_rate": 0.0,
-            "mean_episode_length": 0.0,
-        }
-    env = make_env(env_id, backend="cpu")
-    returns: list[float] = []
-    final_solved: list[float] = []
-    any_solved: list[float] = []
-    lengths: list[int] = []
-    try:
-        low = np.asarray(env.action_space.low, dtype=np.float32)
-        high = np.asarray(env.action_space.high, dtype=np.float32)
-
-        def _clipped_act(obs_np: np.ndarray) -> np.ndarray:
-            raw = np.asarray(
-                act_fn(np.asarray(obs_np, dtype=np.float32)), dtype=np.float32
-            ).reshape(-1)
-            return np.clip(raw, low, high)
-
-        for ep in range(max(0, episodes)):
-            obs, _ = env.reset(seed=seed + 10_000 + ep)
-            ep_ret = 0.0
-            ep_final = 0.0
-            ep_any = False
-            ep_len = 0
-            done = False
-            while not done:
-                obs, rew, term, trunc, info = env.step(_clipped_act(obs))
-                ep_ret += float(rew)
-                step_solved = float(bool(solved_from_info(info)))
-                ep_final = step_solved
-                ep_any = ep_any or (step_solved > 0.0)
-                ep_len += 1
-                done = bool(term or trunc)
-            returns.append(ep_ret)
-            final_solved.append(ep_final)
-            any_solved.append(float(ep_any))
-            lengths.append(ep_len)
-        out: dict[str, Any] = {
-            "mean_return": float(np.mean(returns)) if returns else 0.0,
-            "final_solved_rate": float(np.mean(final_solved)) if final_solved else 0.0,
-            "any_step_solved_rate": float(np.mean(any_solved)) if any_solved else 0.0,
-            "mean_episode_length": float(np.mean(lengths)) if lengths else 0.0,
-        }
-        if mimic_clips != 0 and env_id == "myoMimic-v0":
-            total_clips = len(env.unwrapped.motion.names)
-            n_clips = total_clips if mimic_clips < 0 else min(mimic_clips, total_clips)
-            report = evaluate_mimic(_clipped_act, env, clips=range(n_clips))
-            out["mimic_eval"] = {
-                "n_clips": n_clips,
-                "total_clips": total_clips,
-                "norm_return": float(report["norm_return"]),
-                "tracked_to_end": float(report["tracked_to_end"]),
-                "mpjpe_mm": float(report["mpjpe_mm"]),
-            }
-        return out
-    finally:
-        env.close()
+    def forward(self, obs: torch.Tensor) -> torch.Tensor:
+        """Map normalized observations to deterministic ``[-1, 1]`` actions."""
+        return self.actor.deterministic_action(obs)
 
 
 @torch.no_grad()
@@ -213,7 +118,7 @@ def evaluate_actor(
     device: torch.device,
     mimic_clips: int = 0,
 ) -> dict[str, Any]:
-    """Evaluate deterministic SAC actor via :func:`evaluate_policy_cpu`."""
+    """Evaluate the deterministic SAC actor with :func:`myosuite_training.evaluation.evaluate_policy_cpu`."""
     was_training = actor.training
     actor.eval()
     act_lo = action_low.to(device=device, dtype=torch.float32)
@@ -244,16 +149,6 @@ def evaluate_actor(
             actor.train()
 
 
-def _check_onnx_export_deps() -> None:
-    if importlib.util.find_spec("onnx") is None:
-        raise ImportError(
-            "SAC ONNX export (`export_onnx=True`) requires `onnx` and `onnxruntime`. "
-            "Install `pip install -e '.[onnx]' onnx` or pass `--no-export-onnx`."
-        )
-    require_onnxruntime()
-    from myosuite_sac import onnx_export  # noqa: F401, PLC0415
-
-
 def train_sac(cfg: SACConfig) -> dict[str, Any]:
     """Run SAC training and save native ``.pt`` (and optional ``.onnx``) artifacts."""
     max_tanh_sigma = 2.0 / math.sqrt(2.0 * math.pi * math.e)
@@ -277,14 +172,15 @@ def train_sac(cfg: SACConfig) -> dict[str, Any]:
         if cfg.run_dir is not None
         else Path("logs/sac") / f"{cfg.env_id}_{cfg.backend}_s{cfg.seed}"
     )
+    require_myosuite_apis()
     run_dir.mkdir(parents=True, exist_ok=True)
     random.seed(cfg.seed)
     np.random.seed(cfg.seed)
     torch.manual_seed(cfg.seed)
 
     if cfg.export_onnx:
-        _check_onnx_export_deps()
-    device = _resolve_device(cfg.device, cfg.backend)
+        check_onnx_export_deps("pip install 'myosuite-sac[onnx]'")
+    device = resolve_device(cfg.device, cfg.backend)
     if device.type == "cuda":
         torch.empty(0, device=device)
         torch.cuda.reset_peak_memory_stats(device)
@@ -313,7 +209,7 @@ def train_sac(cfg: SACConfig) -> dict[str, Any]:
         enabled=(use_amp and amp_dtype == torch.float16),
     )
 
-    envs = SACVecEnv(
+    envs = VecEnvAdapter(
         cfg.env_id,
         backend=cfg.backend,
         num_envs=cfg.num_envs,
@@ -616,7 +512,7 @@ def train_sac(cfg: SACConfig) -> dict[str, Any]:
         last_actor_loss = torch.zeros((), device=device)
         last_alpha = log_alpha.exp().detach().squeeze(0)
         learning_curve: list[dict[str, Any]] = []
-        has_cpu_env = cfg.env_id in myosuite.gym_registry_specs()
+        has_cpu_env = has_cpu_registration(cfg.env_id)
 
         train_wall_s = 0.0
         t_seg = time.perf_counter()
@@ -722,7 +618,7 @@ def train_sac(cfg: SACConfig) -> dict[str, Any]:
             if device.type == "cuda"
             else 0.0
         )
-        peak_rss_mb = get_peak_rss_mb()
+        peak_rss = peak_rss_mb()
 
         ckpt_path = run_dir / "model_final.pt"
         cfg_dict = {
@@ -765,17 +661,18 @@ def train_sac(cfg: SACConfig) -> dict[str, Any]:
         onnx_target = run_dir / "model_final.onnx"
         onnx_path: Path | None = None
         if cfg.export_onnx:
-            from myosuite_sac.onnx_export import export_sac_onnx_bundle
-
-            onnx_path = export_sac_onnx_bundle(
-                actor=actor,
-                obs_normalizer=obs_normalizer,
-                action_low=envs.action_low,
-                action_high=envs.action_high,
+            onnx_path = export_onnx_bundle(
+                policy=DeterministicPolicy(
+                    DeterministicActor(actor),
+                    obs_normalizer,
+                    envs.action_low,
+                    envs.action_high,
+                ),
                 obs_dim=n_obs,
                 act_dim=n_act,
                 checkpoint_path=ckpt_path,
                 output_path=onnx_target,
+                framework="sac",
                 task_id=cfg.env_id,
                 global_step=cfg.max_global_steps,
             )
@@ -794,7 +691,7 @@ def train_sac(cfg: SACConfig) -> dict[str, Any]:
             "train_wall_s": train_wall_s,
             "steps_per_sec": total_env_steps / max(train_wall_s, 1e-8),
             "peak_torch_cuda_mb": peak_torch_cuda_mb,
-            "peak_rss_mb": peak_rss_mb,
+            "peak_rss_mb": peak_rss,
             "eval_episodes": cfg.eval_episodes if has_cpu_env else 0,
             "eval_return": None,
             "eval_solved_rate": None,
@@ -863,49 +760,17 @@ def train_sac(cfg: SACConfig) -> dict[str, Any]:
             if eval_solved is None or cfg.env_id == "myoMimic-v0"
             else round(100.0 * eval_solved, 2)
         )
-        if has_cpu_env:
-            from myosuite import make_env
-
-            manifest_env = make_env(cfg.env_id, backend="cpu")
-            try:
-                cpu_obs_shape = tuple(manifest_env.observation_space.shape or ())
-                cpu_act_shape = tuple(manifest_env.action_space.shape or ())
-                if cpu_obs_shape != (n_obs,) or cpu_act_shape != (n_act,):
-                    raise ValueError(
-                        f"CPU/mjlab contract mismatch for {cfg.env_id!r}: "
-                        f"trained ({n_obs}, {n_act}) vs CPU {cpu_obs_shape}/{cpu_act_shape}"
-                    )
-                manifest_path = write_manifest(
-                    run_dir,
-                    cfg.env_id,
-                    steps=total_env_steps,
-                    success=success_pct,
-                    env=manifest_env,
-                )
-                if onnx_path is not None:
-                    write_deployment_manifest(
-                        onnx_path,
-                        env_deployment_manifest(
-                            manifest_env, artifacts={onnx_path.name: onnx_path}
-                        ),
-                    )
-            finally:
-                manifest_env.close()
-        else:
-            step_dt = getattr(
-                getattr(envs._mjlab_env, "unwrapped", None), "step_dt", None
-            )
-            manifest_path = write_manifest(
-                run_dir,
-                cfg.env_id,
-                steps=total_env_steps,
-                success=success_pct,
-                contract={
-                    "obs_shape": [n_obs],
-                    "action_shape": [n_act],
-                    "ctrl_dt": None if step_dt is None else round(float(step_dt), 6),
-                },
-            )
+        manifest_path = write_run_manifests(
+            run_dir,
+            cfg.env_id,
+            obs_dim=n_obs,
+            act_dim=n_act,
+            env_steps=total_env_steps,
+            success_pct=success_pct,
+            onnx_path=onnx_path,
+            has_cpu_env=has_cpu_env,
+            step_dt=envs.step_dt,
+        )
         summary["manifest"] = str(manifest_path)
         summary_path.write_text(json.dumps(summary, indent=2) + "\n", encoding="utf-8")
         return summary

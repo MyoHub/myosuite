@@ -12,18 +12,19 @@ Standalone, high-throughput distributional Soft Actor-Critic (`SAC`) training pa
 2. **Signed Bottleneck Hyperspherical Normalization & Truncated-Zeta Temporal Noise Persistence** — adapted from **FlashSAC** (*Kim, Lee et al., "FlashSAC: Fast and Stable Off-Policy Reinforcement Learning for High-Dimensional Robot Control", arXiv:2604.04539, 2026*; [`Holiday-Robot/FlashSAC`](https://github.com/Holiday-Robot/FlashSAC), **MIT License**):
    - Projects bottleneck pre-head representations (`h3 = max(16, hidden_dim // 4, min(256, n_act))`) onto the full signed $\sqrt{d}$-hypersphere (`HypersphereNorm -> SiLU`, ONNX-native) while keeping fast `ReLU` hidden trunks — preventing high-UTD critic drift and positive-orthant rank collapse on `200+`-muscle models without CPU slowdown.
    - Repeats sampled action noise across heavy-tailed multi-step durations ($k \sim \text{Zeta}(\mu = 2.0)$, $1 \le k \le 16$) at zero parameter or host-sync cost so first-order muscle activation dynamics do not low-pass filter exploration into zero joint motion.
-3. **Vectorised `n`-Step Circular Replay Buffer & Welford Observation Normalization** — adapted from [`younggyoseo/FastTD3`](https://github.com/younggyoseo/FastTD3) and [`pytorch-labs/LeanRL`](https://github.com/pytorch-labs/LeanRL) (**MIT License**; see [`LICENSE`](LICENSE)).
-4. **MyoSuite Musculoskeletal Integration (`Apache-2.0`)** — unified CPU (`sync`/`async` Gymnasium) and `mjlab>=1.6` (`auto_reset=False` exact pre-reset `terminal_obs`) vector wrapper, backend-aware replay defaults (`batch_size=4096, num_updates=8` on `mjlab` GPU; `batch_size=256, num_updates=2` on CPU), actuator-count-adaptive network sizing without per-`env_id` lookup tables, and standalone `.onnx` + deployment manifest export (`myosuite.utils.onnx_checkpoint`).
+3. **Vectorised `n`-Step Circular Replay Buffer & Welford Observation Normalization** — adapted from [`younggyoseo/FastTD3`](https://github.com/younggyoseo/FastTD3) and [`pytorch-labs/LeanRL`](https://github.com/pytorch-labs/LeanRL) (**MIT License**; see [`LICENSE`](LICENSE)). Both now live in the shared [`training/common`](../common) package (`myosuite-training`), which carries their notices.
+4. **MyoSuite Musculoskeletal Integration (`Apache-2.0`)** — unified CPU (`sync`/`async` Gymnasium) and `mjlab>=1.6` (`auto_reset=False` exact pre-reset `terminal_obs`) vector wrapper (`myosuite_training.adapters.VecEnvAdapter`), backend-aware replay defaults (`batch_size=4096, num_updates=8` on `mjlab` GPU; `batch_size=256, num_updates=2` on CPU), actuator-count-adaptive network sizing without per-`env_id` lookup tables, and standalone `.onnx` + deployment manifest export (`myosuite_training.artifacts`, built on `myosuite.utils.onnx_checkpoint`).
 
 Full upstream MIT notices and the Apache-2.0 license text are included in [`LICENSE`](LICENSE).
 
 ## Installation
 
-`myosuite-sac` uses `myosuite.utils.deployment_manifest` and `myosuite.utils.export_onnx.export_policy` introduced on this branch, so install `myosuite` from the same checkout or git revision before installing `training/sac`:
+`myosuite-sac` depends on the shared `myosuite-training` package in [`training/common`](../common), which is not on PyPI yet, so install MyoSuite, then `training/common`, then `training/sac` from the same checkout or git revision (`uv pip install -e training/sac` picks up `training/common` from the checkout). `require_myosuite_apis()` checks the MyoSuite APIs it uses before a run starts:
 
 ```bash
-# From a MyoSuite checkout (or install both from the same git revision):
+# From a MyoSuite checkout (or install all three from the same git revision):
 pip install -e .
+pip install -e "training/common[torch,onnx,test]"
 pip install -e "training/sac[onnx,test]"
 
 # Optional GPU mjlab backend (requires mjlab>=1.6) and PPO benchmark extras:
@@ -51,6 +52,8 @@ Per [`docs/source/developer/training-guidelines.md`](../../docs/source/developer
 2. **Canonical 4-Task Reference Suite (`CPU` + registered `mjlab` twins)** — covering the 4-task baseline suite in `training-guidelines.md`.
 
 All runs used unmodified environment observations, actions, and rewards over 3 matched seeds (`seeds = 1, 2, 3`) and identical environment-step budgets.
+
+> **`myoMimic-v0` returns need a rerun.** The runs below used the trainer's earlier evaluator, which reused one environment for all evaluation episodes, so `myoMimic-v0`'s adaptive start states (return-based bins, resets near recent failures) let each policy's earlier episodes move its later starts. Evaluation now goes through `myosuite_training.evaluation`, which draws Mimic starts uniformly. The clip-tracking metrics (MPJPE, normalized return, tracked to end) play every clip from its start and were not affected, and the change applies to `myoMimic-v0` only.
 
 **Summary of Realistic GPU `mjlab` Results:** While on-policy PPO (`rsl_rl`) runs `1.6x–1.9x` faster per raw environment step on `512` GPU envs, `myosuite-sac` (`num_updates = 8, batch_size = 4096`) reuses expensive coupled-tendon and contact transitions from replay to achieve **substantially higher final returns and solve rates on the 39–50 muscle manipulation tasks — surpassing PPO's final (`1.23M`-step) return in `2.3x–2.4x` less wall-clock time — and solves rough-terrain locomotion on 2 of 3 seeds (`66.7 ± 47.1%`)**:
 - **`myoHandReachRandom-v0` (`39` coupled hand muscles, `1.23M` steps):** **SAC** solves **`45.0 ± 21.6%` final / `76.7 ± 6.2%` any-step** (`575.23 ± 73.73` return in `86.00s`) while **PPO** reaches `0.0 ± 0.0%` final / `1.7 ± 2.4%` any-step (`196.19 ± 120.77` in `47.50s`); SAC already reaches **`409.42 ± 22.21` (`11.7%` any-step) in `20.49s`** (`2.3x` faster wall-clock than PPO's `47.50s` final return).
