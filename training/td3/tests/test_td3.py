@@ -123,7 +123,9 @@ def test_cpu_smoke_writes_artifacts_and_onnx(tmp_path: Path) -> None:
 
 
 @pytest.mark.tier2
-def test_cli_and_benchmark_harness(tmp_path: Path) -> None:
+def test_cli_and_benchmark_harness(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
     assert (
         cli(
             [
@@ -163,6 +165,20 @@ def test_cli_and_benchmark_harness(tmp_path: Path) -> None:
     summary = json.loads((out / "cpu" / ELBOW / "td3_s1" / "summary.json").read_text())
     assert summary["env_steps"] == 40
     assert summary["eval_return"] is not None
+    # Harness-owned TD3 flags are refused in both spellings tyro accepts.
+    for extra in (
+        ["--max-global-steps", "10"],
+        ["--max_global_steps", "10"],
+        ["--num_envs=8"],
+    ):
+        with pytest.raises(SystemExit):
+            bench.main(
+                [
+                    "--method", "td3", "--backend", "cpu", "--env-id", ELBOW,
+                    "--env-steps", "40", "--out-dir", str(out), *extra,
+                ]
+            )  # fmt: skip
+        assert "is set by the harness" in capsys.readouterr().err
 
 
 @pytest.mark.tier1

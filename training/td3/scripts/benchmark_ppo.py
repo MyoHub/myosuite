@@ -52,7 +52,8 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--myosuite-root", type=Path, default=None)
     args, td3_args = p.parse_known_args(argv)
     owned = {f"--{f}" for f in HARNESS_FIELDS}
-    clash = [a for a in td3_args if a.split("=", 1)[0] in owned]
+    # tyro also accepts --flag_name for --flag-name, so compare both spellings.
+    clash = [a for a in td3_args if a.split("=", 1)[0].replace("_", "-") in owned]
     if clash:
         p.error(f"{', '.join(clash)} is set by the harness; use its own flags")
 
