@@ -42,6 +42,8 @@ See [docs/source/developer/mjlab-design-guide.md](mjlab-design-guide.md) for the
 | Coupled joints (`mjEQ_JOINT`) on their polynomials | `myo_sim.physics.joint_coupling.project_joint_couplings`, re-exported as `myosuite.physics.joint_coupling` (in place, NumPy or Torch; CPU envs: `MyoGymnasiumEnv._project_joint_couplings`); `projected_joint_couplings` (out of place, differentiable with Torch; `JointCouplings.as_torch`) | Hand-rolled `eq_data` polynomial evaluation |
 | AMASS SMPL+H motion onto a body model | `myosuite.biomechanics.retarget_smplh` (one SMPL+H -> model table, `smplh_source`; `scripts/mimic/retarget_amass.py`), FK in `myosuite.biomechanics.smplh`, landmark IK on the couplings in `myosuite.biomechanics.retarget` | Another SMPL FK or IK loop, `smplx`/torch at runtime, or projecting coupled joints of clips fitted on another body |
 | Muscle effort of recorded rollouts (squared activations, co-contraction, saturation) | `myosuite.biomechanics.effort` (NumPy or torch, `(..., T, M)`) | Per-script effort or co-contraction formulas |
+| Discrete Fréchet distance and coupling between trajectories | `myosuite.biomechanics.kinematic_metrics` (`tslearn.metrics.frechet` / `frechet_path`, `myosuite[analysis]`) | Hand-rolled Fréchet dynamic programming |
+| Dynamic Time Warping distance and path between trajectories | `myosuite.biomechanics.kinematic_metrics` (`tslearn.metrics.dtw_path_from_metric`, `myosuite[analysis]`) | Hand-rolled DTW dynamic programming |
 
 **Unified dispatcher (preferred for new code):**
 
