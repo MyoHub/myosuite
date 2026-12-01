@@ -18,16 +18,18 @@ speed profiles ``(T,)``, complementing the muscle-effort metrics in
 - :func:`discrete_frechet_alignment`, :func:`discrete_frechet_distance`, and
   :func:`compare_rollout_trajectories`: phase-free Discrete Fréchet bottleneck alignment
   (Eiter & Mannila, 1994) and multi-quantity rollout-to-reference trajectory comparison.
+  These use tslearn (``pip install 'myosuite[analysis]'``); its numba kernels compile on
+  the first call in each process.
 """
 
 from __future__ import annotations
 
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
+from types import ModuleType
 from typing import ClassVar
 
 import numpy as np
-from scipy.spatial.distance import cdist
 from scipy.stats import wasserstein_distance
 
 
@@ -589,30 +591,15 @@ def _validate_trajectory_pair(
     return x, y
 
 
-def _compute_frechet_ca_table(x: np.ndarray, y: np.ndarray) -> np.ndarray:
-    ca = np.ascontiguousarray(cdist(x, y, metric="euclidean"), dtype=np.float64)
-    t1, t2 = ca.shape
-    np.maximum.accumulate(ca[0, :], out=ca[0, :])
-    np.maximum.accumulate(ca[:, 0], out=ca[:, 0])
-    if t1 > 1 and t2 > 1:
-        ca_flat = ca.ravel()
-        stride = t2 - 1
-        for s in range(2, t1 + t2 - 1):
-            i_start = 1 if s < t2 else s - t2 + 1
-            i_end = t1 - 1 if s >= t1 else s - 1
-            start = i_start * t2 + (s - i_start)
-            stop = i_end * t2 + (s - i_end) + 1
-            prev_min = np.minimum(
-                ca_flat[start - t2 - 1 : stop - t2 - 1 : stride],
-                np.minimum(
-                    ca_flat[start - t2 : stop - t2 : stride],
-                    ca_flat[start - 1 : stop - 1 : stride],
-                ),
-            )
-            ca_flat[start:stop:stride] = np.maximum(
-                ca_flat[start:stop:stride], prev_min
-            )
-    return ca
+def _tslearn_metrics() -> ModuleType:
+    """Import ``tslearn.metrics`` on first use (optional ``analysis`` extra)."""
+    try:
+        from tslearn import metrics
+    except ImportError as exc:
+        raise ImportError(
+            "Discrete Fréchet metrics need tslearn: pip install 'myosuite[analysis]'."
+        ) from exc
+    return metrics
 
 
 def discrete_frechet_alignment(
@@ -634,39 +621,9 @@ def discrete_frechet_alignment(
         monotonic ``coupling`` index array of shape ``(K, 2)`` (``int64``).
     """
     x, y = _validate_trajectory_pair(seq_x, seq_y, zero_start=zero_start)
-    ca = _compute_frechet_ca_table(x, y)
-    t1, t2 = ca.shape
-
-    buf = np.empty((t1 + t2 - 1, 2), dtype=np.int64)
-    pos = t1 + t2 - 2
-    i = t1 - 1
-    j = t2 - 1
-    buf[pos, 0] = i
-    buf[pos, 1] = j
-
-    while i > 0 or j > 0:
-        if i == 0:
-            j -= 1
-        elif j == 0:
-            i -= 1
-        else:
-            c_diag = ca[i - 1, j - 1]
-            c_up = ca[i - 1, j]
-            c_left = ca[i, j - 1]
-            if c_diag <= c_up and c_diag <= c_left:
-                i -= 1
-                j -= 1
-            elif c_up <= c_left:
-                i -= 1
-            else:
-                j -= 1
-        pos -= 1
-        buf[pos, 0] = i
-        buf[pos, 1] = j
-
+    path, distance = _tslearn_metrics().frechet_path(x, y)
     return FrechetAlignment(
-        distance=float(ca[-1, -1]),
-        coupling=buf[pos:].copy(),
+        distance=float(distance), coupling=np.asarray(path, dtype=np.int64)
     )
 
 
@@ -688,19 +645,13 @@ def discrete_frechet_distance(
         Non-negative Discrete Fréchet distance scalar.
     """
     x, y = _validate_trajectory_pair(seq_x, seq_y, zero_start=zero_start)
-    return float(_compute_frechet_ca_table(x, y)[-1, -1])
+    return float(_tslearn_metrics().frechet(x, y))
 
 
 def _resample_trajectory_linear(x: np.ndarray, target_len: int) -> np.ndarray:
-    t1 = x.shape[0]
-    if t1 == target_len:
-        return x
-    if t1 == 1:
-        return np.broadcast_to(x, (target_len, x.shape[1]))
-    pos = np.linspace(0.0, float(t1 - 1), target_len)
-    idx_lo = np.clip(np.floor(pos).astype(np.int64), 0, t1 - 2)
-    alpha = (pos - idx_lo)[:, None]
-    return (1.0 - alpha) * x[idx_lo] + alpha * x[idx_lo + 1]
+    grid = np.linspace(0.0, x.shape[0] - 1.0, target_len)
+    src = np.arange(x.shape[0])
+    return np.column_stack([np.interp(grid, src, col) for col in x.T])
 
 
 def compare_rollout_trajectories(
@@ -749,6 +700,7 @@ def compare_rollout_trajectories(
 
     zero_keys = set(zero_start_keys)
     measures = dict(custom_measures) if custom_measures is not None else {}
+    tslearn_metrics = _tslearn_metrics()
     summary: dict[str, EntityTrajectoryMetrics] = {}
 
     for key, rollout_seq in rollout.items():
@@ -767,7 +719,7 @@ def compare_rollout_trajectories(
             x_resampled = _resample_trajectory_linear(x, y.shape[0])
             interp_euclid = float(np.mean(np.linalg.norm(x_resampled - y, axis=-1)))
 
-        frechet = float(_compute_frechet_ca_table(x, y)[-1, -1])
+        frechet = float(tslearn_metrics.frechet(x, y))
         extra_vals = {m_name: float(m_fn(x, y)) for m_name, m_fn in measures.items()}
         summary[key] = EntityTrajectoryMetrics(
             euclidean_mean=euclid,

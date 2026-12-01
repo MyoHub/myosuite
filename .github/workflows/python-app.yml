@@ -167,8 +167,8 @@ jobs:
               h5py
           fi
           case "${{ matrix.python-version }}" in
-            3.14|3.15) uv pip install -e ".[mjlab,rl]" "mujoco==3.14.0" ;;
-            *)         uv pip install -e ".[mjlab,rl]" ;;
+            3.14|3.15) uv pip install -e ".[mjlab,rl,analysis]" "mujoco==3.14.0" ;;
+            *)         uv pip install -e ".[mjlab,rl,analysis]" ;;
           esac
           uv pip install pytest pytest-xvfb pytest-benchmark ffmpeg torch ipython "musclemimic_models==1.0.6" "usd-core; python_version < '3.15'" "pytest-testmon; python_version < '3.15'"
 
