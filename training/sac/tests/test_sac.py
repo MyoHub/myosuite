@@ -500,3 +500,19 @@ def test_benchmark_ppo_cpu_rejects_multi_env(tmp_path: Path) -> None:
             mimic_clips=0,
             run_dir=tmp_path / "ppo_bad",
         )
+
+
+def test_failed_rerun_leaves_no_stale_summary(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A rerun that crashes must not leave the previous run's summary.json behind."""
+    import myosuite_sac.train as sac_train
+
+    def _boom(*_args: object, **_kwargs: object) -> None:
+        raise RuntimeError("env setup failed")
+
+    monkeypatch.setattr(sac_train, "VecEnvAdapter", _boom)
+    (tmp_path / "summary.json").write_text("{}")
+    with pytest.raises(RuntimeError, match="env setup failed"):
+        sac_train.train_sac(sac_train.SACConfig(run_dir=tmp_path, export_onnx=False))
+    assert not (tmp_path / "summary.json").exists()
