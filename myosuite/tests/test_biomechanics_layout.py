@@ -19,8 +19,12 @@ _PACKAGE = Path(__file__).parents[1]
 # NumPy, SciPy and MuJoCo; OSQP (a core dependency) solves the static-optimization QPs,
 # and absl comes with MuJoCo (inverse kinematics logs through it).
 _METHOD_DEPENDENCIES = {"numpy", "scipy", "mujoco", "osqp", "absl", "myosuite"}
-# Canonical differential IK uses the explicitly declared core Mink dependency.
-_MODULE_DEPENDENCIES = {"inverse_kinematics.py": {"mink"}}
+# Canonical differential IK uses the explicitly declared core Mink dependency;
+# Discrete Fréchet metrics lazily import tslearn from the optional ``analysis`` extra.
+_MODULE_DEPENDENCIES = {
+    "inverse_kinematics.py": {"mink"},
+    "kinematic_metrics.py": {"tslearn"},
+}
 # The model fingerprint is delegated to myo_sim.
 _MODULE_IMPORTS = {"emg_validation.py": {"myo_sim.fingerprint"}}
 # Internal subpackages allowed inside myosuite/biomechanics/ (#895): no integrations/ or envs/.

@@ -12,9 +12,12 @@ import pytest
 
 from myosuite.biomechanics.kinematic_metrics import (
     CohortComparison,
+    DTWAlignment,
     KinematicTrialSummary,
     compare_against_reference_cohorts,
     dimensionless_squared_jerk,
+    dtw_alignment,
+    dtw_distance,
     endpoint_error,
     energy_distance,
     fitts_index_of_difficulty,
@@ -138,3 +141,43 @@ def test_compare_against_reference_cohorts_split_half_ceiling() -> None:
 
     with pytest.raises(ValueError, match="at least 2 cohorts"):
         compare_against_reference_cohorts(in_dist, [cohorts[0]])
+
+
+def test_dtw_alignment_time_warped_reaches_and_sakoe_chiba_band() -> None:
+    pytest.importorskip("tslearn")
+    fast = _min_jerk_reach(amplitude=0.30, duration=0.40, dt=0.01)
+    slow = _min_jerk_reach(amplitude=0.30, duration=0.80, dt=0.01)
+
+    assert dtw_distance(fast, fast) == pytest.approx(0.0, abs=1e-12)
+
+    align = dtw_alignment(fast, slow)
+    assert isinstance(align, DTWAlignment)
+    assert tuple(align.path[0]) == (0, 0)
+    assert tuple(align.path[-1]) == (len(fast) - 1, len(slow) - 1)
+    steps = np.diff(align.path, axis=0)
+    assert np.all((steps >= 0) & (steps <= 1)) and np.all(steps.sum(axis=1) >= 1)
+    # Reported cost is the sum of per-step Euclidean distances along the returned path.
+    step_cost = np.linalg.norm(fast[align.path[:, 0]] - slow[align.path[:, 1]], axis=1)
+    assert align.total_cost == pytest.approx(step_cost.sum(), rel=1e-9)
+
+    # Time-stretched identical spatial path has near-zero DTW distance vs large shifted path.
+    shifted = slow + np.array([0.0, 0.20, 0.0])
+    assert align.normalized_distance < 0.01
+    assert dtw_distance(fast, shifted) > 0.18
+    assert dtw_distance(fast, shifted, zero_start=True) == pytest.approx(
+        align.normalized_distance, abs=1e-12
+    )
+
+    # A band can only remove paths, so the accumulated cost cannot decrease.
+    banded = dtw_distance(fast, slow, window=10, normalize=False)
+    assert banded >= align.total_cost - 1e-12
+    # Zero radius on equal lengths reduces DTW to the lockstep Euclidean sum.
+    delayed = np.concatenate([np.repeat(slow[:1], 5, axis=0), slow[:-5]])
+    lockstep = np.linalg.norm(slow - delayed, axis=1).sum()
+    assert dtw_distance(slow, delayed, window=0, normalize=False) == pytest.approx(
+        lockstep, rel=1e-9
+    )
+    assert dtw_distance(slow, delayed, window=1, normalize=False) < lockstep
+
+    with pytest.raises(ValueError, match="non-negative"):
+        dtw_distance(fast, slow, window=-1)
