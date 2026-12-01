@@ -51,6 +51,8 @@ Changes since **v3.1.0** (2026-11-11).
   needs a source checkout. The PyPI release checks run `.github/smoke_wheel.py` instead, which resets and steps every
   single-agent env of the `myobase`, `myochallenge`, `myomimic` and `myoedits` suites from the installed wheel and
   compares a `pickle` round trip (the same checks as `TestEnvs`, shared through `myosuite.utils.env_check`).
+  The unused `flatten_dict` package is no longer a base dependency; MyoSuite uses its own
+  `myosuite.utils.dict_utils.flatten_dict`.
 
 ### Fixed
 

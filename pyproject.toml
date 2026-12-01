@@ -28,7 +28,6 @@ dependencies = [
     "imageio[ffmpeg]",
     "gymnasium>=1.0,<2",
     "termcolor",
-    "flatten_dict",
     "h5py",
     "numpy",
     "scipy",

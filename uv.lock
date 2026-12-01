@@ -1391,18 +1391,6 @@ wheels = [
 ]
 
 [[package]]
-name = "flatten-dict"
-version = "0.4.2"
-source = { registry = "https://pypi.org/simple" }
-dependencies = [
-    { name = "six" },
-]
-sdist = { url = "https://files.pythonhosted.org/packages/89/c6/5fe21639369f2ea609c964e20870b5c6c98a134ef12af848a7776ddbabe3/flatten-dict-0.4.2.tar.gz", hash = "sha256:506a96b6e6f805b81ae46a0f9f31290beb5fa79ded9d80dbe1b7fa236ab43076", size = 10362, upload-time = "2021-08-08T09:56:51.455Z" }
-wheels = [
-    { url = "https://files.pythonhosted.org/packages/43/f5/ee39c6e92acc742c052f137b47c210cd0a1b72dcd3f98495528bb4d27761/flatten_dict-0.4.2-py2.py3-none-any.whl", hash = "sha256:7e245b20c4c718981212210eec4284a330c9f713e632e98765560e05421e48ad", size = 9656, upload-time = "2021-08-08T09:56:54.313Z" },
-]
-
-[[package]]
 name = "flax"
 version = "0.10.6"
 source = { registry = "https://pypi.org/simple" }
@@ -3104,7 +3092,6 @@ dependencies = [
     { name = "click" },
     { name = "colorednoise" },
     { name = "filelock", version = "4.2.10", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.11'" },
-    { name = "flatten-dict" },
     { name = "gymnasium" },
     { name = "h5py" },
     { name = "huggingface-hub" },
@@ -3251,7 +3238,6 @@ requires-dist = [
     { name = "ezc3d", marker = "extra == 'capture'", specifier = ">=1.5" },
     { name = "filelock", marker = "python_full_version >= '3.11'", specifier = ">=4.2.5" },
     { name = "flake8", marker = "extra == 'dev'" },
-    { name = "flatten-dict" },
     { name = "flax", marker = "python_full_version >= '3.10' and sys_platform != 'darwin' and sys_platform != 'win32' and extra == 'mjx'", specifier = ">=0.8.0" },
     { name = "gymnasium", specifier = ">=1.0,<2" },
     { name = "h5py" },
