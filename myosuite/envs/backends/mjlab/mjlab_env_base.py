@@ -198,6 +198,8 @@ class MjlabEntityAccessor(EnvAccessor):
         ctrl_ids = getattr(getattr(self._entity, "indexing", None), "ctrl_ids", None)
         if mj_model is not None and ctrl_ids is not None and device is not None:
             self._resolve_ctrl_range(device)
+        if mj_model is not None and device is not None:
+            self.joint_limits()
 
     def _resolve_act_ids(self, device: Any) -> torch.Tensor | None:
         cache: dict[Any, torch.Tensor | None] | None = getattr(
@@ -342,6 +344,12 @@ class MjlabEntityAccessor(EnvAccessor):
 
     def joint_limits(self) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
         """Per-qpos scalar joint limits ``(lo, hi, limited)`` matching :meth:`joint_pos`."""
+        device = self._env.device
+        cache: dict[Any, tuple[torch.Tensor, torch.Tensor, torch.Tensor]] | None = (
+            getattr(self._entity, "_myosuite_joint_limits_by_device", None)
+        )
+        if cache is not None and device in cache:
+            return cache[device]
         if self._joint_limits_cache is None:
             import mujoco
             import numpy as np
@@ -378,12 +386,18 @@ class MjlabEntityAccessor(EnvAccessor):
                     hi[offset] = float(mj_model.jnt_range[j, 1])
                     limited[offset] = True
                 offset += width
-            device = self._env.device
             self._joint_limits_cache = (
                 torch.as_tensor(lo, dtype=torch.float32, device=device),
                 torch.as_tensor(hi, dtype=torch.float32, device=device),
                 torch.as_tensor(limited, dtype=torch.bool, device=device),
             )
+        if cache is None:
+            cache = {}
+            try:
+                setattr(self._entity, "_myosuite_joint_limits_by_device", cache)
+            except AttributeError:
+                return self._joint_limits_cache
+        cache[device] = self._joint_limits_cache
         return self._joint_limits_cache
 
     def dt(self) -> float:

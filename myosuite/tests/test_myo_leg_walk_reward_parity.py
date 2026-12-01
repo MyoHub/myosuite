@@ -43,6 +43,10 @@ _WALK_RWD_KEYS = frozenset(
         "cyclic_hip",
         "ref_rot",
         "joint_angle_rew",
+        "joint_discomfort",
+        "posture_discomfort",
+        "gait_asymmetry",
+        "muscle_effort",
     }
 )
 
@@ -180,7 +184,17 @@ def test_myo_leg_walk_reward_parity_cpu_vs_mjlab() -> None:
         # backends.  We intentionally do *not* enforce tight numerical
         # equality of individual components, as mjlab's reward shaping has
         # evolved independently from the legacy CPU WalkEnvV0 implementation.
-        for key in ("vel_reward", "done", "cyclic_hip", "ref_rot", "joint_angle_rew"):
+        for key in (
+            "vel_reward",
+            "done",
+            "cyclic_hip",
+            "ref_rot",
+            "joint_angle_rew",
+            "joint_discomfort",
+            "posture_discomfort",
+            "gait_asymmetry",
+            "muscle_effort",
+        ):
             assert key in rwd_cpu, f"CPU rwd_dict missing key '{key}'"
             assert key in comps_mj_raw, f"mjlab reward dict missing key '{key}'"
             cpu_val = float(rwd_cpu[key])
