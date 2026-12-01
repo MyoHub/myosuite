@@ -7,6 +7,7 @@
 
 from __future__ import annotations
 
+import sys
 from dataclasses import FrozenInstanceError
 
 import numpy as np
@@ -22,6 +23,7 @@ from myosuite.biomechanics.kinematic_metrics import (
 )
 
 pytestmark = pytest.mark.tier1
+pytest.importorskip("tslearn")
 
 
 def _naive_frechet_distance(x: np.ndarray, y: np.ndarray) -> float:
@@ -290,3 +292,9 @@ def test_compare_rollout_trajectories_equal_and_unequal_lengths() -> None:
     assert res_uneq["site_rpos"].discrete_frechet == pytest.approx(
         float(np.max(expected_rpos_norms))
     )
+
+
+def test_frechet_needs_tslearn(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setitem(sys.modules, "tslearn", None)
+    with pytest.raises(ImportError, match=r"myosuite\[analysis\]"):
+        discrete_frechet_distance(np.zeros((3, 2)), np.ones((4, 2)))
