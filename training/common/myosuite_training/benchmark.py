@@ -78,8 +78,9 @@ def load_repo_script(name: str, myosuite_root: Path | None = None) -> ModuleType
             f"{path} not found: pass --myosuite-root or set MYOSUITE_ROOT to a MyoSuite checkout."
         )
     module_name = f"_myosuite_scripts_{name}"
-    if module_name in sys.modules:
-        return sys.modules[module_name]
+    cached = sys.modules.get(module_name)
+    if cached is not None and Path(cached.__file__ or "") == path:
+        return cached
     spec = importlib.util.spec_from_file_location(module_name, path)
     if spec is None or spec.loader is None:
         raise ImportError(f"Cannot load {path}")
@@ -101,6 +102,22 @@ def _ensure_cuda_visible() -> None:
     """
     if not os.environ.get("CUDA_VISIBLE_DEVICES"):
         os.environ["CUDA_VISIBLE_DEVICES"] = "0"
+
+
+def _claim_summary(run_dir: Path) -> None:
+    """Remove an earlier PPO ``summary.json``, so a crashed rerun leaves no stale result.
+
+    Raises:
+        FileExistsError: If ``run_dir`` holds another method's summary.
+    """
+    path = run_dir / "summary.json"
+    if path.is_file():
+        method = json.loads(path.read_text(encoding="utf-8")).get("method")
+        if method != "ppo":
+            raise FileExistsError(
+                f"{path} belongs to method {method!r}; use a separate folder."
+            )
+        path.unlink()
 
 
 def _write_summary(run_dir: Path, out: dict[str, Any]) -> dict[str, Any]:
@@ -143,6 +160,7 @@ def _run_ppo_cpu(
     from stable_baselines3.common.utils import set_random_seed
 
     train_sb3 = load_repo_script("train_sb3", myosuite_root)
+    _claim_summary(run_dir)
     set_random_seed(seed)
     vec_env = train_sb3._make_vec_env(env_id, n_envs=1, seed=seed, vec_env="dummy")
     curve: list[dict[str, Any]] = []
@@ -222,6 +240,7 @@ def _run_ppo_cpu(
             "env_id": env_id,
             "seed": seed,
             "num_envs": 1,
+            "eval_episodes": eval_episodes,
             "env_steps": actual_steps,
             "train_wall_s": train_wall_s,
             "steps_per_sec": actual_steps / max(train_wall_s, 1e-8),
@@ -252,6 +271,12 @@ def _run_ppo_mjlab(
     from myosuite import make_env
     from myosuite.utils.rslrl_policy import load_rslrl_policy
 
+    from myosuite_training.evaluation import has_cpu_registration
+
+    if not has_cpu_registration(env_id):
+        raise ValueError(
+            f"{env_id!r} has no CPU registration; the PPO arm scores checkpoints on CPU."
+        )
     train_mjlab = load_repo_script("train_mjlab", myosuite_root)
     # Only clear a folder this function created: empty, or marked as a GPU PPO arm.
     marker = run_dir / ".ppo_mjlab_arm"
@@ -260,6 +285,7 @@ def _run_ppo_mjlab(
             f"{run_dir} is not empty and was not written by run_ppo_baseline; "
             "use a separate folder."
         )
+    _claim_summary(run_dir)
     marker.touch()
     for stale in [*run_dir.glob("model_*.pt"), *run_dir.glob("events.out.tfevents.*")]:
         stale.unlink()
@@ -362,6 +388,7 @@ def _run_ppo_mjlab(
             "env_id": env_id,
             "seed": seed,
             "num_envs": num_envs,
+            "eval_episodes": eval_episodes,
             "env_steps": actual_steps,
             "train_wall_s": train_wall_s,
             "run_train_total_wall_s": run_train_total_wall_s,
@@ -414,11 +441,11 @@ def run_ppo_baseline(
     """
     from myosuite_training.artifacts import require_myosuite_apis
 
+    if backend not in ("cpu", "mjlab"):
+        raise ValueError(f"Unsupported backend {backend!r}; expected 'cpu' or 'mjlab'")
     require_myosuite_apis()
     run_dir = Path(run_dir)
     run_dir.mkdir(parents=True, exist_ok=True)
-    # A crashed rerun must not leave the previous result for results_table.
-    (run_dir / "summary.json").unlink(missing_ok=True)
     if backend == "cpu":
         return _run_ppo_cpu(
             env_id,
@@ -463,9 +490,9 @@ def results_table(out_dir: Path) -> str:
         One Markdown table row per backend, task and method, with mean ± std over seeds.
 
     Raises:
-        ValueError: If one row repeats a seed, its seeds differ in ``env_steps`` or
-            ``num_envs``, or only some of them report a metric; or if the methods of one
-            backend and task differ in ``env_steps``.
+        ValueError: If one row repeats a seed, its seeds differ in ``env_steps``,
+            ``num_envs``, ``eval_episodes`` or Mimic clips, or only some of them report a
+            metric; or if the methods of one backend and task differ in ``env_steps``.
     """
     groups: dict[tuple[str, str, str], list[dict[str, Any]]] = {}
     for path in sorted(Path(out_dir).glob("*/*/*_s*/summary.json")):
@@ -478,7 +505,7 @@ def results_table(out_dir: Path) -> str:
         seeds = [r["seed"] for r in runs if r.get("seed") is not None]
         if len(set(seeds)) != len(seeds):
             raise ValueError(f"{backend}/{env_id}/{method}: repeated seeds {seeds}.")
-        for field in ("env_steps", "num_envs"):
+        for field in ("env_steps", "num_envs", "eval_episodes"):
             values = {r.get(field) for r in runs}
             if len(values) > 1:
                 raise ValueError(
@@ -509,9 +536,12 @@ def results_table(out_dir: Path) -> str:
                 )
             return _mean_std(vals)
 
-        mpjpe = [
-            float(r["mimic_eval"]["mpjpe_mm"]) for r in runs if r.get("mimic_eval")
-        ]
+        mimic = [r["mimic_eval"] for r in runs if r.get("mimic_eval")]
+        if 0 < len(mimic) < len(runs) or len({m.get("n_clips") for m in mimic}) > 1:
+            raise ValueError(
+                f"{backend}/{env_id}/{method}: seeds differ in their Mimic clip evaluation."
+            )
+        mpjpe = [float(m["mpjpe_mm"]) for m in mimic]
         lines.append(
             f"| {backend} | `{env_id}` | {method} | {len(runs)} "
             f"| {int(statistics.mean(r['env_steps'] for r in runs)):,} "

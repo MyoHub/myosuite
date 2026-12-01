@@ -130,6 +130,37 @@ def test_results_table_refuses_duplicate_seeds_and_partial_metrics(
 
 
 @pytest.mark.tier1
+def test_results_table_refuses_partial_mimic_metrics(tmp_path: Path) -> None:
+    mimic = {"n_clips": 10, "mpjpe_mm": 20.0}
+    for seed, ev in [(1, mimic), (2, None)]:
+        run = tmp_path / "cpu" / "myoMimic-v0" / f"ppo_s{seed}"
+        run.mkdir(parents=True)
+        (run / "summary.json").write_text(
+            json.dumps({"seed": seed, "env_steps": 1000, "mimic_eval": ev})
+        )
+    with pytest.raises(ValueError, match="Mimic clip evaluation"):
+        results_table(tmp_path)
+
+
+@pytest.mark.tier2
+@pytest.mark.parametrize("backend", ["cpu", "mjlab"])
+def test_ppo_arm_never_deletes_another_method_s_summary(
+    tmp_path: Path, backend: str
+) -> None:
+    pytest.importorskip("stable_baselines3" if backend == "cpu" else "mjlab")
+    from myosuite_training.benchmark import run_ppo_baseline
+
+    summary = tmp_path / "summary.json"
+    summary.write_text(json.dumps({"method": "td3", "env_steps": 2048}))
+    with pytest.raises(FileExistsError):
+        run_ppo_baseline(ELBOW, backend, seed=1, env_steps=2048, run_dir=tmp_path)
+    assert summary.is_file()
+    with pytest.raises(ValueError, match="backend"):
+        run_ppo_baseline(ELBOW, "gpu", seed=1, env_steps=2048, run_dir=tmp_path)
+    assert summary.is_file()
+
+
+@pytest.mark.tier1
 def test_gpu_ppo_arm_exposes_a_gpu(monkeypatch: pytest.MonkeyPatch) -> None:
     """``run_train`` falls back to the CPU without ``CUDA_VISIBLE_DEVICES``."""
     import os
