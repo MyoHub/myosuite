@@ -63,7 +63,9 @@ jobs:
       - name: Install project and pytest
         run: |
           uv pip install -e ".[rl]" "mujoco>=4.0.1,<4.1"
-          uv pip install pytest pytest-xvfb pytest-benchmark ffmpeg torch ipython "musclemimic_models==1.0.6" usd-core
+          # rsl-rl-lib, onnx and onnxscript come with mjlab in python-app.yml; without them the
+          # policy-loading and ONNX-export tests would skip.
+          uv pip install pytest pytest-xvfb pytest-benchmark ffmpeg torch ipython "musclemimic_models==1.0.6" usd-core rsl-rl-lib onnx onnxscript
 
       - name: Check and report resolved dependencies
         run: |
