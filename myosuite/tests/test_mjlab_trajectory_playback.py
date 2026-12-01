@@ -418,6 +418,12 @@ def test_keyframe_reset_event_uses_entity_write_api_and_caches_tensors(
     ent = env.scene["robot"]
     ent.is_fixed_base = False
     ent.is_articulated = True
+    ent.indexing = types.SimpleNamespace(
+        free_joint_q_adr=torch.arange(7, dtype=torch.long),
+        joint_q_adr=torch.tensor([7], dtype=torch.long),
+        free_joint_v_adr=torch.arange(6, dtype=torch.long),
+        joint_v_adr=torch.tensor([6], dtype=torch.long),
+    )
     writes: dict[str, Any] = {}
     ent.write_root_state_to_sim = lambda state, env_ids=None: writes.update(
         root=state.clone(), root_ids=env_ids.clone()
