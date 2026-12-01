@@ -27,6 +27,12 @@ Body, video, marker & hand retargeting
 .. automodule:: myosuite.biomechanics.retarget
    :members:
 
+.. automodule:: myosuite.biomechanics.retarget_dataset
+   :members:
+
+.. automodule:: myosuite.integrations.motion_datasets
+   :members:
+
 .. automodule:: myosuite.integrations.marker_retarget
    :members:
 

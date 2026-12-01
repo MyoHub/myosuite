@@ -183,17 +183,22 @@ class SMPLH:
         return SMPLHPose(P + t[:, None], R, verts, names)
 
 
+def amass_gender(value: object) -> str:
+    """Body-model gender tag from an AMASS ``gender`` entry (str, bytes or 0-d array)."""
+    g = value.item() if isinstance(value, np.ndarray) else value
+    return (g.decode() if isinstance(g, bytes) else str(g)).strip().lower()
+
+
 def load_amass(path: str | Path) -> dict[str, np.ndarray | str | float]:
     """Load an AMASS SMPL+H or SMPL-X ``.npz``: ``poses``, ``betas``, ``trans``, ``gender``, ``fps``."""
     with np.load(path, allow_pickle=False) as d:
-        g = d["gender"].item() if "gender" in d else "neutral"
-        gender = g.decode() if isinstance(g, bytes) else str(g)
+        gender = amass_gender(d["gender"]) if "gender" in d else "neutral"
         fps_key = "mocap_framerate" if "mocap_framerate" in d else "mocap_frame_rate"
         return {
             "poses": np.asarray(d["poses"], np.float64),
             "betas": np.asarray(d["betas"], np.float64),
             "trans": np.asarray(d["trans"], np.float64),
-            "gender": gender.strip().lower(),
+            "gender": gender,
             "fps": float(d[fps_key]),
         }
 
@@ -204,6 +209,7 @@ __all__ = [
     "SMPLH_VERTICES",
     "SMPLHPose",
     "adapt_smplx_poses_to_smplh",
+    "amass_gender",
     "axis_angle_to_matrix",
     "load_amass",
     "matrix_to_axis_angle",

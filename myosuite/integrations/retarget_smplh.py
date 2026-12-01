@@ -70,8 +70,10 @@ from myosuite.integrations.smplh import (
     SMPLH,
     SMPLH_JOINTS,
     SMPLH_VERTICES,
+    amass_gender,
     load_amass,
 )
+from myosuite.motion.dataset import SourceTrial
 
 SMPL_TO_MODEL = np.array([[0.0, 0.0, 1.0], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0]])
 """SMPL's canonical frame (x left, y up, z forward) in a model world frame facing +x
@@ -465,6 +467,49 @@ def knee_flexion(rotations: np.ndarray) -> dict[str, np.ndarray]:
     return out
 
 
+def _load_smplh_trial(trial: SourceTrial) -> dict[str, Any]:
+    """:func:`load_amass`'s dictionary for a trial's file or in-memory arrays.
+
+    In-memory trials give ``poses`` ``(T, 3J)`` axis-angle (radians), optional
+    ``betas`` (zeros), ``trans`` ``(T, 3)`` metres (zeros) and ``gender``
+    (``trial.subject.sex``, else ``"neutral"``), in AMASS's Z-up world.
+    A file-backed trial's ``frequency_hz`` must match the file's frame rate.
+    """
+    if trial.world_frame != "z_up":
+        raise ValueError(
+            f"SMPL+H trial {trial.trial_id!r} is {trial.world_frame!r}; convert it to "
+            "AMASS's Z-up world first (e.g. integrations.gvhmr.y_up_to_z_up_root)."
+        )
+    arr = trial.arrays
+    if "poses" in arr:
+        poses = np.asarray(arr["poses"], np.float64)
+        a: dict[str, Any] = {
+            "poses": poses,
+            "betas": np.asarray(arr.get("betas", np.zeros(16)), np.float64),
+            "trans": np.asarray(
+                arr.get("trans", np.zeros((len(poses), 3))), np.float64
+            ),
+            "gender": amass_gender(arr.get("gender", trial.subject.sex or "neutral")),
+            "fps": trial.frequency_hz,
+        }
+        if a["fps"] is None:
+            raise ValueError(
+                f"In-memory SMPL+H trial {trial.trial_id!r} needs frequency_hz"
+            )
+        return a
+    if trial.path is None:
+        raise ValueError(
+            f"SMPL+H trial {trial.trial_id!r} needs arrays['poses'] or a path"
+        )
+    a = load_amass(trial.path)
+    if trial.frequency_hz is not None and not np.isclose(trial.frequency_hz, a["fps"]):
+        raise ValueError(
+            f"SMPL+H trial {trial.trial_id!r}: frequency_hz {trial.frequency_hz} "
+            f"contradicts the file's {a['fps']} Hz"
+        )
+    return a
+
+
 @dataclass
 class SMPLHSource:
     """AMASS SMPL+H ``*_poses.npz`` files as a :class:`~myosuite.biomechanics.retarget.ClipSource`.
@@ -495,8 +540,12 @@ class SMPLHSource:
     # the last clip's subject data, for finish() (targets() and finish() run in pairs)
     _last: dict[str, Any] = field(default_factory=dict, init=False, repr=False)
 
-    def _subject(self, path: str | Path) -> dict[str, Any]:
-        a = load_amass(path)
+    def _subject(self, path: str | Path | SourceTrial) -> dict[str, Any]:
+        a = (
+            _load_smplh_trial(path)
+            if isinstance(path, SourceTrial)
+            else load_amass(path)
+        )
         body = _body_model(_resolve_body_model_path(self.body_models, str(a["gender"])))
         n = len(a["poses"])
         sl = slice(self.trim[0], n - self.trim[1])
@@ -512,9 +561,9 @@ class SMPLHSource:
         }
 
     def targets(
-        self, path: str | Path, model: mujoco.MjModel, lmap: LandmarkMap
+        self, path: str | Path | SourceTrial, model: mujoco.MjModel, lmap: LandmarkMap
     ) -> ClipTargets:
-        """Targets of an AMASS clip on *model* (see the module docstring)."""
+        """Targets of an AMASS clip (file or :class:`~myosuite.motion.dataset.SourceTrial`) on *model*."""
         c, smap = self.calibration, self.smap
         s = self._subject(path)
         pose, rest_v, rest_j = s["pose"], s["rest_v"], s["rest_j"]

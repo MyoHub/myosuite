@@ -42,6 +42,7 @@ from typing import Any, Protocol
 import mujoco
 import numpy as np
 
+from myosuite.motion.dataset import DatasetLicense, SourceTrial, ensure_redistributable
 from myosuite.physics.joint_coupling import JointCouplings, project_joint_couplings
 
 
@@ -225,6 +226,10 @@ class ClipTargets:
             (the map's fixed values).
         quat_mask: Optional ``(T, O)`` per-frame weight multiplier (or boolean mask)
             suppressing degenerate orientation targets.
+        qpos: Optional ``(T, nq)`` joint-space trajectory already in model
+            coordinates; :func:`refit_clip` then only projects it onto the
+            couplings and limits (:meth:`LandmarkIK.project`) instead of fitting
+            the landmarks (see :func:`joint_space_targets`).
     """
 
     frequency: float
@@ -234,6 +239,7 @@ class ClipTargets:
     contact: np.ndarray
     posture: np.ndarray | None = None
     quat_mask: np.ndarray | None = None
+    qpos: np.ndarray | None = None
 
 
 def file_sha256(path: str | Path) -> str:
@@ -242,6 +248,39 @@ def file_sha256(path: str | Path) -> str:
     with Path(path).open("rb") as f:
         for chunk in iter(lambda: f.read(1 << 20), b""):
             h.update(chunk)
+    return h.hexdigest()
+
+
+def source_trial_sha256(trial: SourceTrial) -> str:
+    """SHA-256 of a source trial's data: its file's hash for a single-file trial.
+
+    Multi-file and in-memory trials hash the trial id, format, frame rate, world
+    frame and subject sex, every named file's hash and every array's dtype, shape and bytes
+    (object arrays as strings), in sorted key order.
+    """
+    if trial.path is not None and not trial.paths and not trial.arrays:
+        return file_sha256(trial.path)
+    h = hashlib.sha256()
+    for part in (
+        trial.trial_id,
+        trial.format,
+        trial.frequency_hz,
+        trial.world_frame,
+        trial.subject.sex,  # SMPL+H arrays take their body model from it
+    ):
+        h.update(f"{part}\0".encode())
+    if trial.path is not None:
+        h.update(file_sha256(trial.path).encode("ascii"))
+    for key in sorted(trial.paths):
+        h.update(key.encode("utf-8"))
+        h.update(file_sha256(trial.paths[key]).encode("ascii"))
+    for key in sorted(trial.arrays):
+        arr = np.asarray(trial.arrays[key])
+        if arr.dtype == object:  # e.g. names: hash the text, not the pointers
+            arr = arr.astype(str)
+        h.update(key.encode("utf-8"))
+        h.update(f"{arr.dtype}{arr.shape}".encode("ascii"))
+        h.update(np.ascontiguousarray(arr).tobytes())
     return h.hexdigest()
 
 
@@ -797,9 +836,13 @@ class ClipSource(Protocol):
     name: str
 
     def targets(
-        self, path: str | Path, model: mujoco.MjModel, lmap: LandmarkMap
+        self, path: Any, model: mujoco.MjModel, lmap: LandmarkMap
     ) -> ClipTargets:
-        """The clip's targets on *model*."""
+        """The clip's targets on *model*.
+
+        *path* is a clip file, or a :class:`~myosuite.motion.dataset.SourceTrial`
+        for sources that read dataset trials.
+        """
         ...
 
     def finish(
@@ -807,6 +850,78 @@ class ClipSource(Protocol):
     ) -> tuple[np.ndarray, ClipTargets, dict[str, Any]]:
         """Post-process a fit (e.g. ground height); returns qpos, targets and metadata."""
         ...
+
+
+def joint_space_targets(
+    ik: LandmarkIK,
+    qpos: np.ndarray,
+    frequency: float,
+    contact: np.ndarray | None = None,
+) -> ClipTargets:
+    """Targets of a trajectory already in model coordinates.
+
+    Projects *qpos* onto the couplings and limits and evaluates the landmark
+    positions and orientation-target body quaternions (``wxyz``) on it, so
+    :func:`validate_refit` scores the projected motion itself. :func:`refit_clip`
+    skips the landmark fit for such targets.
+
+    Args:
+        ik: Solver of the target model and landmark map.
+        qpos: ``(T, nq)`` poses in model order (radians / metres).
+        frequency: Frame rate (Hz).
+        contact: ``(T, 2)`` left/right foot contact; no contact when ``None``.
+
+    Returns:
+        :class:`ClipTargets` with ``qpos`` set to the projected poses.
+    """
+    raw = np.asarray(qpos, np.float64)
+    if raw.ndim != 2 or raw.shape[1] != ik.model.nq:
+        raise ValueError(f"qpos must have shape (T, {ik.model.nq}), got {raw.shape}")
+    if not np.isfinite(raw).all():  # before project(), which would clip +-inf
+        bad = np.flatnonzero(~np.isfinite(raw).all(axis=1))
+        raise ValueError(f"qpos is not finite in frames {bad[:10].tolist()}")
+    if contact is not None and np.shape(contact) != (len(raw), 2):
+        raise ValueError(
+            f"contact must have shape ({len(raw)}, 2), got {np.shape(contact)}"
+        )
+    q = ik.project(raw)
+    pos = np.empty((len(q), len(ik.lm_body), 3))
+    quat = np.empty((len(q), len(ik.or_body), 4))
+    for t, qt in enumerate(q):
+        pos[t] = ik.landmarks(qt)  # also runs mj_kinematics for xquat
+        quat[t] = ik.data.xquat[ik.or_body]
+    return ClipTargets(
+        frequency=float(frequency),
+        pos=pos,
+        quat=quat,
+        seed=q[0].copy(),
+        contact=(
+            np.zeros((len(q), 2), bool)
+            if contact is None
+            else np.asarray(contact, bool)
+        ),
+        qpos=q,
+    )
+
+
+def interpolate_gaps(values: np.ndarray, valid: np.ndarray) -> np.ndarray:
+    """Fill invalid frames of ``(T, ...)`` *values* by linear interpolation over time.
+
+    Frames before the first or after the last valid frame hold the nearest valid
+    value. Returns *values* itself when every frame is valid, else a copy.
+
+    Args:
+        values: ``(T, ...)`` samples.
+        valid: ``(T,)`` boolean mask of valid frames (at least one).
+    """
+    if valid.all():
+        return values
+    out = np.array(values, copy=True)
+    t = np.arange(len(values), dtype=np.float64)
+    ok, flat = t[valid], out.reshape(len(values), -1)
+    for col in range(flat.shape[1]):
+        flat[:, col] = np.interp(t, ok, flat[valid, col])
+    return out
 
 
 # ------------------------------------------------------------------ source helpers
@@ -1134,6 +1249,7 @@ def ground_clip(
         targets.contact,
         targets.posture,
         targets.quat_mask,
+        qpos_out if targets.qpos is not None else None,
     )
     return qpos_out, targets_out, dz
 
@@ -1220,7 +1336,7 @@ def clip_fits(path: str | Path, model_name: str, fingerprint: str) -> bool:
 
 def save_refit(
     path: str | Path, model: mujoco.MjModel, qpos: np.ndarray, frequency: float,
-    meta: dict[str, Any],
+    meta: dict[str, Any], *, require_redistributable: bool = False,
 ) -> None:  # fmt: skip
     """Write a refitted clip in the MuscleMimic trajectory layout the motion library reads.
 
@@ -1230,7 +1346,16 @@ def save_refit(
         qpos: ``(T, nq)`` poses.
         frequency: Frame rate (Hz).
         meta: Metadata stored as JSON under :data:`REFIT_META_KEY`.
+        require_redistributable: Refuse to write unless ``meta["license"]``
+            allows redistributing derived clips (for files meant to be published).
+
+    Raises:
+        PermissionError: With *require_redistributable*, if the licence is missing
+            or forbids redistribution (see
+            :func:`~myosuite.motion.dataset.ensure_redistributable`).
     """
+    if require_redistributable:
+        ensure_redistributable(meta.get("license"))
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.NamedTemporaryFile(
@@ -1469,7 +1594,8 @@ def refit_clip(
     """Fit one clip onto the model and validate it.
 
     Args:
-        src: Source clip path or pre-loaded clip object accepted by *source*.
+        src: Source clip path, :class:`~myosuite.motion.dataset.SourceTrial`, or
+            pre-loaded clip object accepted by *source*.
         model: Target model.
         model_name: Its name (metadata).
         model_version: Its version (metadata, e.g. the myo_sim version).
@@ -1485,24 +1611,47 @@ def refit_clip(
     Returns:
         ``(qpos, frequency, meta)``; ``meta`` holds the source, its hash, the model
         (name, version and fingerprint),
-        the landmark map version, solver stats and :func:`validate_refit`'s metrics.
+        the landmark map version, solver stats and :func:`validate_refit`'s metrics,
+        plus ``license``: the :class:`~myosuite.motion.dataset.SourceTrial`'s, or the
+        licence embedded in a refitted source clip (``extra["source_license"]``)
+        when the trial has none or the embedded one forbids redistribution. Joint-space targets (``targets.qpos`` set) are projected,
+        not fitted, and report zero iterations.
     """
     import time  # noqa: PLC0415
 
-    hash_src = source_path if source_path is not None else src
     ik = ik or LandmarkIK(model, lmap, config)
     targets = source.targets(src, model, lmap)
     t0 = time.perf_counter()
-    qpos, iters = ik.fit(
-        targets.pos, targets.quat, targets.seed, targets.posture, targets.quat_mask
-    )
+    if targets.qpos is not None:
+        qpos = ik.project(targets.qpos)
+        iters = np.zeros(len(qpos), np.int32)
+    else:
+        qpos, iters = ik.fit(
+            targets.pos, targets.quat, targets.seed, targets.posture, targets.quat_mask
+        )
     qpos, targets, extra = source.finish(ik, targets, qpos)
     seconds = time.perf_counter() - t0
     metrics = validate_refit(ik, targets, qpos, thresholds)
+    if source_path is None and isinstance(src, SourceTrial):
+        src_label, src_hash = src.source_label(), source_trial_sha256(src)
+    else:
+        hash_src = source_path if source_path is not None else src
+        src_label, src_hash = str(hash_src), file_sha256(hash_src)
+    lic = (
+        src.license.as_dict() if isinstance(src, SourceTrial) and src.license else None
+    )
+    # A refitted source clip's own licence wins when it forbids redistribution
+    # (or when the trial has none), so a restriction cannot be relabelled away.
+    embedded = extra.pop("source_license", None)
+    if embedded is not None and (
+        lic is None
+        or not DatasetLicense.from_mapping(embedded).redistributable_derivatives
+    ):
+        lic = dict(embedded)
     meta = {
-        "source": str(hash_src),
+        "source": src_label,
         "source_format": source.name,
-        "source_sha256": file_sha256(hash_src),
+        "source_sha256": src_hash,
         "model": model_name,
         "model_version": model_version,
         **({"model_fingerprint": model_fingerprint} if model_fingerprint else {}),
@@ -1513,6 +1662,7 @@ def refit_clip(
         "iterations_mean": float(iters.mean()),
         "iterations_max": int(iters.max()),
         "metrics": metrics,
+        **({"license": lic} if lic is not None else {}),
         **extra,
     }
     return qpos, targets.frequency, meta
@@ -1848,7 +1998,9 @@ __all__ = [
     "geom_lowest_z",
     "ground_clip",
     "hinge_table",
+    "interpolate_gaps",
     "is_cached_refit",
+    "joint_space_targets",
     "kinematic_fingerprint",
     "knee_flexion_meta",
     "mat_to_quat",
@@ -1862,6 +2014,7 @@ __all__ = [
     "segment_angle",
     "smooth",
     "smooth_quat",
+    "source_trial_sha256",
     "stamp_fingerprint",
     "stamp_tree",
     "start_pose",
