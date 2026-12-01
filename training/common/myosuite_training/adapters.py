@@ -130,8 +130,10 @@ class VecEnvAdapter:
 
     ``step`` takes policy actions in ``[-1, 1]``, maps them onto the environment's action
     bounds and resets finished environments itself. It returns the post-reset observation
-    and, in ``infos``, the pre-reset ``terminal_obs`` (a separate tensor, never a view of
-    the post-reset buffer) and ``time_outs = truncated & ~terminated``. Backends:
+    and, in ``infos``, the pre-reset ``terminal_obs`` and ``time_outs = truncated &
+    ~terminated``. When an environment was reset, ``terminal_obs`` is a separate tensor,
+    never a view of the post-reset buffer; on steps without a reset it may be the same
+    tensor as the returned observation, so treat both as read-only. Backends:
     ``"cpu"`` (in-process ``sync`` or multi-process ``async`` Gymnasium) and ``"mjlab"``
     (``ManagerBasedRlEnv`` with ``auto_reset=False``).
 

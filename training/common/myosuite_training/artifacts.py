@@ -84,6 +84,7 @@ REQUIRED_MYOSUITE_APIS: dict[str, tuple[str, ...]] = {
     "myosuite.utils.sb3_sweep": ("solved_from_info",),
     "myosuite.utils.onnxruntime_utils": ("require_onnxruntime",),
     "myosuite.envs.myo.tasks.mimic.tracking.metrics": ("evaluate",),
+    "myosuite.utils.rslrl_policy": ("load_rslrl_policy",),
 }
 
 

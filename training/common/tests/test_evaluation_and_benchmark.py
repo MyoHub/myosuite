@@ -89,6 +89,25 @@ def test_results_table_aggregates_seeds(tmp_path: Path) -> None:
 
 
 @pytest.mark.tier1
+@pytest.mark.parametrize(
+    ("other", "field"),
+    [("td3_s2", "env_steps"), ("ppo_s1", "env_steps")],
+)
+def test_results_table_refuses_mismatched_budgets(
+    tmp_path: Path, other: str, field: str
+) -> None:
+    """A smoke run left in the output folder must not be averaged into a row."""
+    for name, steps in [("td3_s1", 196_608), (other, 1_000)]:
+        run = tmp_path / "cpu" / ELBOW / name
+        run.mkdir(parents=True)
+        (run / "summary.json").write_text(
+            json.dumps({"env_steps": steps, "num_envs": 4, "eval_return": 1.0})
+        )
+    with pytest.raises(ValueError, match=field):
+        results_table(tmp_path)
+
+
+@pytest.mark.tier1
 def test_gpu_ppo_arm_exposes_a_gpu(monkeypatch: pytest.MonkeyPatch) -> None:
     """``run_train`` falls back to the CPU without ``CUDA_VISIBLE_DEVICES``."""
     import os

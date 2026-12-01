@@ -412,6 +412,9 @@ def run_ppo_baseline(
     Returns:
         The summary also written to ``run_dir / "summary.json"``.
     """
+    from myosuite_training.artifacts import require_myosuite_apis
+
+    require_myosuite_apis()
     run_dir = Path(run_dir)
     run_dir.mkdir(parents=True, exist_ok=True)
     if backend == "cpu":
@@ -456,6 +459,10 @@ def results_table(out_dir: Path) -> str:
 
     Returns:
         One Markdown table row per backend, task and method, with mean ± std over seeds.
+
+    Raises:
+        ValueError: If the seeds of one row differ in ``env_steps`` or ``num_envs``, or
+            the methods of one backend and task differ in ``env_steps``.
     """
     groups: dict[tuple[str, str, str], list[dict[str, Any]]] = {}
     for path in sorted(Path(out_dir).glob("*/*/*_s*/summary.json")):
@@ -463,6 +470,21 @@ def results_table(out_dir: Path) -> str:
         method = path.parent.name.rsplit("_s", 1)[0]
         key = (path.parents[2].name, path.parents[1].name, method)
         groups.setdefault(key, []).append(summary)
+    budgets: dict[tuple[str, str], set[Any]] = {}
+    for (backend, env_id, method), runs in groups.items():
+        for field in ("env_steps", "num_envs"):
+            values = {r.get(field) for r in runs}
+            if len(values) > 1:
+                raise ValueError(
+                    f"{backend}/{env_id}/{method}: seeds differ in {field} "
+                    f"{sorted(values, key=str)}; use a separate --out-dir per protocol."
+                )
+        budgets.setdefault((backend, env_id), set()).add(runs[0].get("env_steps"))
+    for (backend, env_id), steps in budgets.items():
+        if len(steps) > 1:
+            raise ValueError(
+                f"{backend}/{env_id}: methods differ in env_steps {sorted(steps, key=str)}."
+            )
     lines = [
         "| Backend | Task | Method | Seeds | Env steps | Return | Final solved % "
         "| Any-step solved % | MPJPE (mm) | Train wall (s) | Steps/s "
