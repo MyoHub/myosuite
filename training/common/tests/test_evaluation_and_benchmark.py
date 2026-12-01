@@ -1,0 +1,133 @@
+# Copyright (c) MyoSuite Authors. All rights reserved.
+#
+# This source code is licensed under the Apache 2 license found in the
+# LICENSE file in the root directory of this source tree.
+"""Evaluation, export and result-table contracts."""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+import numpy as np
+import pytest
+
+from myosuite_training.benchmark import results_table
+from myosuite_training.evaluation import evaluate_policy_cpu, has_cpu_registration
+
+ELBOW = "myoElbowPose1D6MRandom-v0"
+
+
+@pytest.mark.tier2
+def test_evaluate_policy_cpu_is_seeded_and_reports_both_success_rates() -> None:
+    assert has_cpu_registration(ELBOW)
+    assert not has_cpu_registration("NotAnEnv-v0")
+    zero = lambda obs: np.zeros(6, dtype=np.float32)  # noqa: E731
+    first = evaluate_policy_cpu(ELBOW, zero, episodes=2, seed=5)
+    again = evaluate_policy_cpu(ELBOW, zero, episodes=2, seed=5)
+    assert first == again
+    assert first["mean_episode_length"] == 100.0
+    assert 0.0 <= first["final_solved_rate"] <= first["any_step_solved_rate"] <= 1.0
+
+
+@pytest.mark.tier2
+def test_deterministic_policy_onnx_bundle_matches_torch(tmp_path: Path) -> None:
+    torch = pytest.importorskip("torch")
+    pytest.importorskip("onnx")
+    ort = pytest.importorskip("onnxruntime")
+    from myosuite_training.artifacts import DeterministicPolicy, export_onnx_bundle
+    from myosuite_training.buffer import EmpiricalNormalization
+
+    norm = EmpiricalNormalization(shape=3)
+    norm.update(torch.randn(64, 3) * 2.0 + 1.0)
+    actor = torch.nn.Sequential(torch.nn.Linear(3, 2), torch.nn.Tanh())
+    policy = DeterministicPolicy(
+        actor, norm, torch.tensor([0.0, -1.0]), torch.tensor([1.0, 1.0])
+    )
+    ckpt = tmp_path / "model.pt"
+    torch.save({"actor": actor.state_dict()}, ckpt)
+    out = export_onnx_bundle(
+        policy=policy,
+        obs_dim=3,
+        act_dim=2,
+        checkpoint_path=ckpt,
+        output_path=tmp_path / "model.onnx",
+        framework="test",
+        task_id=ELBOW,
+        global_step=1,
+    )
+    obs = np.random.default_rng(0).normal(size=(5, 3)).astype(np.float32)
+    got = ort.InferenceSession(str(out)).run(None, {"obs": obs})[0]
+    with torch.no_grad():
+        want = policy(torch.from_numpy(obs)).numpy()
+    np.testing.assert_allclose(got, want, atol=1e-5)
+    assert not list(tmp_path.glob(".test-onnx-*"))  # staging removed
+
+
+@pytest.mark.tier1
+def test_results_table_aggregates_seeds(tmp_path: Path) -> None:
+    for method, seed, ret in [("td3", 1, 10.0), ("td3", 2, 20.0), ("ppo", 1, 5.0)]:
+        run = tmp_path / "cpu" / ELBOW / f"{method}_s{seed}"
+        run.mkdir(parents=True)
+        (run / "summary.json").write_text(
+            json.dumps(
+                {
+                    "env_steps": 1000,
+                    "eval_return": ret,
+                    "eval_solved_rate": 0.5,
+                    "eval_any_step_solved_rate": 1.0,
+                    "train_wall_s": 2.0,
+                    "steps_per_sec": 500.0,
+                    "peak_rss_mb": 100.0,
+                    "peak_torch_cuda_mb": 0.0,
+                }
+            )
+        )
+    table = results_table(tmp_path)
+    assert f"| cpu | `{ELBOW}` | td3 | 2 | 1,000 | 15.00 ± 7.07 | 50.00 ± 0.00" in table
+    assert f"| cpu | `{ELBOW}` | ppo | 1 | 1,000 | 5.00 |" in table
+
+
+@pytest.mark.tier1
+def test_gpu_ppo_arm_exposes_a_gpu(monkeypatch: pytest.MonkeyPatch) -> None:
+    """``run_train`` falls back to the CPU without ``CUDA_VISIBLE_DEVICES``."""
+    import os
+
+    from myosuite_training.benchmark import _ensure_cuda_visible
+
+    monkeypatch.setenv("CUDA_VISIBLE_DEVICES", "")
+    _ensure_cuda_visible()
+    assert os.environ["CUDA_VISIBLE_DEVICES"] == "0"
+    monkeypatch.setenv("CUDA_VISIBLE_DEVICES", "1")
+    _ensure_cuda_visible()
+    assert os.environ["CUDA_VISIBLE_DEVICES"] == "1"
+
+
+@pytest.mark.tier2
+def test_ppo_cpu_rejects_budgets_sb3_would_round(tmp_path: Path) -> None:
+    pytest.importorskip("stable_baselines3")
+    from myosuite_training.benchmark import run_ppo_baseline
+
+    with pytest.raises(ValueError, match="multiple of PPO's rollout"):
+        run_ppo_baseline(ELBOW, "cpu", seed=1, env_steps=3000, run_dir=tmp_path)
+
+
+@pytest.mark.tier1
+def test_installed_myosuite_has_the_required_apis() -> None:
+    pytest.importorskip("torch")
+    from myosuite_training.artifacts import require_myosuite_apis
+
+    require_myosuite_apis()
+
+
+@pytest.mark.tier2
+def test_mimic_eval_starts_do_not_depend_on_the_policy() -> None:
+    """Evaluation turns off myoMimic-v0's adaptive, failure-driven start states."""
+    from myosuite_training.evaluation import make_eval_env
+
+    env = make_eval_env("myoMimic-v0")
+    try:
+        assert env.unwrapped.task.reset.mode == "uniform"
+        assert env.unwrapped.task.reset.fail_reset == 0.0
+    finally:
+        env.close()
