@@ -184,6 +184,8 @@ def train_td3(cfg: TD3Config) -> dict[str, Any]:
         else Path("logs/td3") / f"{cfg.env_id}_{cfg.backend}_s{cfg.seed}"
     )
     run_dir.mkdir(parents=True, exist_ok=True)
+    # A crashed rerun must not leave the previous result for the results table.
+    (run_dir / "summary.json").unlink(missing_ok=True)
     random.seed(cfg.seed)
     np.random.seed(cfg.seed)
     torch.manual_seed(cfg.seed)

@@ -193,3 +193,19 @@ def test_projection_keeps_mass_at_the_support_edges() -> None:
     )
     torch.testing.assert_close(q1.sum(dim=1), torch.ones(2))
     torch.testing.assert_close(critic.get_value(q1), torch.tensor([10.0, -10.0]))
+
+
+def test_failed_rerun_leaves_no_stale_summary(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A rerun that crashes must not leave the previous run's summary.json behind."""
+    import myosuite_td3.train as td3_train
+
+    def _boom(*_args: object, **_kwargs: object) -> None:
+        raise RuntimeError("env setup failed")
+
+    monkeypatch.setattr(td3_train, "VecEnvAdapter", _boom)
+    (tmp_path / "summary.json").write_text("{}")
+    with pytest.raises(RuntimeError, match="env setup failed"):
+        td3_train.train_td3(td3_train.TD3Config(run_dir=tmp_path, export_onnx=False))
+    assert not (tmp_path / "summary.json").exists()
