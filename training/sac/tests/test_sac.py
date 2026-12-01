@@ -196,6 +196,8 @@ def test_cpu_smoke_and_standalone_onnx_playback(tmp_path: Path) -> None:
         )
     )
     assert summary["updates"] > 0
+    # results_table refuses seeds that differ in num_envs; it needs the field.
+    assert summary["method"] == "sac" and summary["num_envs"] == 2
     assert summary["eval_solved_rate"] is not None
     assert summary["eval_any_step_solved_rate"] is not None
     onnx_path = Path(summary["onnx_bundle"])
