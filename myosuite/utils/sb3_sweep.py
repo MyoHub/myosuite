@@ -2,10 +2,17 @@
 #
 # This source code is licensed under the Apache 2 license found in the
 # LICENSE file in the root directory of this source tree.
-"""Helpers for the SB3 all-environment learnability sweep."""
+"""Helpers for the SB3 all-environment learnability sweep.
+
+``solved_from_info`` stays here. The other sweep helpers are used through
+``myosuite_ppo.sb3_sweep`` (``training/ppo``), which re-exports them without a warning.
+Their single definitions stay here until MyoSuite 4.0 (``myosuite`` must not import
+``training/``); their names here warn with a ``DeprecationWarning``.
+"""
 
 from __future__ import annotations
 
+import warnings
 from dataclasses import dataclass
 from typing import Any
 
@@ -129,3 +136,44 @@ def solved_from_info(info: dict[str, Any]) -> bool:
         return bool(np.asarray(solved).astype(bool).any())
     except Exception:  # noqa: BLE001
         return bool(solved)
+
+
+# Deprecated names: reachable through ``__getattr__`` only, so every use warns.
+_MOVED_TO_MYOSUITE_PPO = {
+    name: globals().pop(name)
+    for name in (
+        "WinnerPpoConfig",
+        "budget_for",
+        "improved",
+        "improvement_threshold",
+        "is_excluded_env_id",
+        "parse_act_dim",
+    )
+}
+
+__all__ = [
+    "WinnerPpoConfig",
+    "budget_for",
+    "improved",
+    "improvement_threshold",
+    "is_excluded_env_id",
+    "parse_act_dim",
+    "solved_from_info",
+]
+
+
+def __dir__() -> list[str]:
+    return sorted({*globals(), *_MOVED_TO_MYOSUITE_PPO})
+
+
+def __getattr__(name: str) -> Any:
+    if name in _MOVED_TO_MYOSUITE_PPO:
+        warnings.warn(
+            f"myosuite.utils.sb3_sweep.{name} is deprecated and will be removed in "
+            f"MyoSuite 4.0; use myosuite_ppo.sb3_sweep.{name} from training/ppo "
+            "(pip install --no-deps -e training/ppo, after MyoSuite from the same checkout).",
+            DeprecationWarning,
+            stacklevel=2,
+        )
+        return _MOVED_TO_MYOSUITE_PPO[name]
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")

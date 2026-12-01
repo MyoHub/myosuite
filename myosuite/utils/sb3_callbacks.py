@@ -2,11 +2,18 @@
 #
 # This source code is licensed under the Apache 2 license found in the
 # LICENSE file in the root directory of this source tree.
-"""Stable-Baselines3 training callbacks."""
+"""Stable-Baselines3 training callbacks.
+
+``OnnxCheckpointCallback`` is used through ``myosuite_ppo.sb3_callbacks`` (``training/ppo``),
+which re-exports this class without a warning. Its single definition stays here until
+MyoSuite 4.0 (``myosuite`` must not import ``training/``); its name here warns with a
+``DeprecationWarning``.
+"""
 
 from __future__ import annotations
 
 import tempfile
+import warnings
 from pathlib import Path
 from typing import Any
 
@@ -102,3 +109,28 @@ class OnnxCheckpointCallback(BaseCallback):
 
     def _on_training_end(self) -> None:
         self._save_bundle("model_final")
+
+
+# Deprecated name: reachable through ``__getattr__`` only, so every use warns.
+_MOVED_TO_MYOSUITE_PPO = {
+    "OnnxCheckpointCallback": globals().pop("OnnxCheckpointCallback")
+}
+
+__all__ = ["OnnxCheckpointCallback"]
+
+
+def __dir__() -> list[str]:
+    return sorted({*globals(), *_MOVED_TO_MYOSUITE_PPO})
+
+
+def __getattr__(name: str) -> Any:
+    if name in _MOVED_TO_MYOSUITE_PPO:
+        warnings.warn(
+            f"myosuite.utils.sb3_callbacks.{name} is deprecated and will be removed in "
+            f"MyoSuite 4.0; use myosuite_ppo.sb3_callbacks.{name} from training/ppo "
+            "(pip install --no-deps -e training/ppo, after MyoSuite from the same checkout).",
+            DeprecationWarning,
+            stacklevel=2,
+        )
+        return _MOVED_TO_MYOSUITE_PPO[name]
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")

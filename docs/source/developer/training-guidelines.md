@@ -29,7 +29,7 @@ Use separate virtual environments when dependency stacks conflict.
 
 ## Existing training entry points and extras
 
-`scripts/train_mjlab.py`, `scripts/train_sb3.py`, and the root `rl` and `mjlab` extras stay in their current locations. This guideline does not require moving or removing them. Any future migration should be proposed and reviewed separately, preserving supported training commands and dependency installation paths. New method-specific trainers and dependencies follow the `training/<method>/` layout above.
+MyoSuite's reference PPO trainers live in `training/ppo/` (`myosuite-ppo sb3 ...` on the CPU with Stable-Baselines3, `myosuite-ppo mjlab ...` on the GPU with mjlab / RSL-RL). `scripts/train_sb3.py` and `scripts/train_mjlab.py` forward to them with the same arguments and defaults; they are deprecated and stay until MyoSuite 4.0. The root `rl` and `mjlab` extras stay as they are. New method-specific trainers and dependencies follow the `training/<method>/` layout above.
 
 ## Attribution and licensing
 
@@ -57,7 +57,7 @@ Every new method under `training/<method>/` includes a benchmark against PPO on 
 
 Use the registered defaults, including randomized targets/headings and the motion distribution. `myoMimicFullbody-v0` is random-target site tracking, not a substitute for motion mimic. Any task or backend exception requires explicit human approval linked in the PR and an explanation in the method's README; missing results must not be presented as benchmark completion.
 
-Run the method's own trainer and PPO side by side on each backend being reported: CPU PPO through `scripts/train_sb3.py --algo ppo`, and GPU PPO through `scripts/train_mjlab.py` with the registered default runner (`myo_ppo_runner_cfg`). Compare within each backend and report CPU and GPU results separately:
+Run the method's own trainer and PPO side by side on each backend being reported: CPU PPO through `myosuite-ppo sb3 --algo ppo` (or `scripts/train_sb3.py --algo ppo`), and GPU PPO through `myosuite-ppo mjlab` (or `scripts/train_mjlab.py`) with the registered default runner (`myo_ppo_runner_cfg`). Compare within each backend and report CPU and GPU results separately:
 
 - Use the four registered `env_id`s above, with unmodified observations, actions and rewards. Report any task-side change separately.
 - Use the same seeds, at least three per arm, and the same budget in environment steps. Report wall-clock time and hardware too.
