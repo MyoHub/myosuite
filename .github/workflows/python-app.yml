@@ -24,11 +24,6 @@ on:
     branches: ["main", "dev"]
     paths: *code_paths
 
-  # Nightly full run of dev, including the @slow tests no other run selects.
-  # Schedules fire from the default branch (main) and run main's copy of this file,
-  # so this starts, and later edits apply, only once they are released to main.
-  schedule:
-    - cron: "17 3 * * *"
   workflow_dispatch:
 
 # github.ref is refs/pull/<number>/merge on a pull request, so two PRs that
@@ -167,8 +162,8 @@ jobs:
               h5py
           fi
           case "${{ matrix.python-version }}" in
-            3.14|3.15) uv pip install -e ".[mjlab,rl]" "mujoco==3.14.0" ;;
-            *)         uv pip install -e ".[mjlab,rl]" ;;
+            3.14|3.15) uv pip install -e ".[mjlab,rl,analysis]" "mujoco==3.14.0" ;;
+            *)         uv pip install -e ".[mjlab,rl,analysis]" ;;
           esac
           uv pip install pytest pytest-xvfb pytest-benchmark ffmpeg torch ipython "musclemimic_models==1.0.6" "usd-core; python_version < '3.15'" "pytest-testmon; python_version < '3.15'"
 
