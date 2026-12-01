@@ -12,6 +12,7 @@ from typing import Any, Literal
 import mujoco
 
 from myosuite.benchmarks import FOUR_BENCHMARK_TASKS
+from myosuite.core.terms.base_reward import WALK_DEFAULT_RWD_KEYS_AND_WEIGHTS
 from myosuite.physics.compliant_plant import detect_model_generation
 from myosuite_ppo.sb3_sweep import WinnerPpoConfig, budget_for
 
@@ -60,13 +61,7 @@ def resolve_training_recipe(
                 task_family="walk",
                 model_generation=gen,
                 method=method,
-                reward_weights={
-                    "vel_reward": 5.0,
-                    "done": -100.0,
-                    "cyclic_hip": -10.0,
-                    "ref_rot": 10.0,
-                    "joint_angle_rew": 5.0,
-                },
+                reward_weights=dict(WALK_DEFAULT_RWD_KEYS_AND_WEIGHTS),
                 action_structure="buchanan",
                 runner_kwargs={
                     "learning_rate": 3e-4,
@@ -79,12 +74,11 @@ def resolve_training_recipe(
             model_generation=gen,
             method=method,
             reward_weights={
-                "vel_reward": 8.0,
+                **WALK_DEFAULT_RWD_KEYS_AND_WEIGHTS,
                 "done": -10.0,
                 "cyclic_hip": -5.0,
                 "ref_rot": 8.0,
                 "joint_angle_rew": 3.0,
-                "act_mag": -0.5,
             },
             action_structure="synergy_residual",
             rsi_prob=0.5,

@@ -157,16 +157,13 @@ Re-evaluate a checkpoint after any change to an env's observations with
 noticeably (with 64 episodes, differences of a few points are noise). Success rates were measured with
 64 parallel episodes of the deterministic policy.
 
-**Success of the walk tasks (after 3.1.0).** `solved` of `myoLegWalk-v0`, the rough, hilly and stairs walks and their
-`myoSarc`/`myoFati` variants, and `Episode_Metrics/success` of their twins, now mean sustained walking: upright and
-within 0.5 m/s of the target velocity on every control step of the last second. Up to 3.1.0 one such step was enough,
+**Success and biomechanical discomfort gating of the walk tasks (after 3.1.0).** `solved` of `myoLegWalk-v0`, the rough, hilly and stairs walks and their
+`myoSarc`/`myoFati` variants, and `Episode_Metrics/success` of their twins, now mean sustained pain-bounded walking: upright,
+within 0.5 m/s of the target velocity, and with `joint_discomfort < 0.5` (`WALK_MAX_SOLVED_DISCOMFORT`) on every control step of the last second. Up to 3.1.0 one velocity-on-target step was enough,
 and the reset keyframe already moves at about the target speed: a zero-action episode that falls after about 0.2 s had
 7 to 10 solved steps, and `evaluate_success` (more than 5 solved steps) gave 100 %. The rates in the table are measured on
-the last step of an episode. An episode that ends in a fall failed before and fails now; an episode that reaches the
-time limit now also needs its whole last second on target. The walk rows were measured with the earlier flag and not
-re-evaluated: they can only stay or drop. Rates from `evaluate_success`, or from any rule that counts an episode with
-one solved step, are not comparable with earlier versions. Observations, actions, rewards and dynamics are unchanged,
-so no checkpoint needs retraining. The per-step flag is still reported as `on_target` (CPU `info`) and
+the last step of an episode. An episode that ends in a fall or leans into extreme joint stops (`joint_discomfort >= 0.5`) fails; an episode that reaches the
+time limit also needs its whole last second on target. The walk rows in the 3.1 table were measured before the sustained-window and biomechanical discomfort/symmetry reward updates (`WALK_DEFAULT_RWD_KEYS_AND_WEIGHTS`: `vel_reward=8.0`, `joint_discomfort=-12.0`, `posture_discomfort=-8.0`, `gait_asymmetry=-10.0`, `muscle_effort=-0.5`); old dense returns and `solved` values cannot be reproduced by configuration alone (observations and dynamics are unchanged, so 3.1 checkpoints still load under `muscle_excitation="linear"`, while dense returns and `on_target`/`solved` reflect the updated reward and discomfort bound). The per-step flag is reported as `on_target` (CPU `info`) and
 `Episode_Metrics/on_target` (mjlab, share of an episode's steps).
 
 The directional walks (`myoLegDirectionalForward-v0`, `myoLegDirectionalBackward-v0`, `myoLegDirectionalRandom-v0`)

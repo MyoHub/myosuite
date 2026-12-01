@@ -17,7 +17,7 @@ import numpy as np
 import pytest
 
 from myosuite import make_env
-from myosuite.terms.base_reward import LOCOMOTION_VEL_TOL
+from myosuite.terms.base_reward import LOCOMOTION_VEL_TOL, WALK_MAX_SOLVED_DISCOMFORT
 
 pytestmark = pytest.mark.tier1
 
@@ -64,7 +64,14 @@ def test_falling_is_not_a_success(env_id: str) -> None:
             solved.append(bool(info["solved"]))
             on_target.append(info.get("on_target"))
             error = np.linalg.norm(target - info["obs_dict"]["com_vel"][0])
-            expected.append(bool(error < LOCOMOTION_VEL_TOL and not terminated))
+            discomfort = info["rwd_dict"]["joint_discomfort"]
+            expected.append(
+                bool(
+                    error < LOCOMOTION_VEL_TOL
+                    and not terminated
+                    and discomfort < WALK_MAX_SOLVED_DISCOMFORT
+                )
+            )
             if terminated:
                 break
         assert terminated, "the rollout was expected to fall"

@@ -39,8 +39,11 @@ here, also has one.)
 
 - **MSK model**: `myolegs_with_torso` — 80-muscle bipedal leg+torso model, 16 bodies.
 - **Task**: forward walking. `LegWalkEnvV0.get_reward_dict` uses the shared
-  `walk_env_reward` term, dominated by `vel_reward` (weight 5.0) — forward CoM
-  velocity tracking, with `solved` when `vel_reward >= 1.0`.
+  `walk_env_reward` term (`WALK_DEFAULT_RWD_KEYS_AND_WEIGHTS`), combining forward CoM
+  velocity tracking (`vel_reward`, weight 8.0), upright torso orientation, cyclic hip
+  tracking, biomechanical discomfort/posture/stride-symmetry penalties, and `muscle_effort`,
+  with `solved` requiring sustained upright velocity tracking and `joint_discomfort < 0.5`
+  over 1.0 s (`locomotion_sustained`).
 - **Dims**: obs `(403,)`, action `(80,)`, `na=80`, `nu=80`.
 - **Backends**: CPU (`LegWalkEnvV0`) + mjlab GPU twin.
 

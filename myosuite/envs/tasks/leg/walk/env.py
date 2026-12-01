@@ -4,15 +4,15 @@
 # LICENSE file in the root directory of this source tree.
 """Leg walk environment — migrated from BaseV0 to MyoGymnasiumEnv.
 
-Replaces walk_v0.WalkEnvV0 for myoLegWalk-v0 and variants.
-Preserves identical obs/reward schema and semantics for parity.
+Replaces walk_v0.WalkEnvV0 for myoLegWalk-v0 and variants, preserving its
+observation schema with biomechanical discomfort and stride-symmetry rewards.
 """
 
 from __future__ import annotations
 
 import collections
 import os
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from typing import Any
 
 import mujoco
@@ -25,19 +25,79 @@ from myosuite.core.model_builder import ModelBuilder
 from myosuite.envs.muscle_stages import CtrlStageHost
 from myosuite.envs.gymnasium_env import CpuEnvAccessor, MyoGymnasiumEnv
 from myosuite.core.terms.base_reward import (
+    WALK_DEFAULT_RWD_KEYS_AND_WEIGHTS,
     locomotion_solved,
     locomotion_streak,
     locomotion_sustained,
     walk_env_reward,
 )
+from myosuite.physics.joint_coupling import JointCouplings
 from myosuite.physics.quat_math import quat2mat
 from myosuite.core.terms.base_obs import com_linear_velocity
+
+WALK_LEG_JOINT_NAMES: tuple[str, ...] = (
+    "hip_flexion_l",
+    "hip_flexion_r",
+    "hip_adduction_l",
+    "hip_adduction_r",
+    "hip_rotation_l",
+    "hip_rotation_r",
+    "knee_angle_l",
+    "knee_angle_r",
+    "ankle_angle_l",
+    "ankle_angle_r",
+    "subtalar_angle_l",
+    "subtalar_angle_r",
+    "mtp_angle_l",
+    "mtp_angle_r",
+)
+
+
+def walk_leg_discomfort_qpos_indices(
+    joint_names: Sequence[str],
+    jnt_qposadr: Sequence[int],
+    couplings: JointCouplings,
+) -> tuple[int, ...]:
+    """Independent ``qpos`` indices of ``WALK_LEG_JOINT_NAMES`` present in the model."""
+    excluded = set(int(i) for i in couplings.locked_qpos) | set(
+        int(i) for i in couplings.dep_qpos
+    )
+    adr_by_name = {
+        name: int(adr) for name, adr in zip(joint_names, jnt_qposadr, strict=True)
+    }
+    return tuple(
+        adr_by_name[n]
+        for n in WALK_LEG_JOINT_NAMES
+        if n in adr_by_name and adr_by_name[n] not in excluded
+    )
+
+
+def sagittal_flexion_sign(axis_z: float) -> float:
+    """Sign mapping joint ``qpos`` to plantarflexion / toe curl from local ``z`` axis.
+
+    In OpenSim/MyoSim foot frames (``+x`` anterior, ``+y`` superior, ``+z`` lateral
+    right), a ``+z`` joint axis makes ``+qpos`` dorsiflexion (so plantarflexion/curl
+    is ``-1.0``), whereas a ``-z`` axis (such as ``myolegs`` MTP) makes ``+qpos`` curl (``+1.0``).
+    """
+    return -1.0 if float(axis_z) >= 0.0 else 1.0
+
+
+def mask_discomfort_limits(
+    lo: Any, hi: Any, limited: Any, active_qpos_indices: Sequence[int]
+) -> tuple[Any, Any, Any]:
+    """Return ``(lo, hi, active_limited)`` restricted to *active_qpos_indices* without mutating *limited*."""
+    mask = limited.clone() if hasattr(limited, "clone") else limited.copy()
+    mask[:] = False
+    for qa in active_qpos_indices:
+        if 0 <= int(qa) < mask.shape[0]:
+            mask[int(qa)] = True
+    return lo, hi, mask & limited
 
 
 class LegWalkEnvV0(CtrlStageHost, MyoGymnasiumEnv, EzPickle):
     """Locomotion task for the musculoskeletal leg model.
 
-    Migrated from walk_v0.WalkEnvV0 (BaseV0). Same obs/reward contract.
+    Migrated from walk_v0.WalkEnvV0 (BaseV0) with shared biomechanical locomotion rewards.
 
     ``scales`` and ``total_mass`` build the model for a subject with
     :func:`myosuite.core.body_scaling.scale_model` (the mjlab twin builds the
@@ -60,13 +120,7 @@ class LegWalkEnvV0(CtrlStageHost, MyoGymnasiumEnv, EzPickle):
         "muscle_velocity",
         "muscle_force",
     ]
-    DEFAULT_RWD_KEYS_AND_WEIGHTS = {
-        "vel_reward": 5.0,
-        "done": -100,
-        "cyclic_hip": -10,
-        "ref_rot": 10.0,
-        "joint_angle_rew": 5.0,
-    }
+    DEFAULT_RWD_KEYS_AND_WEIGHTS = dict(WALK_DEFAULT_RWD_KEYS_AND_WEIGHTS)
 
     MYO_CREDIT = """\
     MyoSuite: A contact-rich simulation suite for musculoskeletal motor control
@@ -213,12 +267,42 @@ class LegWalkEnvV0(CtrlStageHost, MyoGymnasiumEnv, EzPickle):
         def _qadr(name: str) -> int:
             return int(self.model.jnt_qposadr[self.model.joint(name).id])
 
+        def _opt_qadr_and_signs(
+            *names: str,
+        ) -> tuple[tuple[int, ...], tuple[float, ...]]:
+            adrs: list[int] = []
+            signs: list[float] = []
+            for n in names:
+                jid = mujoco.mj_name2id(self.model, mujoco.mjtObj.mjOBJ_JOINT, n)
+                if jid >= 0:
+                    adrs.append(int(self.model.jnt_qposadr[jid]))
+                    signs.append(sagittal_flexion_sign(self.model.jnt_axis[jid, 2]))
+            return tuple(adrs), tuple(signs)
+
         self._hip_flex_indices = (_qadr("hip_flexion_l"), _qadr("hip_flexion_r"))
         self._hip_angle_indices = (
             _qadr("hip_adduction_l"),
             _qadr("hip_adduction_r"),
             _qadr("hip_rotation_l"),
             _qadr("hip_rotation_r"),
+        )
+        self._subtalar_indices, _ = _opt_qadr_and_signs(
+            "subtalar_angle_l", "subtalar_angle_r"
+        )
+        self._ankle_indices, self._ankle_plantar_signs = _opt_qadr_and_signs(
+            "ankle_angle_l", "ankle_angle_r"
+        )
+        self._mtp_indices, self._mtp_curl_signs = _opt_qadr_and_signs(
+            "mtp_angle_l", "mtp_angle_r"
+        )
+        joint_names = tuple(self.model.joint(i).name for i in range(self.model.njnt))
+        discomfort_qpos = walk_leg_discomfort_qpos_indices(
+            joint_names,
+            tuple(int(a) for a in self.model.jnt_qposadr),
+            JointCouplings.from_model(self.model),
+        )
+        self._indep_joint_limits = mask_discomfort_limits(
+            *self._accessor.joint_limits(), discomfort_qpos
         )
         obs = self._obs_dict_to_vec(self._get_obs_dict(self._accessor))
         self.observation_space = self._unbounded_obs_space(obs.size)
@@ -296,18 +380,6 @@ class LegWalkEnvV0(CtrlStageHost, MyoGymnasiumEnv, EzPickle):
             + np.exp(-np.square(self.target_x_vel - vel[0]))
         )
 
-    def _get_cyclic_rew(self) -> float:
-        phase_var = (self.steps / self.hip_period) % 1
-        des_angles = np.array(
-            [
-                0.8 * np.cos(phase_var * 2 * np.pi + np.pi),
-                0.8 * np.cos(phase_var * 2 * np.pi),
-            ],
-            dtype=np.float32,
-        )
-        angles = self._get_angle(["hip_flexion_l", "hip_flexion_r"])
-        return float(np.linalg.norm(des_angles - angles))
-
     def _get_ref_rotation_rew(self) -> float:
         target_rot = (
             self.target_rot if self.target_rot is not None else self._init_qpos[3:7]
@@ -381,12 +453,16 @@ class LegWalkEnvV0(CtrlStageHost, MyoGymnasiumEnv, EzPickle):
         target_rot = (
             self.target_rot if self.target_rot is not None else self._init_qpos[3:7]
         )
-        task_state = {
+        task_state: dict[str, Any] = {
             "qpos": self.data.qpos.copy(),
             "height": float(obs_dict["height"][0]),
             "com_vel": np.asarray(obs_dict["com_vel"][0]),
             "phase_var": obs_dict["phase_var"],
+            "feet_rel_positions": obs_dict["feet_rel_positions"],
+            "joint_limits": self._indep_joint_limits,
         }
+        if self.model.na > 0 and "act" in obs_dict:
+            task_state["act"] = obs_dict["act"]
         term_rwd = walk_env_reward(
             self._accessor,
             task_state,
@@ -396,27 +472,36 @@ class LegWalkEnvV0(CtrlStageHost, MyoGymnasiumEnv, EzPickle):
             target_vel=(self.target_x_vel, self.target_y_vel),
             min_height=self.min_height,
             max_rot=self.max_rot,
+            subtalar_indices=self._subtalar_indices,
+            ankle_indices=self._ankle_indices,
+            mtp_indices=self._mtp_indices,
+            ankle_plantar_sign=self._ankle_plantar_signs,
+            mtp_curl_sign=self._mtp_curl_signs,
         )
         vel_reward = float(term_rwd["vel_reward"])
+        joint_discomfort = float(term_rwd["joint_discomfort"])
         done = self._get_done()
         com_vel = np.asarray(task_state["com_vel"]).ravel()
         vel_error = float(
             np.hypot(self.target_x_vel - com_vel[0], self.target_y_vel - com_vel[1])
         )
-        on_target = bool(locomotion_solved(np, vel_error, bool(done)))
-        streak = locomotion_streak(self._on_target_steps, on_target)
-        act_mag = (
-            float(np.linalg.norm(obs_dict.get("act", np.zeros(1)))) / self.model.na
-            if self.model.na != 0
-            else 0.0
+        on_target = bool(
+            locomotion_solved(
+                np, vel_error, bool(done), joint_discomfort=joint_discomfort
+            )
         )
+        streak = locomotion_streak(self._on_target_steps, on_target)
         rwd_dict = collections.OrderedDict(
             (
                 ("vel_reward", vel_reward),
                 ("cyclic_hip", float(term_rwd["cyclic_hip"])),
                 ("ref_rot", float(term_rwd["ref_rot"])),
                 ("joint_angle_rew", float(term_rwd["joint_angle_rew"])),
-                ("act_mag", act_mag),
+                ("joint_discomfort", joint_discomfort),
+                ("posture_discomfort", float(term_rwd["posture_discomfort"])),
+                ("gait_asymmetry", float(term_rwd["gait_asymmetry"])),
+                ("muscle_effort", float(term_rwd["muscle_effort"])),
+                ("act_mag", float(term_rwd["act_mag"])),
                 ("sparse", vel_reward),
                 ("solved", bool(locomotion_sustained(streak, self.dt))),
                 ("on_target", on_target),

@@ -25,6 +25,7 @@ from mjlab.managers.manager_base import ManagerTermBase
 from mjlab.managers.scene_entity_config import SceneEntityCfg
 
 from myosuite.envs.backends.mjlab.mjlab_env_base import MjlabEntityAccessor
+from myosuite.envs.tasks.leg.walk.env import mask_discomfort_limits
 from myosuite.core.terms.base_obs import com_linear_velocity
 from myosuite.core.terms.base_reward import (
     locomotion_solved,
@@ -55,6 +56,12 @@ class WalkParams:
         hip_period: Steps of the reference hip cycle.
         knee_margin: Terrain env: the episode also ends when the centre of mass is less than
             this above the mean foot height (CPU ``_get_knee_condition``); ``None``: off.
+        discomfort_qpos_indices: Entity-local ``qpos`` indices of independent lower-limb joints.
+        subtalar_indices: ``qpos`` indices of ``subtalar_angle_{l,r}`` when present.
+        ankle_indices: ``qpos`` indices of ``ankle_angle_{l,r}`` when present.
+        mtp_indices: ``qpos`` indices of ``mtp_angle_{l,r}`` when present.
+        ankle_plantar_signs: Per-joint plantarflexion signs matching ``ankle_indices``.
+        mtp_curl_signs: Per-joint toe-curl signs matching ``mtp_indices``.
     """
 
     hip_flex_indices: tuple[int, int]
@@ -65,17 +72,26 @@ class WalkParams:
     max_rot: float
     hip_period: int
     knee_margin: float | None = None
+    discomfort_qpos_indices: tuple[int, ...] = ()
+    subtalar_indices: tuple[int, ...] = ()
+    ankle_indices: tuple[int, ...] = ()
+    mtp_indices: tuple[int, ...] = ()
+    ankle_plantar_signs: tuple[float, ...] = ()
+    mtp_curl_signs: tuple[float, ...] = ()
 
 
 class WalkModel:
-    """Body masses and ids of the walk entity, on the env device.
+    """Body masses, ids, and masked lower-limb joint limits of the walk entity, on the env device.
 
     Args:
         env: The environment.
         entity: Scene entity key of the legs.
+        walk: Optional task parameters supplying ``discomfort_qpos_indices``.
     """
 
-    def __init__(self, env: ManagerBasedRlEnv, entity: str) -> None:
+    def __init__(
+        self, env: ManagerBasedRlEnv, entity: str, walk: WalkParams | None = None
+    ) -> None:
         model = env.sim.mj_model
         # The CPU centre of mass weighs every body of the model.
         self.mass = torch.as_tensor(
@@ -90,6 +106,14 @@ class WalkModel:
         self.torso, self.pelvis = ids["torso"], ids["pelvis"]
         self.left, self.right = ids["talus_l"], ids["talus_r"]
         self.feet = torch.tensor([self.left, self.right], device=env.device)
+        self.joint_limits: tuple[torch.Tensor, torch.Tensor, torch.Tensor] | None = (
+            mask_discomfort_limits(
+                *MjlabEntityAccessor(env, entity).joint_limits(),
+                walk.discomfort_qpos_indices,
+            )
+            if walk is not None
+            else None
+        )
 
 
 def _com(env: ManagerBasedRlEnv, model: WalkModel) -> torch.Tensor:
@@ -111,7 +135,9 @@ class _WalkTerm(ManagerTermBase):
 
     def __init__(self, cfg: ManagerTermBaseCfg, env: ManagerBasedRlEnv) -> None:
         super().__init__(env)
-        self.model = WalkModel(env, cfg.params["asset_cfg"].name)
+        self.model = WalkModel(
+            env, cfg.params["asset_cfg"].name, cfg.params.get("walk")
+        )
 
 
 def qpos_without_xy(env: ManagerBasedRlEnv, asset_cfg: SceneEntityCfg) -> torch.Tensor:
@@ -154,17 +180,25 @@ class Height(_WalkTerm):
         return _com(env, self.model)[:, 2:3]
 
 
+def feet_rel_positions(env: ManagerBasedRlEnv, model: WalkModel) -> torch.Tensor:
+    """CPU ``_get_feet_relative_position``: both tali relative to the pelvis, ``(N, 6)``."""
+    xpos = env.sim.data.xpos
+    return torch.cat(
+        [
+            xpos[:, model.left] - xpos[:, model.pelvis],
+            xpos[:, model.right] - xpos[:, model.pelvis],
+        ],
+        1,
+    )
+
+
 class FeetRelPositions(_WalkTerm):
     """Observation ``feet_rel_positions``: tali relative to the pelvis."""
 
     def __call__(
         self, env: ManagerBasedRlEnv, asset_cfg: SceneEntityCfg
     ) -> torch.Tensor:
-        m, xpos = self.model, env.sim.data.xpos
-        return torch.cat(
-            [xpos[:, m.left] - xpos[:, m.pelvis], xpos[:, m.right] - xpos[:, m.pelvis]],
-            1,
-        )
+        return feet_rel_positions(env, self.model)
 
 
 def phase_var(env: ManagerBasedRlEnv, hip_period: int) -> torch.Tensor:
@@ -207,11 +241,20 @@ def walk_components(
     """
     accessor = MjlabEntityAccessor(env, asset_cfg.name)
     com_vel = com_velocity(env, model)
+    joint_limits = (
+        model.joint_limits
+        if model.joint_limits is not None
+        else mask_discomfort_limits(
+            *accessor.joint_limits(), walk.discomfort_qpos_indices
+        )
+    )
     task_state = {
         "qpos": accessor.joint_pos(),
         "height": _com(env, model)[:, 2],
         "com_vel": com_vel,
         "phase_var": phase_var(env, walk.hip_period),
+        "feet_rel_positions": feet_rel_positions(env, model),
+        "joint_limits": joint_limits,
     }
     comps = walk_env_reward(
         accessor,
@@ -222,18 +265,16 @@ def walk_components(
         target_vel=walk.target_vel,
         min_height=walk.min_height,
         max_rot=walk.max_rot,
+        subtalar_indices=walk.subtalar_indices,
+        ankle_indices=walk.ankle_indices,
+        mtp_indices=walk.mtp_indices,
+        ankle_plantar_sign=walk.ankle_plantar_signs or -1.0,
+        mtp_curl_sign=walk.mtp_curl_signs or 1.0,
     )
     if walk.knee_margin is not None:
         feet = env.sim.data.xpos[:, model.feet, 2].mean(1)
         knee = (task_state["height"] - feet) < walk.knee_margin
         comps["done"] = torch.logical_or(comps["done"], knee)
-    act = accessor.muscle_act()
-    na = act.shape[-1]
-    comps["act_mag"] = (
-        torch.linalg.norm(act, dim=-1) / na
-        if na
-        else torch.zeros_like(comps["vel_reward"])
-    )
     comps["vel_error"] = torch.linalg.norm(target_vel - com_vel, dim=1)
     return comps
 
@@ -300,7 +341,12 @@ def walk_term(
 
 def _on_target(env: ManagerBasedRlEnv) -> torch.Tensor:
     comps = _step_components(env)
-    return locomotion_solved(torch, comps["vel_error"], comps["done"].bool())
+    return locomotion_solved(
+        torch,
+        comps["vel_error"],
+        comps["done"].bool(),
+        joint_discomfort=comps["joint_discomfort"],
+    )
 
 
 def walk_on_target(env: ManagerBasedRlEnv) -> torch.Tensor:
@@ -354,7 +400,12 @@ class WalkTaskOnlyReward(ManagerTermBase):
         del walk, asset_cfg
         comps = _step_components(env)
         done = comps["done"].bool()
-        on_tgt = locomotion_solved(torch, comps["vel_error"], done)
+        on_tgt = locomotion_solved(
+            torch,
+            comps["vel_error"],
+            done,
+            joint_discomfort=comps["joint_discomfort"],
+        )
         self._steps = locomotion_streak(self._steps, on_tgt)
         solved = locomotion_sustained(self._steps, env.step_dt)
         return solved.float() - (done & ~solved).float()

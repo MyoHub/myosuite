@@ -8,6 +8,8 @@ Changes since **v3.1.0** (2026-11-11).
 
 ### Added
 
+* **Reusable biomechanical locomotion discomfort and stride-symmetry reward terms (`myosuite.core.terms.base_reward`):**
+  Added backend-agnostic (`numpy`, `jax.numpy`, `torch`) reward primitives `joint_limit_discomfort` (smooth linear+quadratic end-range stop cost over independent limited scalar joints with zero interior lower buffer on `0` rad stance-extension stops), `locomotion_posture_discomfort` (quadratic frontal/transverse posture, ankle equinus plantarflexion, and positive-MTP toe-curl cost), `bilateral_stride_asymmetry` (phase-gated cosine alternating foot-lead cost), and `muscle_effort` (actuator-count-invariant `mean(act^2)`, reused by `act_reg` and `movement_efficiency_reward`).
 * **Standalone reference PPO training package (`training/ppo/`) ([#941]).**
   Extracted MyoSuite's Stable-Baselines3 CPU (`myosuite_ppo.sb3_train`) and RSL-RL `mjlab` GPU (`myosuite_ppo.mjlab_train`)
   PPO trainers into `training/ppo/` (`myosuite-ppo` CLI) while keeping `scripts/train_sb3.py` and `scripts/train_mjlab.py`
@@ -58,6 +60,8 @@ Changes since **v3.1.0** (2026-11-11).
 
 ### Changed
 
+* **Biomechanical discomfort, bilateral stride alternation, and pain-bounded `solved` in `LegWalkEnvV0` / `LegTerrainEnvV0` and their `mjlab` twins:**
+  `walk_env_reward`, `WALK_DEFAULT_RWD_KEYS_AND_WEIGHTS` (`LegWalkEnvV0.DEFAULT_RWD_KEYS_AND_WEIGHTS`), and `myosuite_ppo` walk presets now include `joint_discomfort` (`-12.0`), `posture_discomfort` (`-8.0`), `gait_asymmetry` (`-10.0`), `muscle_effort` (`-0.5`), `vel_reward` weight `8.0` (was `5.0`), and a physiological sagittal hip target `0.12 + 0.44 * cos(...)` inside `[-30°, +120°]` joint stops, while `locomotion_solved` (`on_target` / `solved` and `mjlab` `Episode_Metrics/success`) additionally requires `joint_discomfort < WALK_MAX_SOLVED_DISCOMFORT` (`0.5`, evaluated over the independent lower-limb locomotion joints so full-body recipes do not dilute the bound) across `myoLegWalk-v0`, terrain variants, and `myoSarc`/`myoFati` variants (including `reward_mode="task_only"`). Dense returns and `solved` / `on_target` rates intentionally differ from 3.0/3.1 walk numbers and cannot be reproduced by configuration alone (observations and dynamics are unchanged, so 3.1 checkpoints still load under `muscle_excitation="linear"`); the experimental MJX walk backend (`_experimental_mjx/walk_env.py`) retains legacy `WalkEnvV0` shaping pending MJX locomotion migration.
 * **Default `buchanan_excitation` muscle action mapping across CPU and mjlab environments (`myosuite.core.terms.base_action`):**
   Normalized muscle environments (`normalize_act=True`) now default to `buchanan_excitation` (`u(e) = (exp(A * clip(e, 0, 1)) - 1) / (exp(A) - 1)` with `A = -2.0` on `e in [0, 1]`, Buchanan et al. 2004; Lloyd & Besier 2003) instead of the legacy `[-1, 1] -> (0.00055, 0.924)` logistic curve (`sigmoid_muscle_activation`), achieving exact `0.0` muscle rest, full `1.0` MVC capacity, unified `[0, 1]` sEMG-envelope muscle action bounds across basic, locomotion, and challenge suites, and matched CPU/mjlab twin execution (`MyoAction`, `MyoMuscleActivationAction`, `MuscleActionTerm`). Added `inverse_buchanan_excitation`, `apply_muscle_excitation`, `normalized_action_bounds`, `muscle_saturation_bounds(mode="buchanan")`, and `action_mapping`/`action_bounds` recording in checkpoint/deployment manifests; legacy 3.0/3.1 checkpoints remain supported via `muscle_excitation="sigmoid"` (pose/reach/manipulation) and `muscle_excitation="linear"` (3.0/3.1 walk baselines).
 * **Minimal base dependencies with opt-in extras (`[viz]`, `[biomechanics]`, `[capture]`, `[onnx]`, `[examples]`, `[all]`) ([#942]).**
@@ -217,10 +221,11 @@ Changes since **v3.1.0** (2026-11-11).
   `locomotion_sustained` in `terms.base_reward`), so the earliest solved step is step 100 and a fall or a step off
   target starts the count again. The per-step flag stays available as `on_target` in
   `info` and the reward dict. The mjlab twins follow: `Episode_Metrics/success` is the new flag on the last step of an
-  episode and the new `Episode_Metrics/on_target` is the share of an episode's steps on target. `solved` has no reward
-  weight in any registered walk config, so rewards, observations and dynamics are unchanged; what changes is every
-  success rate of these ids (`evaluate_success`, `scripts/eval_mjlab_policy.py`, `scripts/train_sb3.py`,
-  `--stop-on-success`, the success curves of tutorial 2.3). See `docs/baseline_checkpoints.md`.
+  episode and the new `Episode_Metrics/on_target` is the share of an episode's steps on target. Observations and dynamics
+  are unchanged; walk reward shaping and the additional `joint_discomfort < 0.5` gate on `on_target`/`solved` are
+  documented under `### Changed` above, and both affect every success rate of these ids (`evaluate_success`,
+  `scripts/eval_mjlab_policy.py`, `scripts/train_sb3.py`, `--stop-on-success`, the success curves of tutorial 2.3).
+  See `docs/baseline_checkpoints.md`.
 * **`myoChallengeBimanual-v0`: the first `reset()` draws the box size, and `get_metrics` can report a success** (also
   the `myoSarc` / `myoFati` variants).
   - The first reset of every env instance skipped the box-size draw and kept the nominal box

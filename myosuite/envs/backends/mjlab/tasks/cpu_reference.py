@@ -306,6 +306,7 @@ class CompiledModelInfo:
     joint_names: tuple[str, ...]
     jnt_type: tuple[int, ...]
     jnt_qposadr: tuple[int, ...]
+    jnt_axis_z: tuple[float, ...]
     init_qpos: tuple[float, ...]
     qpos0: tuple[float, ...]
     key_qpos: tuple[tuple[float, ...], ...]
@@ -352,6 +353,7 @@ def _build_compiled_info_from_kwargs(kwargs: dict[str, Any]) -> CompiledModelInf
         joint_names=tuple(model.joint(i).name for i in range(model.njnt)),
         jnt_type=tuple(int(t) for t in model.jnt_type),
         jnt_qposadr=tuple(int(a) for a in model.jnt_qposadr),
+        jnt_axis_z=tuple(float(a[2]) for a in model.jnt_axis),
         init_qpos=tuple(float(q) for q in _cpu_init_qpos(model)),
         qpos0=tuple(float(q) for q in model.qpos0),
         key_qpos=tuple(tuple(float(q) for q in k) for k in model.key_qpos),

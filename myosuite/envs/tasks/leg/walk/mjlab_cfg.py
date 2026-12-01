@@ -33,7 +33,11 @@ from myosuite.envs.tasks.leg.stand.mjlab_cfg import (
     _NJMAX,
     hide_terrain,
 )
-from myosuite.envs.tasks.leg.walk.env import LegWalkEnvV0
+from myosuite.envs.tasks.leg.walk.env import (
+    LegWalkEnvV0,
+    sagittal_flexion_sign,
+    walk_leg_discomfort_qpos_indices,
+)
 
 ENTITY = "robot"
 # LegTerrainEnvV0 ends the episode when the centre of mass is < 0.61 m above the feet.
@@ -42,6 +46,18 @@ _KNEE_MARGIN = 0.61
 
 def _qpos_index(info: ref.CompiledModelInfo, name: str) -> int:
     return int(info.jnt_qposadr[info.joint_names.index(name)])
+
+
+def _opt_qpos_indices(info: ref.CompiledModelInfo, *names: str) -> tuple[int, ...]:
+    return tuple(_qpos_index(info, n) for n in names if n in info.joint_names)
+
+
+def _opt_flexion_signs(info: ref.CompiledModelInfo, *names: str) -> tuple[float, ...]:
+    return tuple(
+        sagittal_flexion_sign(info.jnt_axis_z[info.joint_names.index(n)])
+        for n in names
+        if n in info.joint_names
+    )
 
 
 def walk_params(
@@ -76,6 +92,16 @@ def walk_params(
         max_rot=float(kw.get("max_rot", 0.8)),
         hip_period=int(kw.get("hip_period", 100)),
         knee_margin=_KNEE_MARGIN if kw.get("terrain") else None,
+        discomfort_qpos_indices=walk_leg_discomfort_qpos_indices(
+            info.joint_names, info.jnt_qposadr, info.couplings
+        ),
+        subtalar_indices=_opt_qpos_indices(
+            info, "subtalar_angle_l", "subtalar_angle_r"
+        ),
+        ankle_indices=_opt_qpos_indices(info, "ankle_angle_l", "ankle_angle_r"),
+        mtp_indices=_opt_qpos_indices(info, "mtp_angle_l", "mtp_angle_r"),
+        ankle_plantar_signs=_opt_flexion_signs(info, "ankle_angle_l", "ankle_angle_r"),
+        mtp_curl_signs=_opt_flexion_signs(info, "mtp_angle_l", "mtp_angle_r"),
     )
 
 
