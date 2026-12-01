@@ -142,6 +142,43 @@ def test_registration_changes_run_full_job(
 
 
 @pytest.mark.parametrize(
+    ("path", "full"),
+    [
+        ("training/ppo/myosuite_ppo/cli.py", True),
+        ("training/dynsyn/pyproject.toml", True),
+        ("training/supermimic/README.md", False),
+    ],
+)
+def test_training_changes_run_full_job_and_training_tests(
+    tmp_path: Path, shell_env: dict[str, str], path: str, full: bool
+) -> None:
+    Path(shell_env["CHANGED_FILE"]).write_text(path, encoding="utf-8")
+    result = _run("Detect changed paths", tmp_path, shell_env)
+    assert result.returncode == 0, result.stderr
+    outputs = Path(shell_env["GITHUB_OUTPUT"]).read_text()
+    assert f"training={'true' if full else 'false'}" in outputs
+    assert f"only_python={'false' if full else 'true'}" in outputs
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        "myosuite/utils/sb3_sweep.py",
+        "myosuite/utils/sb3_callbacks.py",
+        "scripts/train_sb3.py",
+        "scripts/train_mjlab.py",
+    ],
+)
+def test_sb3_helper_and_forwarder_changes_run_training_tests(
+    tmp_path: Path, shell_env: dict[str, str], path: str
+) -> None:
+    Path(shell_env["CHANGED_FILE"]).write_text(path, encoding="utf-8")
+    result = _run("Detect changed paths", tmp_path, shell_env)
+    assert result.returncode == 0, result.stderr
+    assert "training=true" in Path(shell_env["GITHUB_OUTPUT"]).read_text()
+
+
+@pytest.mark.parametrize(
     ("required_status", "selected_status", "expected_status", "count"),
     [
         (0, 0, 0, 2),

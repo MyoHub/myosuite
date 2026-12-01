@@ -59,6 +59,7 @@ python scripts/train_mjlab.py myoElbowPose1D6MRandom-v0 --env.scene.num-envs 102
 pytest training/ppo/tests
 ```
 
-MyoSuite's CI does not run `training/` tests, but changes under `training/ppo/` trigger it:
+MyoSuite's CI runs these tests (Linux, Python 3.11, `cpu` group) on every push to `dev` and on pull requests that
+change `training/`; such a pull request also runs the full MyoSuite suite, where
 `myosuite/tests/test_train_sb3_script.py` and `test_train_mjlab.py` run the trainers through the scripts, and
 `test_sb3_helpers_deprecation.py` checks that this project re-exports the SB3 helpers without a warning.

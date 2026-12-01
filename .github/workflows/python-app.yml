@@ -12,12 +12,8 @@ on:
       - "!**/*.md"
       - "!.pre-commit-config.yaml"
       - "!CITATION.cff"
-      # training/<method>/ projects are outside this suite; no workflow runs their tests.
-      # training/ppo holds the trainers that scripts/train_{sb3,mjlab}.py run, which this
-      # suite tests through those scripts.
-      - "!training/**"
-      - "training/ppo/**"
-      - "!training/ppo/**/*.md"
+      # training/<method>/ projects are not skipped: a change there runs the full suite and the
+      # training package tests below (their markdown is skipped like all other docs).
       # Other workflows do not change the tests; this one and the probe test_newton_compat_probe imports do.
       - "!.github/**"
       - ".github/workflows/python-app.yml"
@@ -95,6 +91,13 @@ jobs:
             changed="(not a pull request)"
           fi
           printf '%s\n' "$changed"
+          # The training package tests also cover the SB3 helpers that stay in myosuite/utils and the
+          # scripts/train_*.py forwarders.
+          if [ "$GITHUB_EVENT_NAME" != "pull_request" ] || grep -E '^training/|^myosuite/utils/sb3_(sweep|callbacks)\.py$|^scripts/train_(sb3|mjlab)\.py$' <<< "$changed" | grep -vE '\.md$' > /dev/null; then
+            echo "training=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "training=false" >> "$GITHUB_OUTPUT"
+          fi
           if [ "$GITHUB_EVENT_NAME" != "pull_request" ] || grep -qE '^tutorials/|^myosuite/tests/(execute_tutorial\.py|test_tutorials\.sh)$' <<< "$changed"; then
             echo "tutorials=true" >> "$GITHUB_OUTPUT"
           else
@@ -105,6 +108,9 @@ jobs:
           # test plumbing or this workflow need the full suite. Consume both sides
           # of the pipe: grep -q can SIGPIPE its upstream under pipefail.
           if grep -E '^myosuite/' <<< "$changed" | grep -vE '\.py$' > /dev/null; then
+            echo "only_python=false" >> "$GITHUB_OUTPUT"
+          # testmon does not see training/ code that myosuite tests run in subprocesses.
+          elif grep -E '^training/' <<< "$changed" | grep -vE '\.md$' > /dev/null; then
             echo "only_python=false" >> "$GITHUB_OUTPUT"
           elif grep -qE '^(tutorials/|pyproject\.toml|uv\.lock|myosuite/tests/conftest\.py|myosuite/tests/support/|\.github/workflows/python-app\.yml)' <<< "$changed"; then
             echo "only_python=false" >> "$GITHUB_OUTPUT"
@@ -259,6 +265,16 @@ jobs:
         with:
           path: .testmondata
           key: testmon-${{ matrix.group }}-${{ github.sha }}
+
+      # The training packages' own tests (their deps come with the [mjlab,rl] install above).
+      # On a PR into dev, only when it touches training/ (or the code they test, see Detect changed
+      # paths); every push, release PR and nightly run executes them. supermimic and chasetag_teacher are not run yet.
+      - name: Pytest — training packages (ppo, dynsyn)
+        if: ${{ runner.os == 'Linux' && matrix.python-version == '3.11' && matrix.group == 'cpu' && (github.base_ref != 'dev' || steps.changes.outputs.training == 'true') }}
+        run: |
+          for pkg in ppo dynsyn; do
+            (cd "training/$pkg" && PYTHONPATH="$GITHUB_WORKSPACE:$GITHUB_WORKSPACE/training/$pkg" uv run --project "$GITHUB_WORKSPACE" python -m pytest -v tests)
+          done
 
       # @slow tests (benchmarks, long rollouts) only on the nightly run.
       - name: Pytest — slow tests (nightly)

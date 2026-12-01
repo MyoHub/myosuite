@@ -76,5 +76,5 @@ commands. The step counts of the schedule are environment steps summed over all 
 cd training/dynsyn && pytest
 ```
 
-These tests are not part of MyoSuite's CI. MyoSuite's own `myosuite/tests/test_action_map.py`
-covers the playback side.
+MyoSuite's CI runs these tests on every push to `dev` and on pull requests that change `training/`.
+MyoSuite's own `myosuite/tests/test_action_map.py` covers the playback side.
