@@ -1,0 +1,36 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "myosuite-sac"
+version = "0.1.0"
+description = "Canonical high-throughput distributional Soft Actor-Critic (SAC) trainer for MyoSuite"
+readme = "README.md"
+requires-python = ">=3.10"
+license = { file = "LICENSE" }
+# Uses myosuite.utils.{deployment_manifest,export_onnx}; install MyoSuite from the same checkout (or dev) first.
+dependencies = [
+    "myosuite>=3.1.0",
+    "numpy",
+    "torch",
+    "tyro",
+]
+
+[project.optional-dependencies]
+mjlab = ["myosuite[mjlab]", "mjlab>=1.6"]
+rl = ["myosuite[rl]"]
+onnx = [
+    "myosuite[onnx]",
+    "onnx",
+]
+test = [
+    "pytest",
+    "tomli>=2.0; python_version < '3.11'",
+]
+
+[project.scripts]
+myosuite-sac = "myosuite_sac.train:cli"
+
+[tool.setuptools.packages.find]
+include = ["myosuite_sac*"]
