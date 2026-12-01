@@ -15,6 +15,35 @@ from myosuite.physics import quat_math
 
 _Z_AXIS = np.array([0.0, 0.0, 1.0], dtype=np.float64)
 
+Y_UP_TO_Z_UP: np.ndarray = np.array(
+    [[1.0, 0.0, 0.0], [0.0, 0.0, -1.0], [0.0, 1.0, 0.0]], dtype=np.float64
+)
+"""Rotation from a Y-up frame (x forward, y up, z right; OpenSim, GVHMR, glTF)
+to MuJoCo's Z-up world (x forward, y left, z up): ``p_z = Y_UP_TO_Z_UP @ p_y``."""
+
+
+def points_to_z_up(points: np.ndarray, world_frame: str) -> np.ndarray:
+    """Express ``(..., 3)`` points recorded in *world_frame* in the Z-up model world.
+
+    Args:
+        points: Positions in metres; NaN entries (missing markers) stay NaN.
+        world_frame: ``"z_up"`` (returned as float64 copy) or ``"y_up"``.
+
+    Returns:
+        ``(..., 3)`` float64 positions in the Z-up frame.
+
+    Raises:
+        ValueError: For any other *world_frame*.
+    """
+    pts = np.array(points, dtype=np.float64)
+    if world_frame == "z_up":
+        return pts
+    if world_frame == "y_up":
+        # Y_UP_TO_Z_UP as the signed permutation (x, -z, y): a matrix product would
+        # spread one NaN coordinate over the whole point.
+        return np.stack([pts[..., 0], -pts[..., 2], pts[..., 1]], axis=-1)
+    raise ValueError(f"world_frame must be 'z_up' or 'y_up', got {world_frame!r}")
+
 
 def yaw_quat(yaw: float) -> np.ndarray:
     """Unit quaternion for a rotation of *yaw* radians about Z."""
@@ -146,9 +175,11 @@ def heading_from_xy(xy: np.ndarray) -> float:
 
 
 __all__ = [
+    "Y_UP_TO_Z_UP",
     "clip_natural_yaw",
     "heading_from_xy",
     "pingpong_frame",
+    "points_to_z_up",
     "rotate_xy",
     "write_rotated_clip_npz",
     "yaw_quat",

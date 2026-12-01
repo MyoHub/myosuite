@@ -25,6 +25,7 @@ from myosuite.biomechanics.retarget import (
     foot_contacts,
     ground_clip,
     hinge_table,
+    interpolate_gaps,
     knee_flexion_meta,
     mat_to_quat,
     orientation_targets,
@@ -77,17 +78,6 @@ def _check_rotation(R: np.ndarray, name: str = "cam_to_world") -> np.ndarray:
     if not np.allclose(R.T @ R, np.eye(3), atol=1e-4) or np.linalg.det(R) < 0.999:
         raise ValueError(f"{name} must be a proper rotation matrix (det = +1)")
     return R
-
-
-def _interpolate_gaps(joints: np.ndarray, valid: np.ndarray) -> np.ndarray:
-    if valid.all():
-        return joints
-    out = joints.copy()
-    t = np.arange(len(joints), dtype=np.float64)
-    ok, flat = t[valid], out.reshape(len(joints), -1)
-    for col in range(flat.shape[1]):
-        flat[:, col] = np.interp(t, ok, flat[valid, col])
-    return out
 
 
 def _parse_quality_flags(value: Any) -> list[str]:
@@ -238,7 +228,7 @@ def _extract_valid_segments(
         )
         segments.append(
             {
-                "joints_3d_cam": _interpolate_gaps(j_seg, v_seg),
+                "joints_3d_cam": interpolate_gaps(j_seg, v_seg),
                 "fps": fps,
                 "valid": v_seg,
                 "interpolated_frames": interp_count,

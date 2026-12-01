@@ -12,8 +12,8 @@ Motion clips & trajectory I/O
 .. automodule:: myosuite.motion.transforms
    :members:
 
-Composable kinematic & EMG trials
----------------------------------
+Composable kinematic & EMG trials, motion datasets
+--------------------------------------------------
 
 .. automodule:: myosuite.motion.dataset
    :members:

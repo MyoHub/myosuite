@@ -35,6 +35,7 @@ from myosuite.integrations.smplh import (
     axis_angle_to_matrix,
     matrix_to_axis_angle,
 )
+from myosuite.motion.transforms import Y_UP_TO_Z_UP
 
 SMPLH_POSE_DIM = 156
 SMPLX_POSE_DIM = 165
@@ -42,9 +43,7 @@ ROOT_ORIENT_SLICE = slice(0, 3)
 BODY_POSE_SLICE = slice(3, 66)
 
 Y_UP_TO_Z_UP_AXIS_ANGLE: tuple[float, float, float] = (0.5 * float(np.pi), 0.0, 0.0)
-Y_UP_TO_Z_UP_MATRIX: np.ndarray = np.array(
-    [[1.0, 0.0, 0.0], [0.0, 0.0, -1.0], [0.0, 1.0, 0.0]], dtype=np.float64
-)
+Y_UP_TO_Z_UP_MATRIX: np.ndarray = Y_UP_TO_Z_UP
 
 
 def y_up_to_z_up_root(
