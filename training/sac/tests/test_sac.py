@@ -20,6 +20,26 @@ if str(_SAC_ROOT) not in sys.path:
     sys.path.insert(0, str(_SAC_ROOT))
 
 
+def _use_synthetic_mimic_clip(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, seconds: float = 1.5
+) -> None:
+    """Point ``myoMimic-v0`` at one synthetic walking clip (no download)."""
+    from myosuite.envs.myo.tasks.mimic.tracking.models import compiled_body
+    from myosuite.envs.myo.tasks.mimic.tracking.motion import write_synthetic_clip
+
+    root = tmp_path / "kit_synth"
+    root.mkdir(parents=True, exist_ok=True)
+    write_synthetic_clip(
+        root / "walk.npz", compiled_body("myofullbody"), seconds, 1.0, 0.3, 0
+    )
+    split_txt = root / "kit_train.txt"
+    split_txt.write_text("walk.npz\n", encoding="utf-8")
+    monkeypatch.setenv("MYOSUITE_KIT_ROOT", str(root))
+    monkeypatch.setattr(
+        "myosuite.envs.myo.tasks.mimic.tracking.kit_split", lambda _split: split_txt
+    )
+
+
 @pytest.mark.tier1
 def test_hypersphere_dem_actor_zeta_and_unbounded_gaussian_critic() -> None:
     from myosuite_sac.networks import (
@@ -75,131 +95,6 @@ def test_hypersphere_dem_actor_zeta_and_unbounded_gaussian_critic() -> None:
     assert stds.shape == (2, 4)
     assert bool((stds > 0).all())
     assert float(means.mean().item()) < -700.0
-
-
-@pytest.mark.tier1
-def test_nstep_replay_buffer_and_normalizer() -> None:
-    from myosuite_sac.buffer import EmpiricalNormalization, SimpleReplayBuffer
-
-    norm = EmpiricalNormalization(shape=6)
-    x = torch.randn(32, 6) * 4.0 + 2.0
-    y = norm(x, update=True)
-    assert y.shape == (32, 6)
-    assert int(norm.count.item()) == 32
-
-    rb_one = SimpleReplayBuffer(
-        n_env=2, buffer_size=8, n_obs=4, n_act=2, n_steps=3, gamma=0.9
-    )
-    rb_one.extend(
-        {
-            "observations": torch.ones(2, 4),
-            "actions": torch.zeros(2, 2),
-            "next": {
-                "observations": torch.full((2, 4), 2.0),
-                "rewards": torch.full((2,), 5.0),
-                "truncations": torch.zeros(2, dtype=torch.long),
-                "dones": torch.zeros(2, dtype=torch.long),
-            },
-        }
-    )
-    b_one = rb_one.sample(batch_per_env=2)
-    np.testing.assert_allclose(
-        b_one["next"]["effective_n_steps"].numpy(), np.ones(4, dtype=np.float32)
-    )
-    np.testing.assert_allclose(
-        b_one["next"]["rewards"].numpy(), np.full(4, 5.0, dtype=np.float32)
-    )
-
-    rb = SimpleReplayBuffer(
-        n_env=2, buffer_size=8, n_obs=4, n_act=2, n_steps=3, gamma=0.9
-    )
-    for step in range(10):
-        rb.extend(
-            {
-                "observations": torch.full((2, 4), float(step)),
-                "actions": torch.zeros(2, 2),
-                "next": {
-                    "observations": torch.full((2, 4), float(step + 1)),
-                    "rewards": torch.ones(2),
-                    "truncations": torch.tensor([1 if step == 4 else 0, 0]),
-                    "dones": torch.tensor([1 if step == 4 else 0, 0]),
-                },
-            }
-        )
-    batch = rb.sample(batch_per_env=4)
-    assert batch["observations"].shape == (8, 4)
-    assert batch["next"]["rewards"].shape == (8,)
-    assert bool((batch["next"]["effective_n_steps"] >= 1.0).all())
-    assert bool((batch["next"]["effective_n_steps"] <= 3.0).all())
-
-    # Exact-value check for n-step return, time-out bootstrap, and write-head wraparound.
-    rb_exact = SimpleReplayBuffer(
-        n_env=1, buffer_size=4, n_obs=2, n_act=1, n_steps=3, gamma=0.5
-    )
-    # Insert 5 transitions (wrapping ptr from 3 -> 0 -> 1 so ptr == 1 is a temporal boundary):
-    # t=0 (slot 0, overwritten at t=4): r=100
-    # t=1 (slot 1): r=2, timeout at t=2 (slot 2 has r=4, trunc=1, done=1)
-    # t=2 (slot 2): r=4, trunc=1, done=1 (bootstrap kept: done in n-step output must be 0!)
-    # t=3 (slot 3): r=8, no done, next slot 0 is t=4 (r=16), and slot 1 is write-head boundary!
-    # t=4 (slot 0): r=16, right before write-head ptr=1 -> truncated to 1-step!
-    seq = [
-        (0.0, 100.0, 0, 0),
-        (1.0, 2.0, 0, 0),
-        (2.0, 4.0, 1, 1),
-        (3.0, 8.0, 0, 0),
-        (4.0, 16.0, 0, 0),
-    ]
-    for s_val, r_val, tr_val, dn_val in seq:
-        rb_exact.extend(
-            {
-                "observations": torch.full((1, 2), s_val),
-                "actions": torch.zeros(1, 1),
-                "next": {
-                    "observations": torch.full((1, 2), s_val + 0.5),
-                    "rewards": torch.tensor([r_val]),
-                    "truncations": torch.tensor([tr_val]),
-                    "dones": torch.tensor([dn_val]),
-                },
-            }
-        )
-    assert rb_exact.ptr == 5 and (rb_exact.ptr % rb_exact.buffer_size) == 1
-    torch.manual_seed(0)
-    b_ex = rb_exact.sample(batch_per_env=64)
-    obs0 = b_ex["observations"][:, 0].numpy()
-    r_n = b_ex["next"]["rewards"].numpy()
-    eff_n = b_ex["next"]["effective_n_steps"].numpy()
-    boot = (
-        (b_ex["next"]["truncations"].bool() | ~b_ex["next"]["dones"].bool())
-        .float()
-        .numpy()
-    )
-    nobs0 = b_ex["next"]["observations"][:, 0].numpy()
-    # Slot 1 (obs=1.0): 2 steps (t=1 -> t=2 timeout): r = 2 + 0.5*4 = 4.0, eff_n=2, bootstrap=1.0
-    m1 = obs0 == 1.0
-    assert m1.any()
-    np.testing.assert_allclose(r_n[m1], 4.0)
-    np.testing.assert_allclose(eff_n[m1], 2.0)
-    np.testing.assert_allclose(boot[m1], 1.0)
-    np.testing.assert_allclose(nobs0[m1], 2.5)
-    # Slot 2 (obs=2.0, timeout): 1 step: r = 4.0, eff_n=1, bootstrap=1.0
-    m2 = obs0 == 2.0
-    assert m2.any()
-    np.testing.assert_allclose(r_n[m2], 4.0)
-    np.testing.assert_allclose(eff_n[m2], 1.0)
-    np.testing.assert_allclose(boot[m2], 1.0)
-    # Slot 3 (obs=3.0): wraps to slot 0 (t=4, r=16), then hits ptr=1 write-head boundary -> 2 steps: 8 + 0.5*16 = 16.0, bootstrap=1.0
-    m3 = obs0 == 3.0
-    assert m3.any()
-    np.testing.assert_allclose(r_n[m3], 16.0)
-    np.testing.assert_allclose(eff_n[m3], 2.0)
-    np.testing.assert_allclose(boot[m3], 1.0)
-    np.testing.assert_allclose(nobs0[m3], 4.5)
-    # Slot 0 (obs=4.0): immediately precedes ptr=1 write-head boundary -> 1 step: r = 16.0, eff_n=1, bootstrap=1.0
-    m0 = obs0 == 4.0
-    assert m0.any()
-    np.testing.assert_allclose(r_n[m0], 16.0)
-    np.testing.assert_allclose(eff_n[m0], 1.0)
-    np.testing.assert_allclose(boot[m0], 1.0)
 
 
 @pytest.mark.tier2
@@ -275,34 +170,10 @@ def test_dimension_adaptive_sizing_and_alpha_scaling(tmp_path: Path) -> None:
 
 @pytest.mark.tier2
 def test_cpu_smoke_and_standalone_onnx_playback(tmp_path: Path) -> None:
-    import gymnasium as gym
     from myosuite import make_env
     from myosuite.utils.onnx_checkpoint import read_onnx_checkpoint_metadata
     from myosuite.utils.onnxruntime_utils import require_onnxruntime
-    from myosuite_sac.env import SACVecEnv
     from myosuite_sac.train import SACConfig, train_sac
-
-    if hasattr(gym.vector, "AutoresetMode"):
-        async_env = SACVecEnv(
-            "myoElbowPose1D6MRandom-v0",
-            backend="cpu",
-            num_envs=2,
-            cpu_vec_mode="async",
-            seed=5,
-        )
-        try:
-            a_obs = async_env.reset()
-            assert a_obs.shape == (2, async_env.num_obs)
-            n_obs, rew, done, info = async_env.step(
-                torch.zeros(2, async_env.num_actions)
-            )
-            assert n_obs.shape == (2, async_env.num_obs)
-            assert rew.shape == (2,)
-            assert done.shape == (2,)
-            assert info["terminal_obs"].shape == (2, async_env.num_obs)
-            assert info["time_outs"].shape == (2,)
-        finally:
-            async_env.close()
 
     run_dir = tmp_path / "sac_cpu"
     summary = train_sac(
@@ -406,21 +277,9 @@ def test_sac_cli_entrypoint_exits_zero(tmp_path: Path) -> None:
 def test_mimic_final_eval_preserves_curve_return(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from myosuite.envs.myo.tasks.mimic.tracking.models import compiled_body
-    from myosuite.envs.myo.tasks.mimic.tracking.motion import write_synthetic_clip
     from myosuite_sac.train import SACConfig, train_sac
 
-    synth_root = tmp_path / "kit_synth"
-    synth_root.mkdir(parents=True, exist_ok=True)
-    write_synthetic_clip(
-        synth_root / "walk.npz", compiled_body("myofullbody"), 1.5, 1.0, 0.3, 0
-    )
-    split_txt = synth_root / "kit_train.txt"
-    split_txt.write_text("walk.npz\n", encoding="utf-8")
-    monkeypatch.setenv("MYOSUITE_KIT_ROOT", str(synth_root))
-    monkeypatch.setattr(
-        "myosuite.envs.myo.tasks.mimic.tracking.kit_split", lambda _split: split_txt
-    )
+    _use_synthetic_mimic_clip(tmp_path, monkeypatch)
 
     summary = train_sac(
         SACConfig(
@@ -454,27 +313,15 @@ def test_mimic_final_eval_preserves_curve_return(
 def test_zero_one_action_space_scaled_exactly_once_in_train_loop(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from myosuite.envs.myo.tasks.mimic.tracking.models import compiled_body
-    from myosuite.envs.myo.tasks.mimic.tracking.motion import write_synthetic_clip
-    from myosuite_sac.env import SACVecEnv
     from myosuite_sac.train import SACConfig, train_sac
+    from myosuite_training.adapters import VecEnvAdapter
 
-    synth_root = tmp_path / "kit_synth_scale"
-    synth_root.mkdir(parents=True, exist_ok=True)
-    write_synthetic_clip(
-        synth_root / "walk.npz", compiled_body("myofullbody"), 1.5, 1.0, 0.3, 0
-    )
-    split_txt = synth_root / "kit_train.txt"
-    split_txt.write_text("walk.npz\n", encoding="utf-8")
-    monkeypatch.setenv("MYOSUITE_KIT_ROOT", str(synth_root))
-    monkeypatch.setattr(
-        "myosuite.envs.myo.tasks.mimic.tracking.kit_split", lambda _split: split_txt
-    )
+    _use_synthetic_mimic_clip(tmp_path, monkeypatch)
 
     applied: list[np.ndarray] = []
-    orig_init = SACVecEnv.__init__
+    orig_init = VecEnvAdapter.__init__
 
-    def _recording_init(self: SACVecEnv, *args: object, **kwargs: object) -> None:
+    def _recording_init(self: VecEnvAdapter, *args: object, **kwargs: object) -> None:
         orig_init(self, *args, **kwargs)  # type: ignore[arg-type]
         raw_env = self._cpu_envs[0]
         orig_step = raw_env.step
@@ -485,7 +332,7 @@ def test_zero_one_action_space_scaled_exactly_once_in_train_loop(
 
         raw_env.step = _rec_step  # type: ignore[method-assign]
 
-    monkeypatch.setattr(SACVecEnv, "__init__", _recording_init)
+    monkeypatch.setattr(VecEnvAdapter, "__init__", _recording_init)
     monkeypatch.setattr(
         torch.Tensor,
         "uniform_",
@@ -516,55 +363,66 @@ def test_zero_one_action_space_scaled_exactly_once_in_train_loop(
     np.testing.assert_allclose(applied[0], np.zeros_like(applied[0]), atol=1e-6)
 
 
-@pytest.mark.mjlab
-def test_mjlab_action_bounds_and_gpu_smoke(tmp_path: Path) -> None:
-    pytest.importorskip("mjlab")
-    from myosuite_sac.env import SACVecEnv, _resolve_mjlab_term_bounds
-    from myosuite_sac.train import SACConfig, train_sac
+@pytest.mark.tier2
+def test_mimic_eval_starts_do_not_depend_on_the_policy(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Evaluation episode ``i`` starts where a fresh env reset with its seed starts.
 
-    for env_id in ("myoElbowPose1D6MRandom-v0", "myoLegWalk-v0"):
-        cpu_env = SACVecEnv(env_id, backend="cpu", num_envs=1, device="cpu")
-        mj_env = SACVecEnv(env_id, backend="mjlab", num_envs=2, device="cpu")
-        try:
-            np.testing.assert_allclose(
-                mj_env.action_low.numpy(), cpu_env.action_low.numpy(), atol=1e-7
+    ``myoMimic-v0`` trains with adaptive start states; an evaluator that kept them
+    let each policy's earlier episodes move its later starts.
+    """
+    from myosuite import make_env
+    from myosuite_sac.networks import SACActor
+    from myosuite_sac.train import evaluate_actor
+
+    _use_synthetic_mimic_clip(tmp_path, monkeypatch, seconds=6.0)
+    episodes, seed = 4, 1
+    fresh = []
+    for ep in range(episodes):
+        env = make_env("myoMimic-v0", backend="cpu")
+        fresh.append(np.asarray(env.reset(seed=seed + 10_000 + ep)[0]))
+        env.close()
+    n_obs, n_act = fresh[0].shape[0], int(env.action_space.shape[0])
+
+    starts: list[np.ndarray] = []
+    env_cls = type(env.unwrapped)
+    orig_reset = env_cls.reset
+
+    def _recording_reset(self, *args, **kwargs):  # type: ignore[no-untyped-def]
+        out = orig_reset(self, *args, **kwargs)
+        starts.append(np.asarray(out[0]).copy())
+        return out
+
+    monkeypatch.setattr(env_cls, "reset", _recording_reset)
+    for bias in (-5.0, 5.0):  # all muscles off, then all on
+        actor = SACActor(n_obs=n_obs, n_act=n_act, num_envs=1, hidden_dim=32)
+        with torch.no_grad():
+            actor.fc_out.weight.zero_()
+            actor.fc_out.bias[:n_act].fill_(bias)
+        starts.clear()
+        evaluate_actor(
+            env_id="myoMimic-v0",
+            actor=actor,
+            obs_normalizer=None,
+            action_low=torch.zeros(n_act),
+            action_high=torch.ones(n_act),
+            episodes=episodes,
+            seed=seed,
+            device=torch.device("cpu"),
+        )
+        assert len(starts) == episodes
+        for ep in range(episodes):
+            np.testing.assert_array_equal(
+                starts[ep], fresh[ep], err_msg=f"episode {ep}"
             )
-            np.testing.assert_allclose(
-                mj_env.action_high.numpy(), cpu_env.action_high.numpy(), atol=1e-7
-            )
-            unwrapped = mj_env._mjlab_env.unwrapped
-            term_lo, term_hi = [], []
-            for tname in unwrapped.action_manager.active_terms:
-                lo, hi = _resolve_mjlab_term_bounds(
-                    unwrapped.action_manager.get_term(tname),
-                    unwrapped,
-                    torch.device("cpu"),
-                )
-                term_lo.append(lo)
-                term_hi.append(hi)
-            np.testing.assert_allclose(
-                torch.cat(term_lo).numpy(), cpu_env.action_low.numpy(), atol=1e-7
-            )
-            np.testing.assert_allclose(
-                torch.cat(term_hi).numpy(), cpu_env.action_high.numpy(), atol=1e-7
-            )
-            # Partial-reset terminal_obs preservation: step once so state moves off reset,
-            # then force env 0 to time out while env 1 continues.
-            n_act = int(mj_env.action_low.numel())
-            mj_env.reset()
-            mj_env.step(torch.ones((2, n_act), dtype=torch.float32))
-            unwrapped.episode_length_buf[0] = unwrapped.max_episode_length - 1
-            unwrapped.episode_length_buf[1] = 1
-            next_obs, _, done, info = mj_env.step(
-                torch.ones((2, n_act), dtype=torch.float32)
-            )
-            assert int(done[0].item()) == 1 and int(done[1].item()) == 0
-            assert int(info["time_outs"][0].item()) == 1
-            assert not torch.allclose(info["terminal_obs"][0], next_obs[0])
-            assert torch.equal(info["terminal_obs"][1], next_obs[1])
-        finally:
-            cpu_env.close()
-            mj_env.close()
+
+
+@pytest.mark.mjlab
+def test_mjlab_gpu_smoke(tmp_path: Path) -> None:
+    """Adapter bounds and partial resets are covered in training/common/tests."""
+    pytest.importorskip("mjlab")
+    from myosuite_sac.train import SACConfig, train_sac
 
     if not torch.cuda.is_available():
         pytest.skip("CUDA required for GPU mjlab smoke test")

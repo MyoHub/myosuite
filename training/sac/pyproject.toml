@@ -9,21 +9,20 @@ description = "Canonical high-throughput distributional Soft Actor-Critic (SAC) 
 readme = "README.md"
 requires-python = ">=3.10"
 license = { file = "LICENSE" }
-# Uses myosuite.utils.{deployment_manifest,export_onnx}; install MyoSuite from the same checkout (or dev) first.
+# myosuite-training is not on PyPI yet: install training/common first (see README).
+# require_myosuite_apis() checks the MyoSuite APIs it needs before a run starts.
 dependencies = [
-    "myosuite>=3.1.0",
+    "myosuite",
+    "myosuite-training[torch]>=0.1,<0.2",
     "numpy",
     "torch",
     "tyro",
 ]
 
 [project.optional-dependencies]
-mjlab = ["myosuite[mjlab]", "mjlab>=1.6"]
-rl = ["myosuite[rl]"]
-onnx = [
-    "myosuite[onnx]",
-    "onnx",
-]
+mjlab = ["myosuite-training[mjlab]>=0.1,<0.2"]
+rl = ["myosuite-training[rl]>=0.1,<0.2"]
+onnx = ["myosuite-training[onnx]>=0.1,<0.2"]
 test = [
     "pytest",
     "tomli>=2.0; python_version < '3.11'",
@@ -34,3 +33,7 @@ myosuite-sac = "myosuite_sac.train:cli"
 
 [tool.setuptools.packages.find]
 include = ["myosuite_sac*"]
+
+# uv resolves the shared package from this checkout; pip uses the installed one.
+[tool.uv.sources]
+myosuite-training = { path = "../common", editable = true }

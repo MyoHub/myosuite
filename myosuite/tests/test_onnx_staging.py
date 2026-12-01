@@ -69,11 +69,11 @@ def test_atomic_staging_parity_and_rollback(
     pytest.importorskip("onnxruntime")
 
     from myosuite.utils import export_onnx
-    from myosuite.utils.export_onnx import export_policy, verify_onnx_parity
+    from myosuite.utils.export_onnx import _export_policy, verify_onnx_parity
 
     mlp = torch.nn.Sequential(torch.nn.Linear(6, 4), torch.nn.Tanh()).eval()
     good_out = tmp_path / "good.onnx"
-    export_policy(
+    _export_policy(
         mlp, obs_dim=6, output=good_out, opset=17, verify=True, write_spec=True
     )
     assert good_out.is_file()
@@ -89,7 +89,7 @@ def test_atomic_staging_parity_and_rollback(
 
     monkeypatch.setattr(export_onnx, "verify_onnx_parity", _boom)
     with pytest.raises(RuntimeError, match="simulated parity mismatch"):
-        export_policy(mlp, obs_dim=6, output=target, opset=17, verify=True)
+        _export_policy(mlp, obs_dim=6, output=target, opset=17, verify=True)
     assert target.read_bytes() == sentinel
 
 
@@ -102,7 +102,7 @@ def test_missing_onnxruntime_fails_unless_no_verify_and_preserves_previous_outpu
     import hashlib
 
     from myosuite.utils import onnxruntime_utils
-    from myosuite.utils.export_onnx import export_policy
+    from myosuite.utils.export_onnx import _export_policy
 
     mlp = torch.nn.Sequential(torch.nn.Linear(6, 4), torch.nn.Tanh()).eval()
     target = tmp_path / "policy.onnx"
@@ -117,13 +117,13 @@ def test_missing_onnxruntime_fails_unless_no_verify_and_preserves_previous_outpu
 
     monkeypatch.setattr(onnxruntime_utils, "require_onnxruntime", _missing_ort)
     with pytest.raises(ImportError, match="--no-verify"):
-        export_policy(
+        _export_policy(
             mlp, obs_dim=6, output=target, opset=17, verify=True, write_spec=True
         )
     assert target.read_bytes() == prev_onnx
     assert spec_path.read_bytes() == prev_spec
 
-    export_policy(
+    _export_policy(
         mlp, obs_dim=6, output=target, opset=17, verify=False, write_spec=True
     )
     assert target.read_bytes() != prev_onnx
@@ -142,7 +142,7 @@ def test_sidecar_write_failure_keeps_graph_and_provenance_consistent(
     pytest.importorskip("onnxruntime")
 
     from myosuite.utils import export_onnx
-    from myosuite.utils.export_onnx import export_policy
+    from myosuite.utils.export_onnx import _export_policy
 
     torch.manual_seed(0)
     mlp_v1 = torch.nn.Sequential(torch.nn.Linear(6, 4), torch.nn.Tanh()).eval()
@@ -151,7 +151,7 @@ def test_sidecar_write_failure_keeps_graph_and_provenance_consistent(
     target = tmp_path / "policy.onnx"
     spec_path = target.with_suffix(".policy_spec.json")
 
-    export_policy(
+    _export_policy(
         mlp_v1,
         obs_dim=6,
         output=target,
@@ -176,7 +176,7 @@ def test_sidecar_write_failure_keeps_graph_and_provenance_consistent(
 
     monkeypatch.setattr(export_onnx, "_replace_file", _fail_on_spec_commit)
     with pytest.raises(OSError, match="simulated sidecar commit failure"):
-        export_policy(
+        _export_policy(
             mlp_v2,
             obs_dim=6,
             output=target,
@@ -189,7 +189,7 @@ def test_sidecar_write_failure_keeps_graph_and_provenance_consistent(
     assert spec_path.read_bytes() == v1_spec
 
     monkeypatch.undo()
-    export_policy(
+    _export_policy(
         mlp_v2, obs_dim=6, output=target, opset=17, verify=True, write_spec=False
     )
     assert target.read_bytes() != v1_onnx
