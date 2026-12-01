@@ -216,9 +216,10 @@ def env_deployment_manifest(env: Any, **kwargs: Any) -> dict[str, Any]:
 
     Pass ``interface`` and ``normalization`` explicitly for a fully specified
     deployment. The default records the env's ordered obs keys, spaces and
-    actuator names; units/history/action mapping remain unknown.
+    actuator names and a non-default muscle action map (``None`` for the
+    default); units and history remain unknown.
     """
-    from myosuite.utils.checkpoint_manifest import _shape
+    from myosuite.utils.checkpoint_manifest import _shape, action_mapping_of
 
     unwrapped = env.unwrapped
     model = unwrapped.model
@@ -231,7 +232,7 @@ def env_deployment_manifest(env: Any, **kwargs: Any) -> dict[str, Any]:
             "actions": [model.actuator(i).name or None for i in range(model.nu)],
             "units": None,
             "history": None,
-            "action_mapping": None,
+            "action_mapping": action_mapping_of(unwrapped),
         },
     )
     dt = next(

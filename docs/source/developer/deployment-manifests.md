@@ -72,8 +72,8 @@ validate_deployment_manifest(manifest, current=current, artifact_root="export")
 ```
 
 Observation/action lists are ordered: changing their order must fail even if the width stays the same. The CPU
-env helper records spaces, ordered obs keys and actuator names automatically. Units, history and action mapping
-remain null because a generic env cannot safely infer them. Supply complete metadata before treating a manifest as
+env helper records spaces, ordered obs keys and actuator names automatically. Units and history
+remain null, and so does the action mapping of a default muscle map (a non-default one is recorded), because a generic env cannot safely infer them. Supply complete metadata before treating a manifest as
 a reproducible deployment. `artifact_record` rejects default HF branches; use a pinned tag/commit and, when known,
 `resolved_commit`. It performs no download. Keep checkpoints on Hugging Face, never commit them to git.
 

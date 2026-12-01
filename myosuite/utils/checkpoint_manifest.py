@@ -61,11 +61,15 @@ def _shape(space: Any) -> list[int] | dict[str, Any]:
     return list(space.shape)
 
 
-def env_contract(env_id: str) -> dict[str, Any]:
+def env_contract(
+    env_id: str, env_kwargs: Mapping[str, Any] | None = None
+) -> dict[str, Any]:
     """Describe what a policy sees and does on the CPU env of *env_id*.
 
     Args:
         env_id: Registered env id.
+        env_kwargs: Constructor kwargs the env is built with, such as
+            ``{"muscle_excitation": "buchanan"}``.
 
     Returns:
         ``obs_shape``, ``action_shape``, ``ctrl_dt`` and, where the env has them, the
@@ -73,11 +77,30 @@ def env_contract(env_id: str) -> dict[str, Any]:
     """
     from myosuite import make_env  # noqa: PLC0415
 
-    env = make_env(env_id)
+    env = make_env(env_id, **dict(env_kwargs or {}))
     try:
         return contract_from_env(env)
     finally:
         env.close()
+
+
+def action_mapping_of(unwrapped: Any) -> dict[str, Any] | None:
+    """The muscle action map of *unwrapped* if it differs from the env's default.
+
+    ``None`` for default maps, so contract hashes and manifests of existing
+    checkpoints stay unchanged.
+    """
+    mode = getattr(unwrapped, "muscle_excitation", None)
+    if (
+        mode is None
+        or not getattr(unwrapped, "normalize_act", False)
+        or mode == type(unwrapped).muscle_excitation
+    ):
+        return None
+    mapping: dict[str, Any] = {"mode": mode}
+    if mode == "buchanan":
+        mapping["shape_A"] = round(float(unwrapped.buchanan_shape_A), 6)
+    return mapping
 
 
 def contract_from_env(env: Any) -> dict[str, Any]:
@@ -94,6 +117,9 @@ def contract_from_env(env: Any) -> dict[str, Any]:
     }
     if hasattr(unwrapped, "obs_keys"):
         contract["obs_keys"] = list(unwrapped.obs_keys)
+    action_mapping = action_mapping_of(unwrapped)
+    if action_mapping is not None:
+        contract["action_mapping"] = action_mapping
     return contract
 
 
@@ -278,6 +304,7 @@ def check_contract(
     *,
     scales: Mapping[str, Any] | str | os.PathLike[str] | None = None,
     total_mass: float | None = None,
+    env_kwargs: Mapping[str, Any] | None = None,
     strict: bool = False,
 ) -> bool:
     """Warn when a checkpoint's recorded contract or subject differs from the current env.
@@ -287,6 +314,10 @@ def check_contract(
         checkpoint_dir: Folder with the checkpoint and its manifest.
         scales: The ``scales`` of the env the checkpoint is used on, if a subject.
         total_mass: The ``total_mass`` of that env, if any.
+        env_kwargs: Constructor kwargs of that env that change its contract, such as
+            ``muscle_excitation="buchanan"`` for a checkpoint trained with that map.
+            A checkpoint with a recorded ``action_mapping`` is only matched by an env
+            built with it.
         strict: Raise instead of warning when the subjects differ.
 
     Returns:
@@ -315,14 +346,20 @@ def check_contract(
         return False
     if manifest is None or not manifest.get("contract"):
         return True
-    current = contract_hash(env_contract(env_id))
+    current_contract = (
+        env_contract(env_id, env_kwargs) if env_kwargs else env_contract(env_id)
+    )
+    current = contract_hash(current_contract)
     if current == manifest["contract_hash"]:
         return True
     warnings.warn(
         f"The checkpoint for {env_id} was trained on contract {manifest['contract_hash']} "
         f"(MyoSuite {manifest.get('myosuite_version')}), but the env now has {current}: "
         "observations, actions or control step changed, so the policy may not work. "
-        "Retrain it or use the checkpoint release that matches your MyoSuite version.",
+        f"(action map: checkpoint {manifest['contract'].get('action_mapping') or 'default'}, "
+        f"env {current_contract.get('action_mapping') or 'default'}). "
+        "Retrain it, pass the matching env_kwargs, or use the checkpoint release that "
+        "matches your MyoSuite version.",
         stacklevel=2,
     )
     return False

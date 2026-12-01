@@ -34,6 +34,9 @@ class TableTennisCfg:
         paddle_mass_range: Optional ``(low, high)`` paddle body mass (kg).
         ball_friction_range: Optional ``{"low": [...], "high": [...]}`` geom friction.
         rally_count: Successful rallies before episode can end on ``solved``.
+        muscle_excitation: Muscle action map: ``"sigmoid"`` (default) or the opt-in
+            ``"buchanan"`` / ``"linear"`` (muscle actions in ``[0, 1]``).
+        buchanan_shape_A: Curvature ``A`` of the ``"buchanan"`` map.
     """
 
     model_path: pathlib.Path = field(
@@ -50,6 +53,8 @@ class TableTennisCfg:
     paddle_mass_range: tuple[float, float] | None = None
     ball_friction_range: dict[str, list[float]] | None = None
     rally_count: int = 1
+    muscle_excitation: str = "sigmoid"
+    buchanan_shape_A: float = -2.0
 
     @classmethod
     def p0(cls) -> TableTennisCfg:

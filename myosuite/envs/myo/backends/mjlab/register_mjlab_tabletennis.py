@@ -61,7 +61,11 @@ from myosuite.physics.joint_coupling import JointCouplings, project_joint_coupli
 from myosuite.envs.myo.tasks.challenge.tabletennis import (
     ContactTrajIssue,
 )
-from myosuite.terms.base_action import sigmoid_muscle_activation
+from myosuite.terms.base_action import (
+    DEFAULT_BUCHANAN_SHAPE_A,
+    apply_muscle_excitation,
+    validate_muscle_excitation,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -466,7 +470,22 @@ def _ball_launch_state(
 
 @dataclass(kw_only=True)
 class TableTennisMixedCtrlActionCfg(ActionTermCfg):
-    """Config for mixed muscle + position actuator control (TableTennis)."""
+    """Config for mixed muscle + position actuator control (TableTennis).
+
+    Attributes:
+        muscle_excitation: Muscle action map, ``"sigmoid"`` (default, actions in
+            ``[-1, 1]``) or the opt-in ``"buchanan"`` / ``"linear"`` (actions in
+            ``[0, 1]``).
+        buchanan_shape_A: Curvature ``A`` of the ``"buchanan"`` map.
+    """
+
+    muscle_excitation: str = "sigmoid"
+    buchanan_shape_A: float = DEFAULT_BUCHANAN_SHAPE_A
+
+    def __post_init__(self) -> None:
+        self.muscle_excitation, self.buchanan_shape_A = validate_muscle_excitation(
+            self.muscle_excitation, self.buchanan_shape_A
+        )
 
     def build(self, env: ManagerBasedRlEnv) -> TableTennisMixedCtrlAction:
         return TableTennisMixedCtrlAction(self, env)
@@ -516,12 +535,20 @@ class TableTennisMixedCtrlAction(ActionTerm):
         return self._raw_actions
 
     def process_actions(self, actions: Any) -> None:
-        a = torch.clamp(actions.to(self.device), -1.0, 1.0)
-        self._raw_actions[:] = a
-        m = self._muscle_mask[None, :].expand_as(a)
-        ctrl = torch.where(
-            m, sigmoid_muscle_activation(a, torch), self._mid + a * self._half
+        a_dev = actions.to(self.device)
+        m = self._muscle_mask[None, :].expand_as(a_dev)
+        a_robot = torch.clamp(a_dev, -1.0, 1.0)
+        # Sigmoid keeps the [-1, 1] range; the opt-in maps take [0, 1] on muscles.
+        sigmoid = self.cfg.muscle_excitation == "sigmoid"
+        a_musc = a_robot if sigmoid else torch.clamp(a_dev, 0.0, 1.0)
+        self._raw_actions[:] = torch.where(m, a_musc, a_robot)
+        excitation = apply_muscle_excitation(
+            a_musc,
+            torch,
+            mode=self.cfg.muscle_excitation,
+            shape_A=self.cfg.buchanan_shape_A,
         )
+        ctrl = torch.where(m, excitation, self._mid + a_robot * self._half)
         self._processed[:] = ctrl
 
     def apply_actions(self) -> None:
@@ -894,7 +921,13 @@ def make_table_tennis_mjlab_env_cfg(tt_cfg: TableTennisCfg) -> ManagerBasedRlEnv
             },
         ),
     }
-    actions = {"ctrl": TableTennisMixedCtrlActionCfg(entity_name=_TT_ENTITY_NAME)}
+    actions = {
+        "ctrl": TableTennisMixedCtrlActionCfg(
+            entity_name=_TT_ENTITY_NAME,
+            muscle_excitation=tt_cfg.muscle_excitation,
+            buchanan_shape_A=tt_cfg.buchanan_shape_A,
+        )
+    }
     terminations = {
         # First: contacts and positions of the post-step state, as on CPU.
         SYNC_TERM: TerminationTermCfg(func=sync_forward),
