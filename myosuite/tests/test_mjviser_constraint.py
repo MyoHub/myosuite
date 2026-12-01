@@ -27,7 +27,8 @@ def test_mjviser_capped_before_mujoco_core_4_while_mujoco_3_allowed() -> None:
     mujoco_specs = [req.specifier for req in reqs if req.name == "mujoco"]
     (mjviser_spec,) = (req.specifier for req in reqs if req.name == "mjviser")
     assert mujoco_specs
-    if any(spec.contains("3.11.0") for spec in mujoco_specs):
+    # Probe an early and a late 3.x, so a raised floor still counts as allowing MuJoCo 3.
+    if any(spec.contains(v) for spec in mujoco_specs for v in ("3.11.0", "3.99.0")):
         assert mjviser_spec.contains("0.0.14")
         assert mjviser_spec.contains("0.0.16")
         assert not mjviser_spec.contains("0.0.17")

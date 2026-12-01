@@ -1,10 +1,12 @@
 # CPU tests on MuJoCo 4.0 (Python 3.11). mjlab and MJX stay on MuJoCo 3, so only the
 # `cpu` group runs here.
 #
-# Manual only for now: myo-sim 0.2.5 caps mujoco<4, so the install step cannot resolve
-# MuJoCo 4.0 until a myo_sim patch release allows it. Add the pull_request and push
-# triggers of python-app.yml then. Until per-major parity baselines exist, the parity
-# replays recorded on MuJoCo 3 are expected to differ on 4.0 (docs/baseline_checkpoints.md).
+# Manual only for now (dispatchable once the file is on the default branch): myo-sim
+# 0.2.5 caps mujoco<4, so the install step cannot resolve MuJoCo 4.0 until a myo_sim
+# patch release allows it. Add the pull_request and push triggers of python-app.yml then.
+# Until per-major references exist, the tests that replay MuJoCo 3 recordings are expected
+# to fail on 4.0: four parity baselines, the TERRA rollout and the ChaseTag ONNX baseline
+# (docs/baseline_checkpoints.md).
 
 name: MuJoCo 4.0 (CPU)
 
