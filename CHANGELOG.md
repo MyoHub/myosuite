@@ -50,7 +50,7 @@ Changes since **v3.1.0** (2026-11-11).
 * **MuJoCo 4.0 is allowed for the CPU backend ([#972]).** The core dependency is `mujoco<4.1` (Intel Macs keep
   `<4`: MuJoCo 4.0 has no Intel macOS wheels), and `myo-sim>=0.2.5,<0.3` accepts patch releases. 4.0 only becomes
   installable once a `myo_sim` release allows it (0.2.5 caps `mujoco<4`). Python 3.10 and the `mjx` extra stay on
-  MuJoCo 3, and so does the `mjlab` extra, since released mjlab (1.4-1.6) pins MuJoCo 3. On 4.0, MuJoCo's new side-site rule changes some muscle paths of the current `myo_sim`
+  MuJoCo 3, and so does mjlab (installed below Python 3.14), since released mjlab (1.4-1.6) pins MuJoCo 3. On 4.0, MuJoCo's new side-site rule changes some muscle paths of the current `myo_sim`
   models, and contact-rich episodes (heightfield terrain, hand-object) drift, so several registered envs do not replay
   their MuJoCo 3 trajectories; see *Compatibility notes for MuJoCo 4.0* in `docs/baseline_checkpoints.md`.
 

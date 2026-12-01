@@ -35,7 +35,7 @@ dependencies = [
     "pandas",
     "osqp",
     # MuJoCo 4.0 (Python >=3.11) runs the CPU backend; Python 3.10, [mjx] and released
-    # mjlab (1.4-1.6) resolve MuJoCo 3. See docs/baseline_checkpoints.md for 4.0 numerics.
+    # mjlab (1.4-1.6, Python <3.14) resolve MuJoCo 3. 4.0 numerics: docs/baseline_checkpoints.md.
     # mujoco-core 4.0 has no Intel macOS wheels, only an sdist, so Intel Macs keep <4.
     "mujoco<4.1; sys_platform != 'darwin' or platform_machine != 'x86_64'",
     "mujoco<4; sys_platform == 'darwin' and platform_machine == 'x86_64'",

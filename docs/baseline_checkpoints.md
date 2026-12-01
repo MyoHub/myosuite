@@ -117,7 +117,7 @@ CPU `myoLegStandRandom-v0` (`LegReachEnvV0._generate_qpos`) now perturbs and cli
 ## Compatibility notes for MuJoCo 4.0
 
 MyoSuite allows MuJoCo 4.0 for the CPU backend (Python 3.11+, not on Intel Macs). It becomes installable once a
-`myo_sim` release allows it; mjlab and MJX stay on MuJoCo 3. Every checkpoint above was trained and measured on
+`myo_sim` release allows it; mjlab (released versions pin MuJoCo 3) and MJX stay on MuJoCo 3. Every checkpoint above was trained and measured on
 MuJoCo 3. Observation and action shapes, registration and checkpoint loading are unchanged on 4.0. In all 224
 registered CPU envs the compiled models have the same sizes, options and geom contact settings (contype, conaffinity,
 condim, friction, solref, solmix, margin); the TableTennis envs' total mass differs by 0.2 g. The dynamics differ in
@@ -127,9 +127,10 @@ two places:
   models this moves `recfem_r`/`recfem_l` by 171 mm at the default pose (straight knee; 0 mm at the walking reset
   pose), `SUP` by up to 30 mm, `TMAJ` by 15 mm and `LAT2` by 13 mm. 38 registered envs (arm, full-body, ChaseTag,
   Relocate, TableTennis, Bimanual, Mimic) start with different tendon lengths after `reset(seed=0)`.
-- **Contacts.** Capsule-heightfield contacts are computed differently: at the same state, a foot capsule on the rough
-  terrain penetrates 1.49 mm on 3.11 and 0.02 mm on 4.0.1 (an independent geometric check of the same triangulated
-  terrain gives 0.02 mm of clearance). Contact-rich hand-object episodes drift apart after tens of steps.
+- **Contacts.** Capsule-heightfield contacts are computed differently. For a foot capsule on the rough terrain,
+  rebuilt standalone at one state, the contact distance is -1.486 mm on 3.11 and +0.006 mm on 4.0.1; the vertical
+  clearance of the capsule above MuJoCo's triangulation of the same terrain, an upper bound on the true distance, is
+  +0.021 mm. Contact-rich hand-object episodes drift apart after tens of steps.
 
 Measured on Linux, Python 3.11, MuJoCo 3.11.0 vs 4.0.1, `myo-sim` 0.2.5 (its cap bypassed for the measurement):
 
