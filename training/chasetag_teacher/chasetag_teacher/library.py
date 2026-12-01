@@ -23,6 +23,7 @@ from myosuite.envs.myo.tasks.mimic.tracking import (
 )
 from myosuite.envs.myo.tasks.mimic.tracking.models import (
     compiled_scene,
+    kinematic_fingerprint,
     model_cfg,
     model_version,
     root_offset,
@@ -75,8 +76,11 @@ def load_library(
         raise MissingMotionData(
             f"{len(missing)} of {len(files)} clips missing under {root} (e.g. {missing[0]})"
         )
-    for f in files:
-        check_refit_meta(f, MODEL, version)
+    fingerprint = kinematic_fingerprint(MODEL)
+    for f in (
+        files
+    ):  # a clip stores poses: the body's kinematics decide, not the myo_sim version
+        check_refit_meta(f, MODEL, version, fingerprint)
     m = compiled_scene(MODEL)
     motion = build_motion_lib(
         files, m, model_cfg(MODEL).tracked_bodies, ctrl_dt, cache_dir=cache_dir()
