@@ -70,7 +70,7 @@ On a CUDA 12 driver, also install the CUDA 12 build of Warp from its
 
 Musculoskeletal models ship in the ``myo-sim`` pip package; the few MPL, YCB and
 furniture assets MyoSuite uses are bundled in the package. No git submodule checkout is required.
-A source install uses the ``myo-sim`` pin in ``pyproject.toml``.
+A source install uses the ``myo-sim`` range in ``pyproject.toml`` (0.2.5 or a later 0.2.x patch release).
 
 Verify
 ~~~~~~

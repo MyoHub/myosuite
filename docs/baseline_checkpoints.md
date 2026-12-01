@@ -121,7 +121,7 @@ MyoSuite allows MuJoCo 4.0 for the CPU backend (Python 3.11+, not on Intel Macs)
 MuJoCo 3. Observation and action shapes, registration and checkpoint loading are unchanged on 4.0. In all 224
 registered CPU envs the compiled models have the same sizes, options and geom contact settings (contype, conaffinity,
 condim, friction, solref, solmix, margin); the TableTennis envs' total mass differs by 0.2 g. The dynamics differ in
-two places:
+these places:
 
 - **Muscle paths.** MuJoCo 4 changes how a tendon wraps around a geom with a side site. With the current `myo_sim`
   models this moves `recfem_r`/`recfem_l` by 171 mm at the default pose (straight knee; 0 mm at the walking reset
@@ -130,7 +130,9 @@ two places:
 - **Contacts.** Capsule-heightfield contacts are computed differently. For a foot capsule on the rough terrain,
   rebuilt standalone at one state, the contact distance is -1.486 mm on 3.11 and +0.006 mm on 4.0.1; the vertical
   clearance of the capsule above MuJoCo's triangulation of the same terrain, an upper bound on the true distance, is
-  +0.021 mm. Contact-rich hand-object episodes drift apart after tens of steps.
+  +0.021 mm.
+- **Hand-object episodes** (`myoHandReorient8-v0`, `myoChallengeBaodingP2-v1`) drift apart after tens of contact-rich
+  steps with identical models and tendon lengths; this is not yet traced to a specific MuJoCo change.
 
 Measured on Linux, Python 3.11, MuJoCo 3.11.0 vs 4.0.1, `myo-sim` 0.2.5 (its cap bypassed for the measurement):
 
@@ -145,6 +147,7 @@ Measured on Linux, Python 3.11, MuJoCo 3.11.0 vs 4.0.1, `myo-sim` 0.2.5 (its cap
 | `myoArmReachRandom-v0` `model_4999.pt`, 100 seeds | 74% success | 74% success |
 | `myoElbowPose1D6MRandom-v0`, `myoFingerReachRandom-v0`, `myoHandReachRandom-v0`, `myoHandPose3Fixed-v0`, `myoLegWalk-v0`, 20 seeds | reference | same success, mean return within 3e-4 |
 | `onnx/chasetag_fbvs_baseline.onnx` tags an idle player in 600 steps | yes | no |
+| Recorded TERRA full-body rollout (`test_terra.py`) replays within 1e-6 qpos | yes | no (up to 0.049) |
 
 Success is the deterministic CPU success (`info["solved"]` at the episode's end), seeds 0-99 (0-19 for the 20-seed
 row). The parity baselines and the published checkpoints stay the MuJoCo 3 reference; retrain or re-evaluate a
