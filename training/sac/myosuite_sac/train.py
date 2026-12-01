@@ -682,9 +682,11 @@ def train_sac(cfg: SACConfig) -> dict[str, Any]:
 
         total_env_steps = cfg.max_global_steps * cfg.num_envs
         summary: dict[str, Any] = {
+            "method": "sac",
             "env_id": cfg.env_id,
             "backend": cfg.backend,
             "seed": cfg.seed,
+            "num_envs": cfg.num_envs,
             "global_steps": cfg.max_global_steps,
             "env_steps": total_env_steps,
             "updates": updates,
