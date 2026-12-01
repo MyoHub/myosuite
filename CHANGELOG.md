@@ -48,6 +48,10 @@ Changes since **v3.1.0** (2026-11-11).
   turns into a constant per-step death rate.
 * **myoSuperMimic on MuJoCo 3.17:** the world model's joint-type check rejected hinge joints, because a NumPy scalar
   no longer compares equal to a MuJoCo enum member. Types are compared as Python ints.
+* **myoSuperMimic compiles the muscle-observation precompute on RTX 50xx (sm_120)** with every Triton but 3.8
+  (torch 2.14), whose LLVM assertion on the tendon-wrap kernels kept it eager on all sm_120 GPUs. With
+  `muscle_obs=True` the collection takes about 9 ms (about 4 %) less per iteration on an RTX 5090 with torch 2.13 or
+  2.15.
 
 ### Fixed
 

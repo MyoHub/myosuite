@@ -52,6 +52,8 @@ pip install "git+https://github.com/MyoHub/myosuite.git@v3.1.0#subdirectory=trai
 
 The project needs the `myosuite` it was written against (`myoMimic-v0` and its pure terms); install both from the
 same branch. Use a separate virtual environment if another training project needs other torch / mjlab versions.
+On RTX 50xx GPUs (sm_120), Triton 3.8 (torch 2.14) cannot compile the muscle geometry, so with muscle observations
+the collector computes it eagerly there (about 9 ms more per iteration on an RTX 5090); torch 2.13 and 2.15 compile it.
 
 The task reads the AMASS KIT motions retargeted onto the task model from a local cache, which
 `scripts/mimic/retarget_amass.py` (in MyoSuite) fills from an AMASS download; `MYOSUITE_KIT_ROOT` points at another

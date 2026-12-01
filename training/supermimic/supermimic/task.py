@@ -20,6 +20,7 @@ from typing import Any
 import mujoco
 import numpy as np
 import torch
+from packaging.version import Version
 
 from myosuite.envs.myo.tasks.mimic.tracking.models import model_cfg
 
@@ -28,6 +29,19 @@ from .heads import MUSCLE_OBSERVATIONS, StepCtx, TrackingHeads
 from .kinematics import SkeletonKinematics
 from .muscle_geometry import MuscleGeometry
 from .rotations import quat_to_mat
+
+
+def _triton_fails_on_wraps(device: Any) -> bool:
+    """Triton 3.8 (torch 2.14) hits an LLVM assertion ("Cannot BITCAST between types of different sizes") on sm_120
+    (RTX 50xx) when it compiles the no-grad tendon-wrap kernels for 1024 envs; Triton 3.7.1 (torch 2.13) and 3.9.0
+    (torch 2.15) compile them, with eager's results."""
+    if torch.cuda.get_device_capability(device) < (12, 0):
+        return False
+    try:
+        import triton
+    except ImportError:
+        return True
+    return Version(triton.__version__).release[:2] == (3, 8)
 
 
 class TaskView:
@@ -72,13 +86,13 @@ class TaskView:
             for t in g.terms.values()
             if t is not None
         )
-        # the shared pieces of each step's terms in one compiled call (muscle geometry only if observed); on sm_120
-        # Triton fails to compile the tendon-wrap kernels, so a precompute with them stays eager there
+        # the shared pieces of each step's terms in one compiled call (muscle geometry only if observed); a
+        # precompute with the muscle geometry stays eager where Triton cannot compile its tendon-wrap kernels
         cuda = str(dev).startswith("cuda")
-        sm120 = cuda and torch.cuda.get_device_capability(dev) >= (12, 0)
         comp = torch.compile if cuda else (lambda fn: fn)
         eager = lambda fn: fn  # noqa: E731
-        self._shared_obs = (eager if sm120 and self.observes_muscles else comp)(
+        keep_eager = cuda and self.observes_muscles and _triton_fails_on_wraps(dev)
+        self._shared_obs = (eager if keep_eager else comp)(
             lambda S: self.heads.precompute(S, muscles=self.observes_muscles))  # fmt: skip
         self._shared_transition = comp(
             lambda S: self.heads.precompute(S, muscles=False)
