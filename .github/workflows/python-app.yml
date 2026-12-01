@@ -13,7 +13,11 @@ on:
       - "!.pre-commit-config.yaml"
       - "!CITATION.cff"
       # training/<method>/ projects are outside this suite; no workflow runs their tests.
+      # training/ppo holds the trainers that scripts/train_{sb3,mjlab}.py run, which this
+      # suite tests through those scripts.
       - "!training/**"
+      - "training/ppo/**"
+      - "!training/ppo/**/*.md"
       # Other workflows do not change the tests; this one and the probe test_newton_compat_probe imports do.
       - "!.github/**"
       - ".github/workflows/python-app.yml"
@@ -225,7 +229,8 @@ jobs:
                 myosuite/tests/test_package_boundaries.py \
                 myosuite/tests/test_package_discovery.py \
                 myosuite/tests/test_mjlab_warning_filters.py \
-                myosuite/tests/test_train_mjlab.py
+                myosuite/tests/test_train_mjlab.py \
+                myosuite/tests/test_sb3_helpers_deprecation.py
               # Exit code 5: no test is affected by the change.
               status=0
               uv run ${NO_SYNC:-} python -m pytest -o addopts= myosuite/tests -v --durations=30 -m "$SELECT" --testmon-forceselect || status=$?

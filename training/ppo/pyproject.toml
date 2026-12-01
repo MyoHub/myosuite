@@ -1,0 +1,24 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "myosuite-ppo"
+version = "0.1.0"
+description = "MyoSuite's reference PPO trainers: CPU Stable-Baselines3 and GPU mjlab (RSL-RL)"
+readme = "README.md"
+requires-python = ">=3.10"
+license = { text = "Apache-2.0" }
+# Imports myosuite.core.policies; install MyoSuite from the same checkout (or dev) first.
+dependencies = ["myosuite", "numpy"]
+
+[project.optional-dependencies]
+sb3 = ["myosuite[rl]", "gymnasium"]
+mjlab = ["myosuite[mjlab]", "torch", "tyro"]
+test = ["pytest"]
+
+[project.scripts]
+myosuite-ppo = "myosuite_ppo.cli:main"
+
+[tool.setuptools.packages.find]
+include = ["myosuite_ppo*"]

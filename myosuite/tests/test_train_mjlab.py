@@ -142,3 +142,23 @@ def test_train_config_from_task_applies_the_features() -> None:
     muscles = train_mjlab.TrainConfig.from_task(env_id, features).env.actions["muscles"]
     assert muscles.muscle_fatigue
     assert muscles.motor_noise.constant_std == 0.05
+
+
+@pytest.mark.tier2
+def test_main_parses_a_task_in_process(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """``main()`` parses a MyoSuite task id (in-process, so testmon sees the trainer)."""
+    pytest.importorskip("mjlab")
+    import sys
+    from pathlib import Path
+
+    sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts"))
+    import train_mjlab
+
+    argv = ["train_mjlab.py", "myoElbowPose1D6MRandom-v0", "--help"]
+    monkeypatch.setattr(sys, "argv", argv)
+    with pytest.raises(SystemExit) as exit_info:
+        train_mjlab.main()
+    assert exit_info.value.code == 0
+    assert "--agent" in capsys.readouterr().out

@@ -25,7 +25,8 @@ def _load() -> ModuleType:
     module = importlib.util.module_from_spec(spec)
     sys.modules["train_sb3"] = module
     spec.loader.exec_module(module)
-    return module
+    # The script forwards to myosuite_ppo.sb3_train and leaves that module in sys.modules.
+    return sys.modules["train_sb3"]
 
 
 @pytest.mark.parametrize("algo", ["ppo", "sac"])

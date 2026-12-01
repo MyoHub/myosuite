@@ -46,8 +46,8 @@ mjlab twins through `core.registry.register_mjlab_twins()`, the same call `make_
 myosuite/          # core package (see below)
 docs/source/       # Sphinx documentation (quickstarts, environment reference, API)
 docs/source/developer/         # this developer wiki
-scripts/           # training, evaluation and rendering CLIs (train_mjlab, train_sb3, eval_mjlab_policy, render_blender), parity baselines
-training/          # self-contained training projects with their own pyproject.toml, outside the package (chasetag_teacher/, dynsyn/, supermimic/); see training-guidelines.md
+scripts/           # evaluation and rendering CLIs (eval_mjlab_policy, render_blender), parity baselines; train_mjlab/train_sb3 forward to training/ppo (deprecated)
+training/          # self-contained training projects with their own pyproject.toml, outside the package (ppo/ = the myosuite-ppo SB3 and mjlab trainers, chasetag_teacher/, dynsyn/, supermimic/); see training-guidelines.md
 tutorials/         # notebooks (1.x-5.x) and their companion files in files/X.Y/
 tools/             # standalone data/perception CLIs with isolated dependencies (instanthmr/)
 .github/           # CI and release workflows

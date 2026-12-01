@@ -1,179 +1,47 @@
-"""Train a Stable-Baselines3 policy on one MyoSuite env on the CPU.
+# Copyright (c) MyoSuite Authors. All rights reserved.
+#
+# This source code is licensed under the Apache 2 license found in the
+# LICENSE file in the root directory of this source tree.
+"""Deprecated: runs ``myosuite-ppo sb3`` (``myosuite_ppo.sb3_train`` in ``training/ppo``).
 
-The CPU counterpart of ``scripts/train_mjlab.py``::
+The command line and its defaults are unchanged::
 
     python scripts/train_sb3.py myoElbowPose1D6MRandom-v0 --timesteps 500000
-    python scripts/train_sb3.py myoLegWalk-v0 --algo sac --n-envs 4 --tensorboard logs/tb
 
-Saves ``<out>.zip`` (default ``logs/sb3/<env_id>/model``) and, with ``--normalize``,
-``<out>_vecnormalize.pkl``. Afterwards it scores the deterministic policy: mean return
-and the share of episodes that are solved on their final step.
+In a source checkout this uses ``training/ppo`` directly, so ``myosuite-ppo`` need not be
+installed. Importing this file gives the ``myosuite_ppo.sb3_train`` module itself.
 """
 
-from __future__ import annotations
+import importlib as _importlib
+import os as _os
+import sys as _sys
+import warnings as _warnings
+from pathlib import Path as _Path
 
-import argparse
-from collections.abc import Callable
-from pathlib import Path
-from typing import Literal
+_PPO_ROOT = _Path(__file__).resolve().parents[1] / "training" / "ppo"
+if _PPO_ROOT.is_dir() and str(_PPO_ROOT) not in _sys.path:
+    _sys.path.insert(0, str(_PPO_ROOT))
+    # Worker processes (SubprocVecEnv) import the trainer too.
+    _os.environ["PYTHONPATH"] = _os.pathsep.join(
+        p for p in (str(_PPO_ROOT), _os.environ.get("PYTHONPATH", "")) if p
+    )
 
-import numpy as np
-from stable_baselines3 import PPO, SAC, TD3
-from stable_baselines3.common.monitor import Monitor
-from stable_baselines3.common.utils import set_random_seed
-from stable_baselines3.common.vec_env import (
-    DummyVecEnv,
-    SubprocVecEnv,
-    VecEnv,
-    VecNormalize,
+_warnings.warn(
+    "scripts/train_sb3.py is deprecated and will be removed in MyoSuite 4.0; run "
+    "`myosuite-ppo sb3 ...` with the same arguments (pip install --no-deps -e "
+    "training/ppo, after MyoSuite from the same checkout).",
+    DeprecationWarning,
+    # Run as a script, the warning belongs to __main__ (shown); imported, to the importer.
+    stacklevel=1 if __name__ == "__main__" else 2,
 )
 
-import gymnasium as gym
-import myosuite  # noqa: F401  (registers the envs)
-from myosuite import make_env
-
-ALGOS = {"ppo": PPO, "sac": SAC, "td3": TD3}
-
-
-def _terminate_workers(env: SubprocVecEnv) -> None:
-    for process in getattr(env, "processes", ()):
-        if process.is_alive():
-            process.terminate()
-    for process in getattr(env, "processes", ()):
-        process.join()
-    for remote in (*getattr(env, "remotes", ()), *getattr(env, "work_remotes", ())):
-        remote.close()
-    env.closed = True
-
-
-class _SpawnVecEnv(SubprocVecEnv):
-    def __init__(self, env_fns: list[Callable[[], gym.Env]]) -> None:
-        try:
-            super().__init__(env_fns, start_method="spawn")
-        except BaseException:
-            _terminate_workers(self)
-            raise
-
-
-def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
-    """Parse the command line."""
-    p = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
-    p.add_argument("env_id", nargs="?", default="myoElbowPose1D6MRandom-v0")
-    p.add_argument("--algo", choices=sorted(ALGOS), default="ppo")
-    p.add_argument("--timesteps", type=int, default=200_000)
-    p.add_argument("--seed", type=int, default=0)
-    p.add_argument("--n-envs", type=int, default=1, help="Number of CPU envs.")
-    p.add_argument(
-        "--vec-env",
-        choices=("dummy", "subproc"),
-        default="dummy",
-        help="Serial envs (default) or one spawned worker per env.",
-    )
-    p.add_argument("--normalize", action="store_true", help="Normalize observations.")
-    p.add_argument("--out", type=Path, default=None, help="Output path without .zip.")
-    p.add_argument(
-        "--tensorboard", type=Path, default=None, help="TensorBoard log dir."
-    )
-    p.add_argument(
-        "--eval-episodes", type=int, default=20, help="0 skips the evaluation."
-    )
-    args = p.parse_args(argv)
-    if args.n_envs < 1:
-        p.error("--n-envs must be positive")
-    return args
-
-
-def _make_vec_env(
-    env_id: str, n_envs: int, seed: int, vec_env: Literal["dummy", "subproc"] = "dummy"
-) -> VecEnv:
-    if n_envs < 1:
-        raise ValueError("n_envs must be positive")
-
-    def factory(rank: int) -> Callable[[], gym.Env]:
-        def _init() -> gym.Env:
-            env = Monitor(make_env(env_id))
-            try:
-                env.reset(seed=seed + rank)
-            except BaseException:
-                env.close()
-                raise
-            return env
-
-        return _init
-
-    factories = [factory(i) for i in range(n_envs)]
-    return _SpawnVecEnv(factories) if vec_env == "subproc" else DummyVecEnv(factories)
-
-
-def evaluate(
-    model, env_id: str, episodes: int, seed: int, vecnorm=None
-) -> tuple[float, float]:
-    """Mean return and share of episodes solved on the last step (deterministic policy)."""
-    env = make_env(env_id)
-    returns, solved = [], []
-    try:
-        for ep in range(episodes):
-            obs, _ = env.reset(seed=seed + 10_000 + ep)
-            total, info, done = 0.0, {}, False
-            while not done:
-                net_obs = vecnorm.normalize_obs(obs) if vecnorm is not None else obs
-                action, _ = model.predict(net_obs, deterministic=True)
-                obs, reward, terminated, truncated, info = env.step(action)
-                total += float(reward)
-                done = terminated or truncated
-            returns.append(total)
-            solved.append(float(bool(info.get("solved", False))))
-    finally:
-        env.close()
-    return float(np.mean(returns)), float(np.mean(solved))
-
-
-def main(argv: list[str] | None = None) -> Path:
-    """Train, save and evaluate; returns the path of the saved ``.zip``."""
-    args = parse_args(argv)
-    out = args.out or Path("logs") / "sb3" / args.env_id / "model"
-    out.parent.mkdir(parents=True, exist_ok=True)
-    set_random_seed(args.seed)
-
-    base_env = env = _make_vec_env(args.env_id, args.n_envs, args.seed, args.vec_env)
-    failed = True
-    try:
-        if args.normalize:
-            env = VecNormalize(env, norm_obs=True, norm_reward=False, clip_obs=10.0)
-        model = ALGOS[args.algo](
-            "MlpPolicy",
-            env,
-            seed=args.seed,
-            verbose=1,
-            tensorboard_log=str(args.tensorboard) if args.tensorboard else None,
-        )
-        model.learn(total_timesteps=args.timesteps)
-        model.save(out)
-        if args.normalize:
-            env.save(str(out) + "_vecnormalize.pkl")
-        print(f"Saved {out}.zip")
-
-        if args.eval_episodes > 0:
-            ret, success = evaluate(
-                model,
-                args.env_id,
-                args.eval_episodes,
-                args.seed,
-                env if args.normalize else None,
-            )
-            print(
-                f"deterministic policy over {args.eval_episodes} episodes: return {ret:.2f}, "
-                f"solved on the final step {100 * success:.1f}%"
-            )
-        failed = False
-        return Path(f"{out}.zip")
-    finally:
-        if failed and isinstance(base_env, SubprocVecEnv):
-            # SB3.close() waits for a pending reply, which a failed worker cannot send.
-            _terminate_workers(base_env)
-        else:
-            env.close()
-
+_trainer = _importlib.import_module("myosuite_ppo.sb3_train")
 
 if __name__ == "__main__":
-    main()
+    _trainer.main()
+else:
+    _sys.modules[__name__] = _trainer
+    # A module object loaded by path (spec_from_file_location) gets the trainer's names too.
+    globals().update(
+        {k: v for k, v in vars(_trainer).items() if not k.startswith("__")}
+    )

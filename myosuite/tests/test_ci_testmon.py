@@ -32,6 +32,7 @@ _REQUIRED = {
     "test_package_discovery.py",
     "test_mjlab_warning_filters.py",
     "test_train_mjlab.py",
+    "test_sb3_helpers_deprecation.py",
 }
 _STUB = """import json, os, subprocess, sys
 from pathlib import Path

@@ -74,6 +74,13 @@ Changes since **v3.1.0** (2026-11-11).
   and `kinematic_fingerprint` from `myosuite.biomechanics.retarget` into `myosuite.core.fingerprints`; the old
   modules re-export them. `myosuite.core.registry.register_mjlab_twins()` registers the mjlab twins for `make_env`
   and `mjlab_experiment`.
+* **The PPO trainers move into `training/ppo` ([#941]).** The CPU Stable-Baselines3 trainer (`scripts/train_sb3.py`)
+  and the GPU mjlab / RSL-RL trainer (`scripts/train_mjlab.py`) are now `myosuite_ppo.sb3_train` and
+  `myosuite_ppo.mjlab_train` in the separately installable `myosuite-ppo` project (install MyoSuite from the same
+  checkout, then `pip install --no-deps -e training/ppo`), run as `myosuite-ppo sb3 ...` and `myosuite-ppo mjlab ...`.
+  Arguments and defaults are unchanged, including the registered mjlab runner configs (`myo_ppo_runner_cfg`).
+  `OnnxCheckpointCallback` and the SB3 sweep helpers are now used through `myosuite_ppo.sb3_callbacks` and
+  `myosuite_ppo.sb3_sweep`, which re-export them; `solved_from_info` stays in `myosuite.utils.sb3_sweep`.
 
 ### Deprecated
 
@@ -82,6 +89,13 @@ Changes since **v3.1.0** (2026-11-11).
   are aliases of their `myosuite.core.policies` modules (the same module object, so imports, attribute access,
   monkeypatching and `python -m myosuite.utils.export_onnx` keep working). They stay until MyoSuite 4.0; new code
   imports `myosuite.core.policies` ([#938]).
+* `python scripts/train_sb3.py ...` and `python scripts/train_mjlab.py ...` still work with the same arguments: in a
+  source checkout they run the `training/ppo` trainers without installing them, and print a `DeprecationWarning`
+  pointing to `myosuite-ppo`. Importing them (`import train_mjlab` with `scripts/` on the path) gives the trainer
+  module. `myosuite.utils.sb3_callbacks.OnnxCheckpointCallback` and `myosuite.utils.sb3_sweep.{WinnerPpoConfig,
+  budget_for,improved,improvement_threshold,is_excluded_env_id,parse_act_dim}` keep working with a
+  `DeprecationWarning` (they stay defined there, as `myosuite` cannot import `training/`, and `myosuite_ppo`
+  re-exports the same objects). All of these stay until MyoSuite 4.0 ([#941]).
 
 ### Fixed
 
@@ -464,6 +478,7 @@ Changes since **v3.1.0** (2026-11-11).
 [#935]: https://github.com/MyoHub/myosuite/pull/935
 [#936]: https://github.com/MyoHub/myosuite/pull/936
 [#938]: https://github.com/MyoHub/myosuite/pull/938
+[#941]: https://github.com/MyoHub/myosuite/pull/941
 ## [3.1.0] - 2026-11-11
 
 Changes since **v3.0.0** (2026-10-07). `git log v3.0.0..v3.1.0` has the full commit list.

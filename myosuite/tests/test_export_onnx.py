@@ -248,7 +248,9 @@ def test_onnx_checkpoint_callback_bundles_vec_normalize(
         read_onnx_checkpoint_metadata,
         vec_normalize_from_state,
     )
-    from myosuite.utils.sb3_callbacks import OnnxCheckpointCallback
+
+    with pytest.warns(DeprecationWarning, match="myosuite_ppo.sb3_callbacks"):
+        from myosuite.utils.sb3_callbacks import OnnxCheckpointCallback
 
     model, venv = vec_normalized_model(algo_name)
     callback = OnnxCheckpointCallback(

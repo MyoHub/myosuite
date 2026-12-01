@@ -33,8 +33,10 @@ _APPROVED_RUNTIME_SUBPACKAGES = frozenset(
     }
 )
 
-# Out-of-wheel repository directories that runtime modules must never import.
-_FORBIDDEN_EXTERNAL_IMPORTS = frozenset({"training", "tools", "scripts"})
+# Out-of-wheel repository directories and training packages that runtime modules must never import.
+_FORBIDDEN_EXTERNAL_IMPORTS = frozenset(
+    {"training", "tools", "scripts", "myosuite_ppo"}
+)
 
 # Allowed runtime imports between myosuite.<src> and myosuite.<dst> subpackages.
 # "__root__" denotes myosuite/__init__.py and myosuite/version.py.

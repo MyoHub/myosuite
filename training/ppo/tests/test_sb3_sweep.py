@@ -11,7 +11,7 @@ from pathlib import Path
 
 import pytest
 
-from myosuite.utils.sb3_sweep import (
+from myosuite_ppo.sb3_sweep import (
     WinnerPpoConfig,
     budget_for,
     improved,
