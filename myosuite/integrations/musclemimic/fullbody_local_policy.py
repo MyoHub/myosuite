@@ -27,10 +27,10 @@ from myosuite.core.trajectory_io import (
     expand_motion_clip_to_model,
     read_npz_names,
 )
-from myosuite.integrations.musclemimic.actor_tree import (
+from myosuite.core.policies.actor_tree import (
     residual_block_indices as _residual_block_indices,
 )
-from myosuite.integrations.musclemimic.actor_tree import (
+from myosuite.core.policies.actor_tree import (
     sorted_prefix_indices as _sorted_prefix_indices,
 )
 from myosuite.integrations.musclemimic.running_stats import (
@@ -1117,7 +1117,7 @@ class OnnxPolicyRunner:
     update_normalizer: bool = True
 
     def __post_init__(self) -> None:
-        from myosuite.utils.onnxruntime_utils import require_onnxruntime
+        from myosuite.core.policies.onnxruntime_utils import require_onnxruntime
 
         ort = require_onnxruntime()
         self._session = ort.InferenceSession(

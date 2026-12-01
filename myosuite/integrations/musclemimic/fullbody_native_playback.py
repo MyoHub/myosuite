@@ -26,7 +26,7 @@ from myosuite.core.playback_contract import (
     PlaybackResult,
     PlaybackRunner,
 )
-from myosuite.integrations.musclemimic.fullbody_checkpoint_io import (
+from myosuite.core.policies.checkpoint_ref import (
     describe_checkpoint_dir,
     resolve_checkpoint_ref,
 )

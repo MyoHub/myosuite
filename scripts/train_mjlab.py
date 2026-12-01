@@ -34,7 +34,7 @@ from mjlab.utils.torch import configure_torch_backends
 from mjlab.utils.wandb import add_wandb_tags
 from mjlab.utils.wrappers import VideoRecorder
 
-from myosuite.utils.checkpoint_utils import resume_checkpoint
+from myosuite.core.policies.checkpoint_utils import resume_checkpoint
 from myosuite.utils.feature_cli import parse_feature_args
 
 

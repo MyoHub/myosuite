@@ -14,10 +14,18 @@ __all__ = ["gym", "seed_envs"]
 
 _COMPAT_SUBMODULES = frozenset(
     {
+        "action_map",
         "asset_path_resolver",
+        "checkpoint_manifest",
+        "checkpoint_utils",
         "colored_noise",
+        "deployment_manifest",
+        "export_onnx",
         "mujoco_geom_utils",
         "mujoco_joint_utils",
+        "onnx_checkpoint",
+        "onnxruntime_utils",
+        "rslrl_policy",
         "spec_processing",
     }
 )

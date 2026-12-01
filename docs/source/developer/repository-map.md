@@ -28,11 +28,17 @@ new import has to follow the table, and an entry whose import is gone must be re
 come back. The table still has cycles (for example `envs` -> `utils` -> `envs`); it records today's layering rather
 than a strict hierarchy.
 
-Modules that moved keep an alias at their old path (`myosuite/terms/*`, `myosuite/scenes/*`, and
-`myosuite/utils/{spec_processing,mujoco_geom_utils,mujoco_joint_utils,asset_path_resolver,colored_noise}.py`):
+Modules that moved keep an alias at their old path (`myosuite/terms/*`, `myosuite/scenes/*`,
+`myosuite/utils/{spec_processing,mujoco_geom_utils,mujoco_joint_utils,asset_path_resolver,colored_noise}.py`, the
+policy modules in `myosuite/utils/` and `myosuite/integrations/musclemimic/{actor_tree,fullbody_checkpoint_io}.py`):
 the old module name is the same module object as the new one, so old imports and monkeypatching keep working.
 Code inside `myosuite/` imports the new paths; the test lists the aliases in `_COMPATIBILITY_MODULE_SHIMS` and
 rejects runtime imports of them. Don't add code to an alias module.
+
+`core/policies/` loads policies for `envs/`, `integrations/` and `viz/`, so it sits in `core/`. Two of its
+functions need MuscleMimic code from `integrations/` (the model version in `write_manifest`, the Orbax reader in
+`export_orbax_to_onnx`); they import it inside the function, and the test lists them in `_LAZY_UPWARD_IMPORTS`. `mjlab_experiment` registers the
+mjlab twins through `core.registry.register_mjlab_twins()`, the same call `make_env` uses.
 
 ## Top-Level
 
@@ -53,6 +59,7 @@ tools/             # standalone data/perception CLIs with isolated dependencies 
 |---|---|
 | `core/` | Registry and `make_env`, config dataclasses (`EnvConfig`, `TaskConfig`), model builder/recipes, muscle conditions |
 | `core/builder/` | Scene and MJCF/spec assembly helpers: `scene_library.py` (`SCENES`, `SceneSpec`), `scene_builder.py`, `model_editor.py`, `spec_processing.py`, `mujoco_geom_utils.py`, `mujoco_joint_utils.py`, `asset_path_resolver.py` |
+| `core/policies/` | Runtime policy loading: `checkpoint_utils.py` (`load_policy`, `find_checkpoint`), `rslrl_policy.py`, `onnx_checkpoint.py`, `onnxruntime_utils.py` (`OnnxActorSession`), `export_onnx.py` (`myosuite-export-onnx`), `checkpoint_manifest.py`, `deployment_manifest.py`, `checkpoint_ref.py`, `actor_tree.py`, and `action_map.py` (action maps such as DynSyn: policy actions -> per-muscle actions, CPU wrapper, checkpoint reading) |
 | `core/terms/` | Backend-agnostic pure term functions (obs, reward, action, event, termination, mimic, waypoint, multiplayer heading) |
 | `terms/` | Aliases of the moved term modules, the `myosuite-terms` catalog (`catalog.py`) and the ChaseTag VS terms (`multiplayer/chase_tag_vs_*.py`) |
 | `physics/` | Model-level runtime math — quaternions, fatigue, joint couplings, min-jerk, colored noise. No backend imports. |
@@ -61,7 +68,7 @@ tools/             # standalone data/perception CLIs with isolated dependencies 
 | `envs/myo/tasks/` | Task definitions organized by collection (`basic/`, `challenge/`, `mimic/`) |
 | `envs/myo/backends/` | `mjx/` (JAX) and `mjlab/` (Warp) execution backends |
 | `envs/myo/myoedits/` | The registered edit variants (the model-editing helpers are in `core/builder/model_editor.py`) |
-| `utils/` | Generic helpers — dict, xml, path, tensor, onnx export, plotting, `env_check.py` (the single-env check shared by `TestEnvs` and the wheel smoke test). No domain math. Checkpoint playback: `rslrl_policy.py`, `checkpoint_manifest.py`, `action_map.py` (action maps such as DynSyn: policy actions -> per-muscle actions, CPU wrapper, checkpoint reading) |
+| `utils/` | Generic helpers — dict, xml, path, tensor, plotting, `env_check.py` (the single-env check shared by `TestEnvs` and the wheel smoke test). No domain math. The policy modules are aliases of `core/policies/` |
 | `viz/` | Rendering and visualization; `blender_render.py` (USD export and Blender studio scene), `muscle_tubes.py` (volumetric muscle geometry) and `skin.py` (`.skn` body skin; bundled skin in `assets/`) |
 | `integrations/` | Third-party adapters only (musclemimic, capture); task-specific scenes, controllers and observations live with their task |
 | `logger/` | Rollout logging / grouped datasets |
@@ -112,7 +119,8 @@ guaranteed long-term.)
 | Add a CPU env (MyoGymnasiumEnv) | `envs/myo/tasks/basic/<effector>/` or `challenge/` |
 | Add the matched mjlab GPU task | `envs/myo/backends/mjlab/tasks/<family>/` (twins of CPU envs), `register_mjlab_*.py` (special tasks) |
 | Muscle noise, fatigue, reafferentation, sarcopenia | `envs/wrappers.py`, `envs/muscle_stages.py`; on mjlab `backends/mjlab/tasks/mdp/actions.py` |
-| Play a checkpoint trained through an action map (DynSyn) | `utils/action_map.py`; on mjlab `backends/mjlab/tasks/mdp/action_map.py`; training in `training/dynsyn/` |
+| Load or export a trained policy (SB3, RSL-RL, ONNX) | `core/policies/checkpoint_utils.py`, `core/policies/export_onnx.py` |
+| Play a checkpoint trained through an action map (DynSyn) | `core/policies/action_map.py`; on mjlab `backends/mjlab/tasks/mdp/action_map.py`; training in `training/dynsyn/` |
 | `make_env` / `EnvConfig` (one entry point for both backends) | `core/registry.py`, `core/config.py`; `utils/feature_cli.py` for the `--feature` flags |
 | Data-driven `TaskConfig` route (experimental) | `envs/myo/tasks/basic/specs/` + [adding-a-new-task.md](adding-a-new-task.md) |
 | Change the CPU step/reset loop | `myosuite/envs/gymnasium_env.py` |

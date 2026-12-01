@@ -69,8 +69,11 @@ def test_import_myosuite_skips_heavy_modules() -> None:
 
 
 def test_import_action_map_skips_torch() -> None:
-    """``myosuite.utils.action_map`` (maps, CPU wrapper) loads neither torch nor mjlab."""
-    heavy = ("torch", "mjlab", "myosuite.utils.rslrl_policy")
+    """``myosuite.utils.action_map`` (maps, CPU wrapper) loads neither torch nor mjlab.
+
+    The old path is an alias of ``myosuite.core.policies.action_map``.
+    """
+    heavy = ("torch", "mjlab", "myosuite.core.policies.rslrl_policy")
     assert _loaded_after("import myosuite.utils.action_map", heavy) == []
 
 
