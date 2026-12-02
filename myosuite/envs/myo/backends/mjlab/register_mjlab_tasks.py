@@ -76,14 +76,16 @@ if TYPE_CHECKING:  # pragma: no cover
     from myosuite.envs.myo.backends.mjlab.tasks.cpu_reference import CpuTaskSpec
 
 
-# Resolve model paths — pip package first, submodule fallback.
+# Resolve model paths — pip package first, package-dir fallback (also handles
+# Python 3.12+ MultiplexedPath from epath.resource_path when CWD contains a
+# PEP 420 'myosuite/' directory).
 def _resolve_model_root() -> Path:
     try:
         from etils import epath
 
         return Path(epath.resource_path("myosuite"))
-    except (ImportError, ModuleNotFoundError):
-        return Path(__file__).resolve().parents[3]
+    except (ImportError, ModuleNotFoundError, TypeError):
+        return Path(__file__).resolve().parents[4]
 
 
 _MYOSUITE_ROOT = _resolve_model_root()
