@@ -1,8 +1,10 @@
-# Agent Instructions (AGENTS.md; CLAUDE.md imports this file)
+# Agent Instructions (AGENTS.md; `.claude/CLAUDE.md` imports this file)
 
 ## Code Review Rules
 
-The review rules for every reviewer (people, Claude Code Review, Codex, Antigravity/Gemini, local `scripts/review/local_review.sh`) are in [REVIEW.md](REVIEW.md). Read it before reviewing or opening a pull request.
+The review rules for every reviewer (people, Claude Code Review, Codex, Antigravity/Gemini, IDE sessions in VS Code, Cursor or Copilot, local `scripts/review/local_review.sh`) are in [REVIEW.md](REVIEW.md). Read it before reviewing or opening a pull request. Edit [REVIEW.md](REVIEW.md) itself; IDE-specific files (`.claude/CLAUDE.md`, `.github/copilot-instructions.md`) only point to it.
+
+- **Running `local_review.sh` from a CLI or an IDE:** `scripts/review/local_review.sh` finds `claude`, `codex`, `gemini` and `agy` on `$PATH`, in `~/.local/bin`, and inside VS Code / Remote-SSH / Cursor extensions (`~/.vscode*/extensions/anthropic.claude-code-*/resources/native-binary/claude`, `openai.chatgpt-*`). If no CLI can run (for example with IDE-only sign-in), start a fresh **read-only** reviewer subagent (`.claude/agents/myo-reviewer.md` in Claude Code; never review your own work in the authoring context) on the output of `scripts/review/local_review.sh --print-prompt`, and pipe its unmodified answer to `scripts/review/local_review.sh --record-stdin --head <sha> --via <agent-name>`, with the `<sha>` that `--print-prompt` prints.
 
 ### Core-team PR review and merge policy
 
@@ -49,7 +51,7 @@ add minimal comments and descriptions in the code / python files
 
 ### CPU Env Contract
 
-The CLAUDE.md verification list does not cover these. `test_obs_contract.py`, `test_reset_reproducibility.py` and `test_runtime_geometry_consistency.py` check them.
+The Verification list below does not cover these. `test_obs_contract.py`, `test_reset_reproducibility.py` and `test_runtime_geometry_consistency.py` check them.
 
 - **Step overrides.**
   - Advance physics with `self._step_physics()`, which runs `mj_step` and then `mj_forward`. Finish with `self._finalize_step(obs_dict, rwd_dict)`.
