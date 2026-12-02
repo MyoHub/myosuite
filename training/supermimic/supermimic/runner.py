@@ -59,7 +59,8 @@ from supermimic.heads import (
 from supermimic.mirror import Mirror
 from supermimic.task import TaskView
 from myosuite.envs.myo.backends.mjlab.tasks.mdp import SYNC_TERM
-from myosuite.envs.myo.tasks.mimic.tracking.models import model_version
+from myosuite.envs.myo.tasks.mimic.tracking.models import compiled_body, model_version
+from myosuite.utils.deployment_manifest import model_identity
 
 
 class AnalyticObsGroup:
@@ -1143,13 +1144,15 @@ class SuperMimicRunner:
 
     def task_contract(self) -> dict:
         """What the policy's inputs and outputs mean: every observation group's terms in order with their widths, the
-        actuators in action order, the model and its version, and the timing. Stored in checkpoints, checked on load."""
+        actuators in action order, the model, its version and physical digest, and the timing. Stored in checkpoints,
+        checked on load; the digest only lets a changed myo_sim version through when the compiled body is identical."""
         om = self.uenv.observation_manager
         obs = {g: [[n, list(d)] for n, d in zip(om._group_obs_term_names[g], om._group_obs_term_dim[g], strict=True)]
                for g in om._group_obs_term_names}  # fmt: skip
         model = self.cmd.cfg.model
         return {"obs": obs, "actuators": list(self.cmd.info.muscle_names), "model": model,
-                "model_version": model_version(model), "step_dt": round(float(self.uenv.step_dt), 9),
+                "model_version": model_version(model),
+                "model_physical_sha256": model_identity(compiled_body(model))["physical_sha256"], "step_dt": round(float(self.uenv.step_dt), 9),
                 "stride": self.cmd.stride, "lookahead": self.cmd.lookahead}  # fmt: skip
 
     def _check_contract(self, ck: dict) -> None:
@@ -1167,10 +1170,18 @@ class SuperMimicRunner:
                 if v != mine_dims[k]
             ]
         else:
+            same_body = (
+                saved.get("model_physical_sha256") == mine["model_physical_sha256"]
+            )
+            skip = (
+                {"model_physical_sha256", "model_version"}
+                if same_body
+                else {"model_physical_sha256"}
+            )
             diff = [
                 f"{k}: checkpoint {saved.get(k)!r} != env {mine[k]!r}"
                 for k in mine
-                if saved.get(k) != mine[k]
+                if k not in skip and saved.get(k) != mine[k]
             ]
         if diff and not self.cfg.accept_contract_mismatch:
             raise ValueError(

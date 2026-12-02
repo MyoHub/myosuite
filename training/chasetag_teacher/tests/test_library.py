@@ -83,3 +83,36 @@ def test_cache_files_are_never_unpickled(kit: tuple[Path, list[str]]) -> None:
         lib = load_library(str(root), limit=2)
     assert _UNPICKLED == []
     assert len(lib.names) == 2
+
+
+def test_a_myo_sim_patch_release_with_the_same_body_loads_the_clips(
+    kit: tuple[Path, list[str]], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from chasetag_teacher import library
+
+    root, _ = kit
+    monkeypatch.setattr(library, "model_version", lambda name: "0.2.6")
+    assert library.load_library(str(root), limit=2).names
+
+
+def test_clips_fitted_on_another_body_are_refused(
+    kit: tuple[Path, list[str]], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from chasetag_teacher import library
+
+    root, _ = kit
+    monkeypatch.setattr(library, "model_version", lambda name: "0.2.6")
+    monkeypatch.setattr(library, "kinematic_fingerprint", lambda name: "0" * 16)
+    with pytest.raises(ValueError, match="differs"):
+        library.load_library(str(root), limit=2)
+
+
+def test_clips_with_the_same_version_but_another_body_are_refused(
+    kit: tuple[Path, list[str]], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from chasetag_teacher import library
+
+    root, _ = kit
+    monkeypatch.setattr(library, "kinematic_fingerprint", lambda name: "0" * 16)
+    with pytest.raises(ValueError, match="differs"):
+        library.load_library(str(root), limit=2)
