@@ -8,7 +8,6 @@ from __future__ import annotations
 
 from pathlib import Path
 import tempfile
-import warnings
 
 import gymnasium as gym
 import mujoco
@@ -570,20 +569,9 @@ def test_mjlab_v1_config_construction_and_cpu_warp_execution() -> None:
     from myosuite.envs.tasks.mimic.mjlab_cfg import make_mimic_env_cfg
     from myosuite.tests.support.host_sync import HostSyncCounter
 
-    with pytest.warns(UserWarning, match="MuJoCo's own muscle model"):
-        v0_mj = make_env("myoLegWalk-v0", backend="mjlab", num_envs=2, device="cpu")
-    try:
-        plant = v0_mj.unwrapped.sim.myo_plant
-        assert plant.size == 0 and plant.tendons is not None
-        v0_mj.reset()
-        v0_mj.step(
-            torch.zeros(
-                (2, v0_mj.unwrapped.action_manager.total_action_dim),
-                dtype=torch.float32,
-            )
-        )
-    finally:
-        v0_mj.close()
+    for backend in ("cpu", "mjlab"):
+        with pytest.raises(ValueError, match="MuJoCo's muscles instead of its own"):
+            make_env("myoLegWalk-v0", backend=backend)
 
     peak_prof = max(SUBJECT_PROFILES.values(), key=lambda p: (p.vmax_scale, p.mass_kg))
     m_simple_ref = build_subject_model("myofullbody_simple", peak_prof.name)
@@ -681,9 +669,7 @@ def test_mjlab_v1_config_construction_and_cpu_warp_execution() -> None:
             ):
                 cfg = builder(eid, play=True)
                 cfg.scene.num_envs = 2
-                with warnings.catch_warnings():
-                    warnings.filterwarnings("error", message=".*own muscle model")
-                    mj_env = ManagerBasedRlEnv(cfg=cfg, device="cpu")
+                mj_env = ManagerBasedRlEnv(cfg=cfg, device="cpu")
                 try:
                     assert mj_env.sim.myo_plant.size == mj_env.sim.mj_model.nu
                     assert mj_env.sim.myo_plant.tendons is not None

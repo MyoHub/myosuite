@@ -1,0 +1,66 @@
+# Release checklist: MyoSuite with the bodies of myo_sim 0.3
+
+This branch (`myosim_v1_experimental`) runs MyoSuite 3.2 tasks on the bodies of `myo_sim` 0.3. They have other
+joints and muscles, and their own muscle model: De Groote-Fregly curves, elastic tendons for part of the muscles. The main
+3.2.0 release stays on `myo_sim` 0.2.
+
+## Rules
+
+- **The new muscle model is only for bodies of `myo_sim` 0.3 and later.** `myo_sim.load_spec` adds its parameters (records)
+  to the actuators, and the code below only acts on actuators with records. Bodies of `myo_sim` 0.2 have none and keep MuJoCo's
+  muscles, bit for bit.
+- **A body of `myo_sim` 0.3 never runs on MuJoCo's muscles by accident.** `make_env` (CPU) and every mjlab simulation
+  raise if its records are missing, which happens when a body is loaded from an XML file. The elbow, finger and OSL models are
+  exceptions: `myo_sim` keeps them on MuJoCo's muscles.
+- **Bodies come from `myo_sim.load_spec`** (a `model_recipe`), not from XML files.
+
+## Code for the new muscles
+
+Plain `mj_step` does not know the new muscles. Anything that simulates such a body needs this code, and the release has to
+include it for the CPU as well as for the GPU.
+
+| Where | What | State |
+|---|---|---|
+| CPU envs (`MyoGymnasiumEnv`) | `myosuite/physics/compliant_plant.py` steps, resets and forwards through `myo_sim.compliant` | in this branch |
+| mjlab | `compliant_hook.py` installs `myo_sim.warp` in every simulation | in this branch, needs `install_plant` of `myo_sim` |
+| Two-player ChaseTag (`multi_agent_modular_env.py`) | calls `mj_step` directly | **to do** |
+| Computed muscle control, static optimization, muscle uncertainty (`myosuite/biomechanics`) | call MuJoCo's muscle functions | **to do**, or raise for bodies with records |
+| Scripts and notebooks that call `mj_step` on an env's model | | **to do:** use `env.step`, or `myo_sim.compliant.step` |
+
+## Tasks
+
+State of the 78 base envs (CPU, without the `myoFati` / `myoSarc` / `myoReaf` variants) with `myo_sim` 0.3 installed:
+
+| Envs | State |
+|---|---|
+| Arm reach (2), Table Tennis (3), ChaseTag full body P2 (1) | run on the new muscles |
+| Motion tracking `myoMimic-v0` (1) | runs, needs clips fitted to the new body |
+| Leg tasks and ChaseTag P1/P2 (11), hand pose, reach and reorient (18), Soccer (2) | raise: the body is not composed by `load_spec` yet |
+| Relocate (3), torso pose (2), two-player ChaseTag (1) | do not build: joint, site or muscle names and counts changed |
+| Motor finger (4), finger (4), elbow (6), OSL run (2) | unchanged, on MuJoCo's muscles |
+| Key turn, object hold, pen twirl, die, Baoding, bimanual (12) | run on the old hand of MyoSuite, not on a `myo_sim` 0.3 body |
+| MuscleMimic bodies (6) | unchanged, the body comes from `musclemimic_models` |
+
+- [ ] Move the bodies of the hand, Soccer, Relocate and torso tasks to `load_spec`. On `dev` this is done for `myo_sim` 0.2
+      (`ModelBuilder.from_myo_sim`), merge it here.
+- [ ] Leg tasks and ChaseTag P1/P2: body from `load_spec("myolegs")`. These tasks switch to the new body; compatibility with
+      the old policies is not a goal.
+- [ ] Register the tasks on the new bodies as `-v1`. `-v0` stays the task on `myo_sim` 0.2.
+- [ ] New versions of the 12 old-hand tasks on `load_spec("myohand_r")`.
+
+## Baselines
+
+The published baselines were trained on the bodies of `myo_sim` 0.2. From the first day of this release they have to be
+marked as outdated for the new bodies (`docs/baseline_checkpoints.md`, and a warning when one is downloaded).
+
+- **Most cannot be loaded**, because the number of observations and actions differs: leg, hand, arm, torso, Soccer,
+  Table Tennis, Relocate and full-body tasks.
+- **They stay valid** for the motor finger, finger, elbow and OSL tasks and the MuscleMimic bodies, whose physics is identical.
+- **They load without an error but do not belong to the new hand** for key turn, object hold, pen twirl, die, Baoding and
+  bimanual, until these tasks move to the new hand.
+
+- [x] Warning when a published baseline is downloaded with `myo_sim` 0.3 installed
+- [x] Note in `docs/baseline_checkpoints.md`
+- [ ] New baselines for the `-v1` tasks. They do not all have to exist on the day of the release. A task without one has to say so
+      in the table, and `find_checkpoint` must not offer the `-v0` policy for it.
+- [ ] Note on the model card of the Hugging Face repository

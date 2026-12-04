@@ -13,6 +13,7 @@ markers ``KIND_DGF = 1.0`` or ``KIND_DGF_RIGID = 2.0``), these helpers size
 
 from __future__ import annotations
 
+import functools
 from typing import Any
 
 import mujoco
@@ -38,6 +39,21 @@ def has_compliant_tendons(model: mujoco.MjModel) -> bool:
     return bool(np.any(np.asarray(model.actuator_user[:, 0]) == KIND_DGF_COMPLIANT))
 
 
+@functools.cache
+def _muscles_of_small_models() -> tuple[frozenset[str], ...]:
+    """Muscles of the models myo_sim keeps on MuJoCo's muscles (elbow, finger, OSL)."""
+    import myo_sim  # type: ignore[import-untyped]
+
+    return tuple(
+        frozenset(
+            actuator.name
+            for actuator in myo_sim.load_spec(name).actuators
+            if actuator.dyntype == mujoco.mjtDyn.mjDYN_MUSCLE
+        )
+        for name in myo_sim.REGISTRY
+    )
+
+
 def lacks_dgf_records(model: mujoco.MjModel) -> bool:
     """Return True if ``myo_sim`` fits DGF curves for these muscles but *model* has no records.
 
@@ -52,8 +68,20 @@ def lacks_dgf_records(model: mujoco.MjModel) -> bool:
     except ImportError:
         return False
     fitted = load_table()["passive"]
-    names = (model.actuator(int(i)).name.split("/")[-1] for i in muscles)
-    return all(name.removesuffix("_r").removesuffix("_l") in fitted for name in names)
+    names = {model.actuator(int(i)).name.split("/")[-1] for i in muscles}
+    if any(name.removesuffix("_r").removesuffix("_l") not in fitted for name in names):
+        return False
+    return names not in _muscles_of_small_models()
+
+
+def check_muscle_model(model: mujoco.MjModel) -> None:
+    """Raise if a body of ``myo_sim >= 0.3`` runs on MuJoCo's muscles instead of its own."""
+    if lacks_dgf_records(model):
+        raise ValueError(
+            "This body was loaded from an XML file of myo_sim 0.3 or later, so it has "
+            "MuJoCo's muscles instead of its own. Use a model_recipe or "
+            "myo_sim.load_spec."
+        )
 
 
 def detect_model_generation(model: mujoco.MjModel) -> str:

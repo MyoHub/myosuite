@@ -6,13 +6,12 @@
 
 from __future__ import annotations
 
-import warnings
 from typing import Any
 
 import mujoco
 
 from myosuite.physics.compliant_plant import (
-    lacks_dgf_records,
+    check_muscle_model,
     prepare_spec_for_plant,
 )
 
@@ -52,13 +51,7 @@ def install_mjlab_compliant_hook() -> bool:
 
     def _patched_finish_init(self: Any) -> None:
         model: mujoco.MjModel = self._mj_model
-        if lacks_dgf_records(model):
-            warnings.warn(
-                "This scene's muscles run with MuJoCo's own muscle model: the body was "
-                "loaded from its XML file, which has no De Groote-Fregly records. Use a "
-                "model_recipe or myo_sim.load_spec to get the myo_sim 0.3 muscles.",
-                stacklevel=2,
-            )
+        check_muscle_model(model)
         with wp.ScopedDevice(self.wp_device):
             self.myo_plant = myo_warp.install_plant(model, self._wp_model)
         orig_finish_init(self)
