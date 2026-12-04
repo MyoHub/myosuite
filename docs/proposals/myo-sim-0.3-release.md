@@ -12,6 +12,7 @@ joints and muscles, and their own muscle model: De Groote-Fregly curves, elastic
 - **A body of `myo_sim` 0.3 never runs on MuJoCo's muscles by accident.** `make_env` (CPU) and every mjlab simulation
   raise if its records are missing, which happens when a body is loaded from an XML file. The elbow, finger and OSL models are
   exceptions: `myo_sim` keeps them on MuJoCo's muscles.
+- **Tasks on the hand of `myo_sim` 0.2 raise too** when `myo_sim` 0.3 is installed.
 - **Bodies come from `myo_sim.load_spec`** (a `model_recipe`), not from XML files.
 
 ## Code for the new muscles
@@ -38,7 +39,7 @@ State of the 78 base envs (CPU, without the `myoFati` / `myoSarc` / `myoReaf` va
 | Leg tasks and ChaseTag P1/P2 (11), hand pose, reach and reorient (18), Soccer (2) | raise: the body is not composed by `load_spec` yet |
 | Relocate (3), torso pose (2), two-player ChaseTag (1) | do not build: joint, site or muscle names and counts changed |
 | Motor finger (4), finger (4), elbow (6), OSL run (2) | unchanged, on MuJoCo's muscles |
-| Key turn, object hold, pen twirl, die, Baoding, bimanual (12) | run on the old hand of MyoSuite, not on a `myo_sim` 0.3 body |
+| Key turn, object hold, pen twirl, die, Baoding, bimanual (12) | raise: they run on the hand of `myo_sim` 0.2, which MyoSuite bundles |
 | MuscleMimic bodies (6) | unchanged, the body comes from `musclemimic_models` |
 
 - [ ] Move the bodies of the hand, Soccer, Relocate and torso tasks to `load_spec`. On `dev` this is done for `myo_sim` 0.2
@@ -56,8 +57,8 @@ marked as outdated for the new bodies (`docs/baseline_checkpoints.md`, and a war
 - **Most cannot be loaded**, because the number of observations and actions differs: leg, hand, arm, torso, Soccer,
   Table Tennis, Relocate and full-body tasks.
 - **They stay valid** for the motor finger, finger, elbow and OSL tasks and the MuscleMimic bodies, whose physics is identical.
-- **They load without an error but do not belong to the new hand** for key turn, object hold, pen twirl, die, Baoding and
-  bimanual, until these tasks move to the new hand.
+- **They cannot be used by accident** for key turn, object hold, pen twirl, die, Baoding and bimanual. Observations and actions have
+  the same sizes, so the old policies would load, but these tasks raise until they move to the new hand.
 
 - [x] Warning when a published baseline is downloaded with `myo_sim` 0.3 installed
 - [x] Note in `docs/baseline_checkpoints.md`

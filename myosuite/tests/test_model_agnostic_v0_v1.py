@@ -69,6 +69,24 @@ def _subject_mass(model: mujoco.MjModel) -> float:
     return float(model.body_mass[ids].sum())
 
 
+@pytest.mark.skipif(not _has_v1_myo_sim(), reason="Requires myo_sim >= 0.3.0")
+@pytest.mark.parametrize(
+    "env_id",
+    [
+        "myoChallengeBaodingP1-v1",
+        "myoChallengeBimanual-v0",
+        "myoChallengeDieReorientP1-v0",
+        "myoHandKeyTurnFixed-v0",
+        "myoHandObjHoldFixed-v0",
+        "myoHandPenTwirlFixed-v0",
+    ],
+)
+def test_tasks_on_the_old_hand_raise(env_id: str) -> None:
+    """They would run, and old policies would load, on a hand without its muscles."""
+    with pytest.raises(ValueError, match="hand of myo_sim 0.2"):
+        make_env(env_id)
+
+
 def test_leg_walk_default_and_task_only_modes() -> None:
     """LegWalkEnvV0 runs cleanly in default/task_only modes and preserves u0 tonus under SynergyResidual."""
     arm_env = make_env("myoArmReachRandom-v0")
