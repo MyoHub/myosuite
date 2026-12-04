@@ -38,6 +38,24 @@ def has_compliant_tendons(model: mujoco.MjModel) -> bool:
     return bool(np.any(np.asarray(model.actuator_user[:, 0]) == KIND_DGF_COMPLIANT))
 
 
+def lacks_dgf_records(model: mujoco.MjModel) -> bool:
+    """Return True if ``myo_sim`` fits DGF curves for these muscles but *model* has no records.
+
+    ``myo_sim >= 0.3.0`` adds the records when it composes a body (``myo_sim.load_spec``);
+    a body loaded from its XML file runs with MuJoCo's own muscles instead.
+    """
+    muscles = np.flatnonzero(model.actuator_dyntype == mujoco.mjtDyn.mjDYN_MUSCLE)
+    if muscles.size == 0 or has_dgf_actuators(model):
+        return False
+    try:
+        from myo_sim.build.compliant import load_table  # type: ignore[import-not-found]
+    except ImportError:
+        return False
+    fitted = load_table()["passive"]
+    names = (model.actuator(int(i)).name.split("/")[-1] for i in muscles)
+    return all(name.removesuffix("_r").removesuffix("_l") in fitted for name in names)
+
+
 def detect_model_generation(model: mujoco.MjModel) -> str:
     """Classify *model* as ``'v1_compliant'``, ``'v1_rigid'``, or ``'v0'``."""
     if has_compliant_tendons(model):
