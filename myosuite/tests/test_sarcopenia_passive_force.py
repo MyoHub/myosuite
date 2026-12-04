@@ -16,7 +16,7 @@ import numpy as np
 import pytest
 
 from myosuite import make_env
-from myosuite.core.model_builder import ModelBuilder
+from myosuite.core.model_builder import ModelBuilder, build_from_recipe
 from myosuite.core.muscle_conditions import (
     apply_sarcopenia_to_model,
     apply_sarcopenia_to_spec,
@@ -107,9 +107,11 @@ def test_spec_sarcopenia_halves_passive_and_active_force(
     base_id: str, _sarc_id: str
 ) -> None:
     """The spec path (mjlab twins, MJX, model recipes) matches the model path."""
-    path = gym.spec(base_id).kwargs["model_path"]
-    base, _ = ModelBuilder.from_xml_file(path).build()
-    _, spec = ModelBuilder.from_xml_file(path).build()
+    kwargs = gym.spec(base_id).kwargs
+    if "model_recipe" in kwargs:
+        base, spec = build_from_recipe(kwargs["model_recipe"])
+    else:
+        base, spec = ModelBuilder.from_xml_file(kwargs["model_path"]).build()
     _assert_half(base, apply_sarcopenia_to_spec(spec).compile())
 
 

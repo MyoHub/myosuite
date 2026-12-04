@@ -468,6 +468,7 @@ def _substeps(ctrl_dt: float, timestep: float) -> int:
 
 def _make_cpu(config: EnvConfig, overrides: dict[str, Any]) -> Any:
     from myosuite.envs.wrappers import apply_features
+    from myosuite.physics.muscle_model import check_muscle_model
 
     if config.num_envs not in (None, 1):
         raise ValueError(
@@ -478,6 +479,7 @@ def _make_cpu(config: EnvConfig, overrides: dict[str, Any]) -> Any:
     if config.max_episode_steps is not None:
         kwargs["max_episode_steps"] = config.max_episode_steps
     env = gym.make(config.env_id, **kwargs)
+    check_muscle_model(env.unwrapped.model)
     if config.ctrl_dt is not None:
         host = env.unwrapped
         n_substeps = _substeps(config.ctrl_dt, host.model.opt.timestep)

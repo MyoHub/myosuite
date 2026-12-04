@@ -37,6 +37,7 @@ from myosuite.core.model_builder import ModelBuilder, build_from_recipe
 from myosuite.core.muscle_conditions import apply_sarcopenia_to_spec
 from myosuite.envs.myo.backends.mjlab.tasks.mdp.actions import MyoActionCfg
 from myosuite.physics.joint_coupling import JointCouplings
+from myosuite.physics.muscle_model import check_muscle_model
 from myosuite.terms.base_action import MotorNoiseCfg
 
 _CONDITION_WRAPPERS = {
@@ -390,7 +391,9 @@ def mujoco_cfg_from_model(
     Raises:
         ValueError: If the model uses an integrator MuJoCo Warp does not support,
             or if *timestep* differs from the model's.
+        NotImplementedError: See :func:`~myosuite.physics.muscle_model.check_muscle_model`.
     """
+    check_muscle_model(model)
     opt = model.opt
     if timestep is not None and timestep != float(opt.timestep):
         raise ValueError(

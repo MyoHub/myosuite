@@ -13,12 +13,7 @@ import numpy as np
 
 import myosuite.core.registry as _registry
 from myosuite.envs.wrappers import condition_wrapper_specs
-from myosuite.envs.myo.assets._resolve import (
-    resolve_elbow_xml as _resolve_elbow_xml,
-    resolve_finger_xml as _resolve_finger_xml,
-    resolve_leg_xml as _resolve_leg_xml,
-    resolve_torso_xml as _resolve_torso_xml,
-)
+from myosuite.envs.myo.assets._resolve import resolve_leg_xml as _resolve_leg_xml
 
 _ASSETS_ROOT = pathlib.Path(__file__).parents[2] / "assets"
 
@@ -105,7 +100,7 @@ _reg(
     entry_point="myosuite.envs.myo.tasks.basic.arm.reach:ReachEnvV0",
     max_episode_steps=100,
     kwargs={
-        "model_path": str(_resolve_finger_xml("myofinger_v0.xml")),
+        "model_recipe": "finger",
         "target_reach_range": {
             "IFtip": ((0.2, 0.05, 0.20), (0.2, 0.05, 0.20)),
         },
@@ -117,7 +112,7 @@ _reg(
     entry_point="myosuite.envs.myo.tasks.basic.arm.reach:ReachEnvV0",
     max_episode_steps=100,
     kwargs={
-        "model_path": str(_resolve_finger_xml("myofinger_v0.xml")),
+        "model_recipe": "finger",
         "target_sampling": "workspace",
         "target_reach_range": {
             "IFtip": ((0.1, -0.1, 0.1), (0.27, 0.1, 0.3)),
@@ -132,7 +127,7 @@ _reg(
     entry_point="myosuite.envs.myo.tasks.basic.arm.pose:PoseEnvV0",
     max_episode_steps=100,
     kwargs={
-        "model_path": str(_resolve_elbow_xml("myoelbow_1dof6muscles.xml")),
+        "model_recipe": "elbow_pose",
         "target_jnt_range": {
             "r_elbow_flex": (2, 2),
         },
@@ -147,7 +142,7 @@ _reg(
     entry_point="myosuite.envs.myo.tasks.basic.arm.pose:PoseEnvV0",
     max_episode_steps=100,
     kwargs={
-        "model_path": str(_resolve_elbow_xml("myoelbow_1dof6muscles.xml")),
+        "model_recipe": "elbow_pose",
         "target_jnt_range": {
             "r_elbow_flex": (0, 2.27),
         },
@@ -165,7 +160,7 @@ _reg(
     entry_point="myosuite.envs.myo.tasks.basic.arm.pose:PoseEnvV0",
     max_episode_steps=100,
     kwargs={
-        "model_path": str(_resolve_elbow_xml("myoelbow_1dof6muscles_1dofexo.xml")),
+        "model_recipe": "elbow_exo_pose",
         "target_jnt_range": {
             "r_elbow_flex": (2, 2),
         },
@@ -186,7 +181,7 @@ _reg(
     entry_point="myosuite.envs.myo.tasks.basic.arm.pose:PoseEnvV0",
     max_episode_steps=100,
     kwargs={
-        "model_path": str(_resolve_elbow_xml("myoelbow_1dof6muscles_1dofexo.xml")),
+        "model_recipe": "elbow_exo_pose",
         "target_jnt_range": {
             "r_elbow_flex": (0, 2.27),
         },
@@ -246,7 +241,7 @@ _reg(
     entry_point="myosuite.envs.myo.tasks.basic.arm.pose:PoseEnvV0",
     max_episode_steps=100,
     kwargs={
-        "model_path": str(_resolve_finger_xml("myofinger_v0.xml")),
+        "model_recipe": "finger",
         "target_jnt_range": {
             "IFadb": (0, 0),
             "IFmcp": (0, 0),
@@ -262,7 +257,7 @@ _reg(
     entry_point="myosuite.envs.myo.tasks.basic.arm.pose:PoseEnvV0",
     max_episode_steps=100,
     kwargs={
-        "model_path": str(_resolve_finger_xml("myofinger_v0.xml")),
+        "model_recipe": "finger",
         "target_jnt_range": {
             "IFadb": (-0.2, 0.2),
             "IFmcp": (-0.4, 1),
@@ -672,7 +667,7 @@ _reg(
     entry_point="myosuite.envs.myo.tasks.basic.torso.pose:TorsoEnvV0",
     max_episode_steps=200,
     kwargs={
-        "model_path": str(_resolve_torso_xml("myotorso.xml")),
+        "model_recipe": "torso_pose",
         "target_jnt_range": {
             "flex_extension": (0.0, 0.0),
             "lat_bending": (-0.1, 0.1),
@@ -704,7 +699,7 @@ _reg(
     entry_point="myosuite.envs.myo.tasks.basic.torso.pose:TorsoEnvV0",
     max_episode_steps=200,
     kwargs={
-        "model_path": str(_resolve_torso_xml("myotorso_exosuit.xml")),
+        "model_recipe": "torso_exo_pose",
         "target_jnt_range": {
             "flex_extension": (0, 0),
             "lat_bending": (-0.1, 0.1),

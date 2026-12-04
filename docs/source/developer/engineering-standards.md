@@ -128,7 +128,8 @@ Read [mjlab-design-guide.md](mjlab-design-guide.md) and
   (`ModularMultiAgentTaskEnv` returns 5-tuples of per-agent dicts — intentional.)
 - Term functions are pure and backend-agnostic: use `accessor.array_module()`,
   never import `numpy`/`jax.numpy`/`torch` directly. See [writing-term-functions.md](writing-term-functions.md).
-- Assets via `myo_sim.get_path(...)` / `ModelBuilder` — no hardcoded paths.
+- Musculoskeletal bodies via `ModelBuilder.from_myo_sim(name)` (`myo_sim.load_spec`), never from an XML file; a
+  `model_recipe` adds the scene. Scenery may stay MJCF. Other assets via `myo_sim.get_path(...)` — no hardcoded paths.
 - Read env attributes (`model`, `data`, `muscle_fatigue`, ...) in library code, scripts and tutorials through
   `env.unwrapped.<attr>`. The short form `env.<attr>` works only on an env straight from `make_env` or behind
   MyoSuite's own wrappers; third-party wrappers (SB3 `Monitor`, gymnasium's `RecordEpisodeStatistics`, ...) do not

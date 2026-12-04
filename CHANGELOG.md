@@ -8,6 +8,11 @@ Changes since **v3.1.0** (2026-11-11).
 
 ### Added
 
+* **`ModelBuilder.from_myo_sim(name, root=None)`** seeds a model with a body composed by `myo_sim.load_spec`, or with a part
+  of it (`root="myoarm_r_root"` of `myohand_r` is the hand without the torso). New recipes: `elbow_pose`, `elbow_exo_pose`,
+  `finger`, `torso_pose`, `torso_exo_pose`, `challenge_soccer`, `challenge_osl_run`.
+* `make_env` and the mjlab configs raise if a body comes with a muscle model that this MyoSuite version cannot simulate,
+  instead of running it on MuJoCo's muscles (`myosuite.physics.muscle_model`).
 * **Subject-specific muscle strength facade (`myosuite.core.muscle_strength`):** delegates native active/passive muscle force scaling (`scale_muscle_strength`, `scale_muscle_strength_spec`) and isometric maximal voluntary torque probing & bounded strength calibration (`MaxTorqueMeasurement`, `StrengthCalibration`, `strength_factor_from_body_mass`, `max_torque_terms`, `calibrate_muscle_strength`) lazily to `myo_sim.physics.muscle_strength` (`MyoHub/myo_sim#186`, `MyoHub/myo_sim#195`), while keeping legacy gain-only sarcopenia (`apply_sarcopenia_to_model`) available without `myo_sim.physics.muscle_strength` ([#649]).
 * **Inverse kinematics and marker retargeting:** `myosuite.physics.inverse_kinematics.solve_ik(model, targets)` (implemented in `myosuite.biomechanics.inverse_kinematics`) returns the `qpos` that places one or more sites at target positions and/or `wxyz` orientations on any `MjModel`. It iterates the differential IK of [mink](https://github.com/kevinzakka/mink), now a core dependency: each step is a quadratic program on MuJoCo's analytic Jacobians, applied with `mj_integratePos` (ball and free joints included). Hinge and slide joints stay within `jnt_range` and equality-coupled joints stay tied; a joint that follows another through a joint equality is set by its coupling, not its range, since MyoLeg's knee couplings leave their followers' ranges. `joints=` restricts which joints move, and unreachable targets raise `IKError` (`strict=False` returns the closest pose). It replaces `qpos_from_site_pose`, which still works but emits a `DeprecationWarning`. `myosuite.core.retargeting.retarget(model, markers)` fits a `.trc` or `.c3d` file (`.c3d` needs the new `capture` extra, `ezc3d`) or marker arrays frame by frame and returns a `MotionClip`; its new `metadata` field holds the per-frame marker error and sole height. Markers named like sites need no map, NaN samples are skipped, and a free-root clip is shifted so its sole touches the ground. Tutorial 3.2 uses `solve_ik` and shows mink's realtime IK, using mink's `daqp` QP backend alongside the MyoChallenge 2025 IK demos. New tutorial 3.7 retargets a two-link arm.
 * Configurable preprocessing workers and an opt-in validated NumPy disk cache for
@@ -41,6 +46,10 @@ Changes since **v3.1.0** (2026-11-11).
 
 ### Changed
 
+* The elbow, finger, hand pose/reach/reorient, torso, Soccer and OslRun envs take their bodies from `myo_sim.load_spec` through a
+  `model_recipe` instead of XML files. Dynamics, observations and actions are unchanged; their `gym.spec(env_id).kwargs` hold
+  `model_recipe` instead of `model_path`. `myolegs_soccer.xml`, `myoosl_runtrack.xml` and `myotorso_exosuit.xml` are replaced by
+  scenes without anatomy (`soccer_scene.xml`, `osl_run_scene.xml`, `exosuit.xml`). OslRun draws the torso in its full-resolution mesh.
 * **Python 3.11 default across CI, docs and install guides ([#808]).** Workflows (`python-app.yml`, `docs.yml`,
   `pipy_release.yml`), Read the Docs and `uv` setup examples now pin to Python 3.11 instead of 3.10. Package metadata
   keeps `requires-python = ">=3.10"` (tested on Linux CI) until the MuJoCo 4 transition, and the full CI matrix adds

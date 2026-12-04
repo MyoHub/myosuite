@@ -63,7 +63,8 @@ see [Using mjlab](https://mjswan.readthedocs.io/en/latest/guides/mjlab/).
 
 ### 4. Model XML — identical physics
 
-- Use `myo_sim.get_path(...)` in the mjlab `spec_fn` — never hardcode paths.
+- The mjlab `spec_fn` builds the CPU env's `model_recipe` (`cpu_reference.build_cpu_spec`); bodies come from
+  `myo_sim.load_spec`, never from an XML file.
 - The browser model must come from the same source XML used during training.
 - Do not strip actuators, sensors, or meshes for deployment.
 - If DR is applied during training (mass, friction), the browser uses the nominal model — policies must be robust to this by design.
@@ -299,7 +300,7 @@ User-in-the-Box.
 - [ ] Obs term `scale` and `clip` values match exactly
 - [ ] Frozen normalization embedded exactly once; native vs ONNX actions agree on raw observations
 - [ ] `ctrl_dt = decimation × timestep` equals the actual training rate
-- [ ] XML path via `myo_sim.get_path(...)`
+- [ ] Body via `ModelBuilder.from_myo_sim` / a `model_recipe`, not from an XML file
 - [ ] Keyframe at index 0 for `encoder_bias`
 - [ ] Action class exported correctly
 - [ ] Physical/artifact identities and ordered I/O/history/units recorded in the deployment manifest
