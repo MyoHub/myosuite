@@ -6,7 +6,9 @@
 
 from __future__ import annotations
 
+import copy
 from pathlib import Path
+import sys
 import tempfile
 
 import gymnasium as gym
@@ -15,11 +17,15 @@ import numpy as np
 import pytest
 
 from myosuite import make_env
+from myosuite.biomechanics.static_optimization import StaticOptimizer
 from myosuite.core import registry
 from myosuite.core.body_scaling import _model_digest, apply_subject_profile_to_spec
 from myosuite.core.model_builder import ModelBuilder, build_from_recipe
 from myosuite.core.muscle_groups import build_anatomical_synergy_map
 from myosuite.envs.tasks.fullbody.waypoint.env import WaypointEnv, WaypointTaskCfg
+from myosuite.envs.tasks.games.chasetag.chase_tag_vs.chase_tag_vs_task_config import (
+    ChaseTagVsFullbodySteeredTaskConfig,
+)
 from myosuite.envs.tasks.leg.walk.env import LegWalkEnvV0
 from myosuite.envs.tasks.mimic.tracking.env import MimicEnv
 from myosuite.envs.tasks.mimic.tracking.models import (
@@ -63,6 +69,15 @@ def _has_mjlab() -> bool:
     return True
 
 
+def build_native_muscles(model: mujoco.MjModel) -> mujoco.MjModel:
+    """A copy of *model* whose muscles MuJoCo computes itself."""
+    native = copy.copy(model)
+    muscles = model.actuator_dyntype == mujoco.mjtDyn.mjDYN_MUSCLE
+    native.actuator_gaintype[muscles] = mujoco.mjtGain.mjGAIN_MUSCLE
+    native.actuator_biastype[muscles] = mujoco.mjtBias.mjBIAS_MUSCLE
+    return native
+
+
 def _subject_mass(model: mujoco.MjModel) -> float:
     scenery = {"terrain", "ground", "floor"}
     ids = [b for b in range(1, model.nbody) if model.body(b).name not in scenery]
@@ -85,6 +100,71 @@ def test_tasks_on_the_old_hand_raise(env_id: str) -> None:
     """They would run, and old policies would load, on a hand without its muscles."""
     with pytest.raises(ValueError, match="hand of myo_sim 0.2"):
         make_env(env_id)
+
+
+@pytest.mark.skipif(not _has_v1_myo_sim(), reason="Requires myo_sim >= 0.3.0")
+@pytest.mark.parametrize(
+    "env_id",
+    [
+        "myoArmReachFixed-v0",
+        "myoChallengeChaseTagFBP2-v0",
+        "myoChallengeChaseTagFBVs-v0",
+        "myoChallengeTableTennisP0-v0",
+        "myoMimicBimanual-v0",
+    ],
+)
+def test_envs_step_the_muscles_of_their_body(
+    env_id: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Plain ``mj_step`` would run the new bodies on MuJoCo's muscles."""
+    # Without its package, the MuscleMimic task takes a body of myo_sim.
+    monkeypatch.setitem(sys.modules, "musclemimic_models", None)
+    kwargs = {}
+    if env_id == "myoChallengeChaseTagFBVs-v0":  # without the gated gait clip
+        kwargs["task_config"] = ChaseTagVsFullbodySteeredTaskConfig(
+            w_gait_jpos=0.0, w_gait_jvel=0.0, w_steering=0.0
+        )
+    env = make_env(env_id, **kwargs)
+    try:
+        model, data = env.unwrapped.model, env.unwrapped.data
+        assert has_compliant_tendons(model)
+        env.reset(seed=0)
+        n_elastic = int((model.actuator_user[:, 0] == 1.0).sum())
+        assert (data.userdata[:n_elastic] > 0.0).all()
+        fibres = data.userdata[:n_elastic].copy()
+        env.step(env.action_space.sample())
+        assert np.isfinite(data.qpos).all()
+        assert (data.userdata[:n_elastic] != fibres).any()
+        # MuJoCo's own forces, which an env without the plant would apply
+        forces = data.actuator_force.copy()
+        native = build_native_muscles(model)
+        other = mujoco.MjData(native)
+        other.qpos[:], other.qvel[:], other.act[:] = data.qpos, data.qvel, data.act
+        mujoco.mj_forward(native, other)
+        assert np.abs(forces - other.actuator_force).max() > 1.0
+    finally:
+        env.close()
+
+
+def test_gait_clip_is_matched_by_joint_name() -> None:
+    """The gait reward compares the joints that the clip and the body share."""
+    cfg = ChaseTagVsFullbodySteeredTaskConfig()
+    env = make_env("myoChallengeChaseTagFBVs-v0", task_config=cfg).unwrapped
+    joints = env._meta.jnt_ids["agent_0"][1:]
+    names = [env.model.joint(j).name.removeprefix("a0_") for j in joints]
+    knee, hip = names.index("knee_angle_r"), names.index("hip_flexion_r")
+    cfg._model_cache = env.model
+    cfg._gait_joint_names = ["hip_flexion_r", "no_such_joint", "knee_angle_r"]
+    cfg._gait_qpos_local = cfg._gait_qvel_local = np.arange(6.0).reshape(2, 3)
+    cfg._match_gait_joints(env._meta)
+    assert cfg._gait_joints == [hip, knee]
+    np.testing.assert_array_equal(cfg._gait_qpos_local, [[0.0, 2.0], [3.0, 5.0]])
+
+
+@pytest.mark.skipif(not _has_v1_myo_sim(), reason="Requires myo_sim >= 0.3.0")
+def test_static_optimization_refuses_the_new_muscles() -> None:
+    with pytest.raises(NotImplementedError, match="muscle model of myo_sim 0.3"):
+        StaticOptimizer(build_from_recipe("myolegs_v1")[0])
 
 
 def test_leg_walk_default_and_task_only_modes() -> None:

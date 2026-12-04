@@ -29,6 +29,7 @@ import numpy as np
 
 from myosuite.core.multi_agent_config import MultiAgentTaskConfig
 from myosuite.envs.gymnasium_env import mj_diverged
+from myosuite.physics.compliant_plant import get_or_attach_cpu_plant
 
 logger = logging.getLogger(__name__)
 
@@ -165,6 +166,9 @@ class ModularMultiAgentTaskEnv(gym.Env):
         mujoco.mj_forward(self.model, self.data)
 
         self._config.on_reset(self.model, self.data, self._meta, self.np_random)
+        plant = get_or_attach_cpu_plant(self, self.model)
+        if plant is not None:
+            plant.reset_and_forward(self.model, self.data)
 
         self._health = {a: 0.0 for a in self._agents}
         self._step_count = 0
@@ -212,9 +216,13 @@ class ModularMultiAgentTaskEnv(gym.Env):
             idx = self._config.act_indices(self._meta, agent_id)
             self.data.ctrl[idx] = act
 
-        for _ in range(self._n_substeps):
-            mujoco.mj_step(self.model, self.data)
-        mujoco.mj_forward(self.model, self.data)
+        plant = get_or_attach_cpu_plant(self, self.model)
+        if plant is not None:
+            plant.step(self.model, self.data, self._n_substeps)
+        else:
+            for _ in range(self._n_substeps):
+                mujoco.mj_step(self.model, self.data)
+            mujoco.mj_forward(self.model, self.data)
 
         self._step_count += 1
         unstable = bool(

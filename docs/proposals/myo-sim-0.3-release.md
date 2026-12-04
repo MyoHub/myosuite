@@ -22,10 +22,10 @@ include it for the CPU as well as for the GPU.
 
 | Where | What | State |
 |---|---|---|
-| CPU envs (`MyoGymnasiumEnv`) | `myosuite/physics/compliant_plant.py` steps, resets and forwards through `myo_sim.compliant` | in this branch |
+| CPU envs (`MyoGymnasiumEnv`) | `myosuite/physics/compliant_plant.py` steps, resets and forwards through `myo_sim.compliant`. A `reset` override ends with `_refresh_physics_after_reset()`, not `mj_forward` | in this branch |
 | mjlab | `compliant_hook.py` installs `myo_sim.warp` in every simulation | in this branch, needs `install_plant` of `myo_sim` |
-| Two-player ChaseTag (`multi_agent_modular_env.py`) | calls `mj_step` directly | **to do** |
-| Computed muscle control, static optimization, muscle uncertainty (`myosuite/biomechanics`) | call MuJoCo's muscle functions | **to do**, or raise for bodies with records |
+| Two-player ChaseTag (`multi_agent_modular_env.py`), clip tracking (`mimic/clip_env.py`) | have their own step loops, which use the same code | in this branch |
+| Computed muscle control, static optimization, muscle uncertainty (`myosuite/biomechanics`) | call MuJoCo's muscle functions, so they raise for bodies with records | support for the new muscles is **to do** |
 | Scripts and notebooks that call `mj_step` on an env's model | | **to do:** use `env.step`, or `myo_sim.compliant.step` |
 
 ## Tasks
@@ -34,10 +34,10 @@ State of the 78 base envs (CPU, without the `myoFati` / `myoSarc` / `myoReaf` va
 
 | Envs | State |
 |---|---|
-| Arm reach (2), Table Tennis (3), ChaseTag full body P2 (1) | run on the new muscles |
+| Arm reach (2), Table Tennis (3), ChaseTag full body P2 (1), two-player ChaseTag (1) | run on the new muscles |
 | Motion tracking `myoMimic-v0` (1) | runs, needs clips fitted to the new body |
 | Leg tasks and ChaseTag P1/P2 (11), hand pose, reach and reorient (18), Soccer (2) | raise: the body is not composed by `load_spec` yet |
-| Relocate (3), torso pose (2), two-player ChaseTag (1) | do not build: joint, site or muscle names and counts changed |
+| Relocate (3), torso pose (2) | do not build: joint and site names changed. Fixed on `dev` (#987, #986) |
 | Motor finger (4), finger (4), elbow (6), OSL run (2) | unchanged, on MuJoCo's muscles |
 | Key turn, object hold, pen twirl, die, Baoding, bimanual (12) | raise: they run on the hand of `myo_sim` 0.2, which MyoSuite bundles |
 | MuscleMimic bodies (6) | unchanged, the body comes from `musclemimic_models` |
@@ -46,6 +46,8 @@ State of the 78 base envs (CPU, without the `myoFati` / `myoSarc` / `myoReaf` va
       (`ModelBuilder.from_myo_sim`), merge it here.
 - [ ] Leg tasks and ChaseTag P1/P2: body from `load_spec("myolegs")`. These tasks switch to the new body; compatibility with
       the old policies is not a goal.
+- [ ] Soccer lists the joints it observes by name (`MYO_JOINTS`). Names the body does not have are dropped, but its new spine
+      joints are missing from the list.
 - [ ] Register the tasks on the new bodies as `-v1`. `-v0` stays the task on `myo_sim` 0.2.
 - [ ] New versions of the 12 old-hand tasks on `load_spec("myohand_r")`.
 
