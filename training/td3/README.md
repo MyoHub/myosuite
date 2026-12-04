@@ -77,6 +77,17 @@ Flags shared with `myosuite-sac` (`--env-id`, `--backend`, `--num-envs`,
 `--critic-lr`, `--eval-every`, `--eval-episodes`, `--compile`, ...) keep their names and
 meaning. `myosuite-td3 --help` lists all.
 
+`--compile` compiles the critic and actor losses with `torch.compile`. It changes the speed
+only. Measured on `myoMimic-v0` with `mjlab` on an RTX 5090, milliseconds per vector step:
+
+| Environments, batch, updates per step | Without | With `--compile` |
+| :--- | ---: | ---: |
+| 256, 8192, 2 | 59.2 | 58.2 |
+| 4096, 32768, 8 | 313 | 285 |
+
+Most of a step is physics, so it only pays off for long runs with large batches. The first
+run needs additional time to compile.
+
 Each run writes `model_final.pt` (actor, critics, normalizers, action bounds, config),
 `config.json`, `summary.json` (returns, final-step and any-step success, learning curve,
 wall time, peak memory), `manifest.json` and `model_final.onnx` (observation normalizer
@@ -123,8 +134,10 @@ the registered `myo_ppo_runner_cfg` through `scripts/train_mjlab.py` (GPU).
 `myoChallengeRelocateP1-v0` and `myoFullBodyDirectional-v0` have no `mjlab` twin, so the
 GPU comparison covers `myoElbowPose1D6MRandom-v0` and `myoMimic-v0`.
 
-**Status: running.** The tables below are filled in from the benchmark run; no claims are
-made before then.
+**In one sentence:** with the same number of environment steps, TD3 tracks motions better
+than PPO (GPU `myoMimic-v0`: return 7.96 instead of 5.18, position error 124 instead of
+167 mm), does equally well on Elbow and clearly worse on `myoFullBodyDirectional-v0`, and
+on the CPU it takes 10 to 16 times as long.
 
 | Backend | Task | Envs (TD3 / PPO) | Env steps | Eval episodes |
 | :--- | :--- | ---: | ---: | ---: |
@@ -144,7 +157,51 @@ Budgets are whole PPO rollouts (CPU: 2048 steps; GPU: envs x 24 steps) and whole
 vector steps, so both arms run exactly the same number of environment steps; the
 harness rejects budgets that would be rounded.
 
-Results (mean ± std over 3 seeds): *pending*.
+### Results
+
+Mean ± std over seeds 1, 2 and 3, after the full budget. Code `2c84547f`, 1 December 2026;
+one Ryzen 9 9950X with an RTX 5090; Python 3.13, torch 2.13, MuJoCo and mujoco-warp 3.11,
+mjlab 1.6.0, SB3 2.7.1, myo_sim 0.2.5. Four CPU runs shared the machine, GPU runs had it
+alone. MPJPE is the mean position error on clips 0 to 9.
+
+| Backend | Task | Method | Return | Solved at the end (%) | MPJPE (mm) | Training (s) | RAM (GB) | torch GPU memory (GB) |
+| :--- | :--- | :--- | ---: | ---: | ---: | ---: | ---: | ---: |
+| CPU | `myoElbowPose1D6MRandom-v0` | TD3 | 776.3 ± 1.2 | 100 ± 0 | – | 930 ± 40 | 1.5 | – |
+| CPU | `myoElbowPose1D6MRandom-v0` | PPO | 770.6 ± 1.6 | 100 ± 0 | – | 75 ± 4 | 1.2 | – |
+| CPU | `myoChallengeRelocateP1-v0` | TD3 | -275.4 ± 17.4 | 0 ± 0 | – | 2744 ± 106 | 1.6 | – |
+| CPU | `myoChallengeRelocateP1-v0` | PPO | -4164.9 ± 243.9 | 0 ± 0 | – | 175 ± 9 | 1.2 | – |
+| CPU | `myoFullBodyDirectional-v0` | TD3 | -8.46 ± 24.89 | 0 ± 0 | – | 2089 ± 108 | 2.3 | – |
+| CPU | `myoFullBodyDirectional-v0` | PPO | 18.99 ± 1.73 | 0 ± 0 | – | 174 ± 19 | 1.5 | – |
+| CPU | `myoMimic-v0` | TD3 | 5.28 ± 0.08 | 0 ± 0 | 154 ± 8 | 3137 ± 142 | 3.5 | – |
+| CPU | `myoMimic-v0` | PPO | 4.20 ± 0.78 | 0 ± 0 | 166 ± 57 | 329 ± 44 | 2.9 | – |
+| GPU | `myoElbowPose1D6MRandom-v0` | TD3 | 773.5 ± 0.9 | 100 ± 0 | – | 21 ± 0 | 3.8 | 0.3 |
+| GPU | `myoElbowPose1D6MRandom-v0` | PPO | 770.6 ± 1.7 | 100 ± 0 | – | 21 ± 0 | 3.7 | 0.1 |
+| GPU | `myoMimic-v0` | TD3 | 7.96 ± 1.04 | 0 ± 0 | 124 ± 6 | 453 ± 0 | 5.2 | 7.2 |
+| GPU | `myoMimic-v0` | PPO | 5.18 ± 0.11 | 0 ± 0 | 167 ± 11 | 382 ± 0 | 4.8 | 0.9 |
+
+- **Nothing is solved except Elbow.** The budgets are far from convergence on the other
+  three tasks. On `myoChallengeRelocateP1-v0` the return of TD3 is much less negative
+  than that of PPO, but neither method places the object.
+- **`myoFullBodyDirectional-v0`:** TD3 has a negative mean return and a large spread between
+  seeds (-8 ± 25). PPO is stable at 19.
+
+Learning curves: return after a quarter, half, three quarters and all of the steps, with the
+training time in seconds.
+
+| Backend | Task | Method | 25 % of the steps | 50 % | 75 % | 100 % |
+| :--- | :--- | :--- | ---: | ---: | ---: | ---: |
+| CPU | `myoElbowPose1D6MRandom-v0` | TD3 | 773.0 ± 1.3 (227 s) | 774.9 ± 0.8 (460 s) | 775.4 ± 1.8 (694 s) | 776.3 ± 1.2 (930 s) |
+| CPU | `myoElbowPose1D6MRandom-v0` | PPO | 740.2 ± 13.6 (19 s) | 764.9 ± 3.9 (38 s) | 768.9 ± 2.3 (56 s) | 770.6 ± 1.6 (75 s) |
+| CPU | `myoChallengeRelocateP1-v0` | TD3 | -296.1 ± 0.8 (683 s) | -285.1 ± 15.5 (1361 s) | -275.8 ± 16.9 (2043 s) | -275.4 ± 17.4 (2744 s) |
+| CPU | `myoChallengeRelocateP1-v0` | PPO | -3817.7 ± 411.5 (45 s) | -3751.5 ± 376.0 (88 s) | -3933.1 ± 363.5 (132 s) | -4164.9 ± 243.9 (175 s) |
+| CPU | `myoFullBodyDirectional-v0` | TD3 | -9.6 ± 21.3 (532 s) | 3.4 ± 8.0 (1055 s) | 5.8 ± 16.1 (1571 s) | -8.5 ± 24.9 (2089 s) |
+| CPU | `myoFullBodyDirectional-v0` | PPO | 17.3 ± 0.6 (44 s) | 19.0 ± 1.2 (87 s) | 19.1 ± 1.7 (130 s) | 19.0 ± 1.7 (174 s) |
+| CPU | `myoMimic-v0` | TD3 | 4.4 ± 0.4 (807 s) | 5.2 ± 0.4 (1605 s) | 5.6 ± 0.1 (2385 s) | 5.3 ± 0.1 (3137 s) |
+| CPU | `myoMimic-v0` | PPO | 2.8 ± 0.3 (87 s) | 3.6 ± 0.9 (169 s) | 4.3 ± 0.7 (250 s) | 4.2 ± 0.8 (329 s) |
+| GPU | `myoElbowPose1D6MRandom-v0` | TD3 | 771.0 ± 0.8 (5 s) | 770.4 ± 5.3 (10 s) | 773.0 ± 0.8 (15 s) | 773.5 ± 0.9 (21 s) |
+| GPU | `myoElbowPose1D6MRandom-v0` | PPO | 769.5 ± 2.4 (5 s) | 770.4 ± 2.8 (11 s) | 770.2 ± 2.5 (16 s) | 770.6 ± 1.7 (21 s) |
+| GPU | `myoMimic-v0` | TD3 | 5.0 ± 0.4 (114 s) | 6.7 ± 0.8 (227 s) | 7.1 ± 1.1 (340 s) | 8.0 ± 1.0 (453 s) |
+| GPU | `myoMimic-v0` | PPO | 3.6 ± 0.4 (96 s) | 4.6 ± 0.7 (190 s) | 5.1 ± 0.2 (286 s) | 5.2 ± 0.1 (382 s) |
 
 Reproduce one arm, for example:
 

@@ -92,6 +92,8 @@ class TD3Config:
     """Mixed precision on CUDA for effective batches of at least 512."""
     amp_dtype: Literal["bfloat16", "float16"] = "bfloat16"
     compile: bool = False
+    """Compile the critic and actor losses with ``torch.compile``: faster updates after a
+    start-up cost, so it pays off for long GPU runs with large batches."""
     obs_store_dtype: Literal["float32", "float16"] = "float32"
     eval_episodes: int = 4
     eval_every: int = 0
@@ -282,8 +284,6 @@ def train_td3(cfg: TD3Config) -> dict[str, Any]:
             ),
         )
 
-        actor_fwd = torch.compile(actor) if cfg.compile else actor
-        qnet_fwd = torch.compile(qnet) if cfg.compile else qnet
         q_params = list(qnet.parameters())
         q_tgt_params = list(qnet_target.parameters())
 
@@ -297,29 +297,22 @@ def train_td3(cfg: TD3Config) -> dict[str, Any]:
                 loss.backward()
                 optimizer.step()
 
-        def update_critic(data: dict[str, Any]) -> tuple[torch.Tensor, torch.Tensor]:
-            obs_b = data["observations"]
-            next_obs_b = data["next"]["observations"]
-            act_b = data["actions"]
-            dones = data["next"]["dones"].bool()
-            truncations = data["next"]["truncations"].bool()
-            # Time-outs bootstrap from the true final observation; terminations do not.
-            bootstrap = (truncations | ~dones).float()
-            discount = gamma ** data["next"]["effective_n_steps"]
+        def critic_loss_fn(
+            obs_b: torch.Tensor,
+            act_b: torch.Tensor,
+            rewards_b: torch.Tensor,
+            next_obs_b: torch.Tensor,
+            bootstrap: torch.Tensor,
+            discount: torch.Tensor,
+            noise: torch.Tensor,
+        ) -> tuple[torch.Tensor, torch.Tensor]:
             with autocast(device_type=amp_dev, dtype=amp_dtype, enabled=use_amp):
                 with torch.no_grad():
                     # Target policy smoothing; as in FastTD3 the online actor proposes
                     # next actions (no target actor).
-                    noise = (torch.randn_like(act_b) * cfg.policy_noise).clamp(
-                        -cfg.noise_clip, cfg.noise_clip
-                    )
-                    next_act = (actor_fwd(next_obs_b) + noise).clamp(-1.0, 1.0)
+                    next_act = (actor(next_obs_b) + noise).clamp(-1.0, 1.0)
                     q1_proj, q2_proj = qnet_target.projection(
-                        next_obs_b,
-                        next_act,
-                        data["next"]["rewards"],
-                        bootstrap,
-                        discount,
+                        next_obs_b, next_act, rewards_b, bootstrap, discount
                     )
                     if cfg.use_cdq:
                         q1_val = qnet_target.get_value(q1_proj)
@@ -327,23 +320,48 @@ def train_td3(cfg: TD3Config) -> dict[str, Any]:
                         q1_proj = q2_proj = torch.where(
                             (q1_val < q2_val).unsqueeze(1), q1_proj, q2_proj
                         )
-                qf1, qf2 = qnet_fwd(obs_b, act_b)
+                qf1, qf2 = qnet(obs_b, act_b)
                 qf_loss = (
                     -(q1_proj * F.log_softmax(qf1.float(), dim=1)).sum(dim=1).mean()
                     - (q2_proj * F.log_softmax(qf2.float(), dim=1)).sum(dim=1).mean()
                 )
-            _step(q_optimizer, qf_loss)
             q_mean = qnet.get_value(F.softmax(qf1.detach().float(), dim=1)).mean()
-            return qf_loss.detach(), q_mean
+            return qf_loss, q_mean
 
-        def update_actor(data: dict[str, Any]) -> torch.Tensor:
-            obs_b = data["observations"]
+        def actor_loss_fn(obs_b: torch.Tensor) -> torch.Tensor:
             with autocast(device_type=amp_dev, dtype=amp_dtype, enabled=use_amp):
-                qf1, qf2 = qnet_fwd(obs_b, actor_fwd(obs_b))
+                qf1, qf2 = qnet(obs_b, actor(obs_b))
                 q1 = qnet.get_value(F.softmax(qf1.float(), dim=1))
                 q2 = qnet.get_value(F.softmax(qf2.float(), dim=1))
                 q = torch.minimum(q1, q2) if cfg.use_cdq else 0.5 * (q1 + q2)
-                actor_loss = -q.mean()
+                return -q.mean()
+
+        if cfg.compile:
+            critic_loss_fn = torch.compile(critic_loss_fn)
+            actor_loss_fn = torch.compile(actor_loss_fn)
+
+        def update_critic(data: dict[str, Any]) -> tuple[torch.Tensor, torch.Tensor]:
+            act_b = data["actions"]
+            dones = data["next"]["dones"].bool()
+            truncations = data["next"]["truncations"].bool()
+            noise = (torch.randn_like(act_b) * cfg.policy_noise).clamp(
+                -cfg.noise_clip, cfg.noise_clip
+            )
+            qf_loss, q_mean = critic_loss_fn(
+                data["observations"],
+                act_b,
+                data["next"]["rewards"],
+                data["next"]["observations"],
+                # Time-outs bootstrap from the true final observation; terminations do not.
+                (truncations | ~dones).float(),
+                gamma ** data["next"]["effective_n_steps"],
+                noise,
+            )
+            _step(q_optimizer, qf_loss)
+            return qf_loss.detach(), q_mean
+
+        def update_actor(data: dict[str, Any]) -> torch.Tensor:
+            actor_loss = actor_loss_fn(data["observations"])
             _step(actor_optimizer, actor_loss)
             # The critic's gradients from this loss are discarded at its next zero_grad.
             return actor_loss.detach()

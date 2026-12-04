@@ -123,6 +123,36 @@ def test_cpu_smoke_writes_artifacts_and_onnx(tmp_path: Path) -> None:
 
 
 @pytest.mark.tier2
+def test_compiled_losses_train_like_eager(tmp_path: Path) -> None:
+    def weights(compile_losses: bool) -> dict[str, torch.Tensor]:
+        run_dir = tmp_path / str(compile_losses)
+        summary = train_td3(
+            TD3Config(
+                env_id=ELBOW,
+                device="cpu",
+                run_dir=run_dir,
+                num_envs=2,
+                max_global_steps=16,
+                learning_starts=10,
+                batch_size=32,
+                buffer_size=64,
+                eval_episodes=0,
+                export_onnx=False,
+                log_every=0,
+                compile=compile_losses,
+            )
+        )
+        assert summary["updates"] > 0
+        ckpt = torch.load(run_dir / "model_final.pt", weights_only=False)
+        return {**ckpt["actor"], **{f"q.{k}": v for k, v in ckpt["qnet"].items()}}
+
+    eager, compiled = weights(False), weights(True)
+    assert eager.keys() == compiled.keys()
+    for name, value in eager.items():
+        torch.testing.assert_close(compiled[name], value, atol=1e-4, rtol=1e-4)
+
+
+@pytest.mark.tier2
 def test_cli_and_benchmark_harness(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
