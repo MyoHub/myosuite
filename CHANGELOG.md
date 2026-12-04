@@ -34,6 +34,10 @@ Changes since **v3.1.0** (2026-11-11).
 
 ### Fixed
 
+* **`myoChallengeRelocateP1/P2/P2eval-v0` (and their `myoFati` / `myoSarc` variants): chest and back muscles start at the torso.**
+  Their 13 attachment points were written by hand for another arm pose and sat about 9 cm off, so `PECM2`, `PECM3` and `LAT1`-`LAT3`
+  were 1 to 4 cm too long or too short. The env now takes the arm with its torso from `myo_sim.load_spec("myoarm_r")`. Observations,
+  actions, the pose of the arm and the scene are unchanged, the dynamics are not: policies trained before need a new evaluation.
 * `myoMimic-v0` clips from `$MYOSUITE_MIMIC_DATASET` fall back like the local cache: without a
   `<model>/<myo_sim version>` folder, the dataset's first `<model>/*` folder whose clips carry the installed body's
   kinematic fingerprint is downloaded (`download_retargeted_clips(..., fingerprint, probe)`), so a myo_sim release
