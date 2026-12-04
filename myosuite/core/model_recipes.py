@@ -56,6 +56,7 @@ from __future__ import annotations
 import math
 from collections.abc import Callable
 from pathlib import Path
+from typing import Any
 
 import mujoco
 import numpy as np
@@ -64,6 +65,7 @@ from myosuite.core.model_builder import (
     ModelBuilder,
     build_from_recipe,
     model_recipe,
+    myo_sim_body,
     register_spec_recipe,
     suppress_empty_prefix_attach_warning,
 )
@@ -144,6 +146,32 @@ def _elbow_standard(b: ModelBuilder) -> ModelBuilder:
 def _elbow_sarcopenia(b: ModelBuilder) -> ModelBuilder:
     """Elbow model with sarcopenic (50% force) muscles."""
     return b.attach_fragment("elbow").apply_sarcopenia(force_scale=0.5)
+
+
+def _add_wrist_target(spec: mujoco.MjSpec) -> mujoco.MjSpec:
+    """Add the ``wrist_target`` site the elbow pose tasks show their target with."""
+    spec.worldbody.add_site(
+        name="wrist_target", pos=[0.007, -0.261, 0.065], size=[0.005] * 3
+    )
+    return spec
+
+
+@model_recipe("elbow_pose")
+def _elbow_pose(b: ModelBuilder) -> ModelBuilder:
+    """Elbow with 1 joint and 6 muscles."""
+    return b.from_myo_sim("myoelbow").apply_transform(_add_wrist_target)
+
+
+@model_recipe("elbow_exo_pose")
+def _elbow_exo_pose(b: ModelBuilder) -> ModelBuilder:
+    """Elbow with 1 joint, 6 muscles and an exoskeleton motor."""
+    return b.from_myo_sim("myoelbow_exo").apply_transform(_add_wrist_target)
+
+
+@model_recipe("finger")
+def _finger(b: ModelBuilder) -> ModelBuilder:
+    """Finger with 5 muscles."""
+    return b.from_myo_sim("myofinger")
 
 
 @model_recipe("motor_finger")
@@ -250,25 +278,11 @@ def _bimanual_arm(b: ModelBuilder) -> ModelBuilder:
     return b.attach_fragment("arms")
 
 
-def _myohand_r_path() -> Path | None:
-    """Return path to myohand_r.xml from myo_sim pip package, or None."""
-    try:
-        import myo_sim  # type: ignore[import-untyped]
-
-        p = myo_sim.MODELS_DIR / "hand" / "myohand_r.xml"
-        if p.exists():
-            return p
-    except ImportError:
-        pass
-    return None
-
-
 def _calibrate_compose_hand_root(spec: mujoco.MjSpec) -> mujoco.MjSpec:
     """Reposition the myo_sim-pip-composed hand to the legacy world frame.
 
-    ``build_right_hand_from_arm_spec()`` returns the hand still rooted at
-    ``myoarm_r_root``, which sits at the world origin in myo_sim pip's
-    PR-#73 arm-chain convention. All of this module's hand-task furniture
+    The hand cut out of ``load_spec("myohand_r")`` is rooted at
+    ``myoarm_r_root``, which sits at the world origin. All of this module's hand-task furniture
     (key, pen, balls, targets) uses absolute world positions calibrated
     against the legacy ``thorax``-rooted frame instead. Apply the rigid
     transform (fit via Kabsch on S_grasp/IFtip/THtip/lunate/radius
@@ -283,17 +297,9 @@ def _calibrate_compose_hand_root(spec: mujoco.MjSpec) -> mujoco.MjSpec:
 
 
 def _hand_builder() -> ModelBuilder:
-    """Return a ModelBuilder seeded with myohand_r.xml, or fall back to compose/fragment."""
-    p = _myohand_r_path()
-    if p is not None:
-        return ModelBuilder.from_xml_file(p)
-    try:
-        from myo_sim.build.compose import build_right_hand_from_arm_spec  # type: ignore[import-untyped]
-
-        hand_spec = _calibrate_compose_hand_root(build_right_hand_from_arm_spec())
-        return ModelBuilder().attach_spec(hand_spec, name="hand")
-    except (ImportError, AttributeError):
-        return ModelBuilder().attach_fragment("hand")
+    """Return a ModelBuilder seeded with myo_sim's right hand, without its torso."""
+    hand_spec = _calibrate_compose_hand_root(myo_sim_body("myohand_r", "myoarm_r_root"))
+    return ModelBuilder().attach_spec(hand_spec, name="hand")
 
 
 def _legacy_hand_builder() -> ModelBuilder:
@@ -337,7 +343,7 @@ def _legacy_hand_builder() -> ModelBuilder:
 
 @model_recipe("hand_standard")
 def _hand_standard(b: ModelBuilder) -> ModelBuilder:
-    """Standard myohand model — from myohand_r.xml, compose pipeline, or static fallback."""
+    """The right hand of ``myo_sim.load_spec("myohand_r")``."""
     return _hand_builder()
 
 
@@ -761,6 +767,146 @@ def _add_sar_props(spec: mujoco.MjSpec) -> mujoco.MjSpec:
 def _hand_sar(b: ModelBuilder) -> ModelBuilder:
     """myohand_r + reorientation object + target body for SAR tasks."""
     return _hand_builder().apply_transform(_add_sar_props)
+
+
+def _copy_attributes(source: Any, target: Any, skip: frozenset[str]) -> None:
+    for name in dir(source):
+        if not name.startswith("_") and name not in skip:
+            value = getattr(source, name)
+            if not callable(value):
+                setattr(target, name, value)
+
+
+def _add_muscles_of(spec: mujoco.MjSpec, source: mujoco.MjSpec) -> None:
+    """Add the muscles of *source* to *spec*, which has the sites they attach to."""
+    for tendon in source.tendons:
+        new = spec.add_tendon()
+        _copy_attributes(
+            tendon,
+            new,
+            frozenset({"path", "info", "id", "signature", "default", "compiler"}),
+        )
+        for wrap in tendon.path:
+            if wrap.type == mujoco.mjtWrap.mjWRAP_SITE:
+                new.wrap_site(wrap.target.name)
+            else:
+                side = wrap.sidesite.name if wrap.sidesite else ""
+                new.wrap_geom(wrap.target.name, side)
+    for actuator in source.actuators:
+        _copy_attributes(
+            actuator,
+            spec.add_actuator(),
+            frozenset({"info", "id", "signature", "classname", "compiler", "plugin"}),
+        )
+
+
+def _torso_spec(root: str, pos: list[float]) -> mujoco.MjSpec:
+    """``myotorso`` plus the six abdomen muscles of ``myotorso_abdomen``."""
+    spec = myo_sim_body("myotorso")
+    body = spec.body("Full Body")
+    body.name, body.pos = root, pos
+    _add_muscles_of(spec, myo_sim_body("myotorso_abdomen"))
+    return spec
+
+
+@model_recipe("torso_pose")
+def _torso_pose(b: ModelBuilder) -> ModelBuilder:
+    """Torso on a fixed pelvis."""
+    return b.from_spec(_torso_spec("Torso", [-0.025, 0.1, 0.9]))
+
+
+def _add_exosuit(spec: mujoco.MjSpec) -> mujoco.MjSpec:
+    """Add the passive exosuit and weld it to the torso."""
+    from myosuite.utils.asset_path_resolver import resolve_model_xml_path
+
+    exo = mujoco.MjSpec.from_file(
+        str(resolve_model_xml_path(_ASSETS / "torso" / "exosuit.xml"))
+    )
+    spec.attach(exo, prefix="", suffix="", frame=spec.worldbody.add_frame())
+    for body, exo_body, anchor in (
+        ("torso", "exo_torso", [-0.1, 0.2, 0]),
+        ("lumbar4", "exo_lumbar4", [0, 0, 0]),
+    ):
+        weld = spec.add_equality(
+            type=mujoco.mjtEq.mjEQ_WELD,
+            objtype=mujoco.mjtObj.mjOBJ_BODY,
+            name1=body,
+            name2=exo_body,
+        )
+        weld.data[:3] = anchor
+        weld.data[10] = 1  # torque scale
+    return spec
+
+
+@model_recipe("torso_exo_pose")
+def _torso_exo_pose(b: ModelBuilder) -> ModelBuilder:
+    """Torso on a fixed pelvis with a passive exosuit."""
+    spec = _torso_spec("full_body", [0.005, 0.1, 0.93])
+    return b.from_spec(spec).apply_transform(_add_exosuit)
+
+
+def _scene_with_body(
+    scene: Path, add_body: Callable[[mujoco.MjSpec], None]
+) -> mujoco.MjSpec:
+    """Load a scene without anatomy and complete it with *add_body*.
+
+    The keyframes of *scene* are poses of the complete model.
+    """
+    from myosuite.utils.asset_path_resolver import resolve_model_xml_path
+
+    spec = mujoco.MjSpec.from_file(str(resolve_model_xml_path(scene)))
+    keys = [(k.name, np.array(k.qpos), np.array(k.qvel)) for k in spec.keys]
+    for key in list(spec.keys):
+        spec.delete(key)
+    with suppress_empty_prefix_attach_warning():
+        add_body(spec)
+    for name, qpos, qvel in keys:
+        spec.add_key(name=name, qpos=qpos, qvel=qvel)
+    return spec
+
+
+def _add_soccer_player(spec: mujoco.MjSpec) -> None:
+    for name, body in (("myotorso", "sacrum"), ("myolegs", "pelvis")):
+        part = myo_sim_body(name, body)
+        spec.body("root").add_frame().attach_body(part.body(body), "", "")
+    for pair in list(spec.pairs):  # the legs of this player don't touch each other
+        spec.delete(pair)
+
+
+@model_recipe("challenge_soccer")
+def _challenge_soccer(b: ModelBuilder) -> ModelBuilder:
+    """MyoChallenge Soccer: torso, legs, ball, goal and goalkeeper."""
+    scene = _ASSETS / "leg_soccer" / "soccer_scene.xml"
+    return b.from_spec(_scene_with_body(scene, _add_soccer_player))
+
+
+def _add_osl_runner(spec: mujoco.MjSpec) -> None:
+    runner = myo_sim_body("osl", "root").body("root")
+    spec.worldbody.add_frame(euler=[0, 0, -1.57]).attach_body(runner, "", "")
+    root = spec.body("root")
+    root.add_light(
+        type=mujoco.mjtLightType.mjLIGHT_SPOT,
+        diffuse=[0.25] * 3,
+        specular=[0.25] * 3,
+        pos=[3, 0, 2],
+        dir=[-1, 0, -1],
+        mode=mujoco.mjtCamLight.mjCAMLIGHT_TRACKCOM,
+    )
+    camera = root.add_camera(
+        name="agent_view",
+        pos=[4, 0, 1.85],
+        mode=mujoco.mjtCamLight.mjCAMLIGHT_TRACKCOM,
+    )
+    camera.alt.type = mujoco.mjtOrientation.mjORIENTATION_XYAXES
+    camera.alt.xyaxes = [0, 1, 0, -1, 0, 2]
+    root.add_site(name="head", size=[0.02, 0.005, 0.005], pos=[-0.1, 0, 0.72], group=4)
+
+
+@model_recipe("challenge_osl_run")
+def _challenge_osl_run(b: ModelBuilder) -> ModelBuilder:
+    """MyoChallenge OslRun: a leg prosthesis user on a track."""
+    scene = _ASSETS / "leg" / "osl_run_scene.xml"
+    return b.from_spec(_scene_with_body(scene, _add_osl_runner))
 
 
 @model_recipe("walk_standard")

@@ -45,7 +45,7 @@ from mjlab.sim import SimulationCfg
 from mjlab.tasks.registry import list_tasks
 
 from myosuite.core.config import TaskConfig
-from myosuite.envs.myo.assets._resolve import resolve_elbow_xml as _resolve_elbow_xml
+from myosuite.core.model_builder import build_from_recipe
 from myosuite.envs.myo.backends.mjlab.mimic_mjlab_env import (
     _init_state_from_model,
     _muscle_actuator_names,
@@ -68,7 +68,6 @@ from myosuite.envs.myo.backends.mjlab.tasks.rl import (
 )
 from myosuite.physics.joint_coupling import JointCouplings
 from myosuite.physics.quat import quat_yaw
-from myosuite.utils.asset_path_resolver import resolve_model_xml_path
 
 if TYPE_CHECKING:  # pragma: no cover
     from mjlab.envs import ManagerBasedRlEnv
@@ -89,7 +88,6 @@ def _resolve_model_root() -> Path:
 
 
 _MYOSUITE_ROOT = _resolve_model_root()
-_ELBOW_XML = resolve_model_xml_path(_resolve_elbow_xml("myoelbow_1dof6muscles.xml"))
 
 
 def _elbow_tendon_names() -> tuple[str, ...]:
@@ -101,7 +99,7 @@ def _elbow_tendon_names() -> tuple[str, ...]:
     """
     import mujoco
 
-    m = mujoco.MjModel.from_xml_path(str(_ELBOW_XML))
+    m, _ = build_from_recipe("elbow_pose")
     names: list[str] = []
     for i in range(m.nu):
         tid = int(m.actuator_trnid[i, 0])
@@ -154,9 +152,7 @@ def _elbow_obs_act(env) -> torch.Tensor:
 
 
 def _elbow_spec_fn():
-    import mujoco
-
-    return mujoco.MjSpec.from_file(str(_ELBOW_XML))
+    return build_from_recipe("elbow_pose")[1]
 
 
 def _actor_critic_groups(group: ObservationGroupCfg) -> dict[str, ObservationGroupCfg]:
@@ -168,8 +164,6 @@ def _actor_critic_groups(group: ObservationGroupCfg) -> dict[str, ObservationGro
 
 def _make_elbow_env_cfg(play: bool = False) -> ManagerBasedRlEnvCfg:
     """Minimal ManagerBasedRlEnvCfg for myoElbowPose1D6MFixed-v0 (1 env, CPU/GPU)."""
-    if not _ELBOW_XML.exists():
-        raise FileNotFoundError(f"Elbow model not found: {_ELBOW_XML}")
     cfg = TaskConfig(max_episode_steps=200)
     tendon_names = _elbow_tendon_names()
     # Muscle names = tendon names without the "_tendon" suffix, matching

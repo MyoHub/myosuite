@@ -42,7 +42,8 @@ add minimal comments and descriptions in the code / python files
 - Build envs with `from myosuite import make_env` (`make_env(env_id)`, or `make_env(EnvConfig(...), backend=...)`) — not `gym.make()` — in code, tests, docs and tutorials.
 - Always return 5-tuple from `step()`: `(obs, rwd, terminated, truncated, info)`.
   **Exception:** `ModularMultiAgentTaskEnv` returns 5-tuples of per-agent dicts — intentional.
-- Use `myo_sim.get_path(...)` / `ModelBuilder` for assets — no hardcoded paths.
+- Take every musculoskeletal body from `ModelBuilder.from_myo_sim(name)` (`myo_sim.load_spec`), never from an XML file: myo_sim's composer adds what the files do not contain. `test_env_bodies_from_myo_sim.py` enforces it; its exceptions may only get fewer. Scenery may stay MJCF.
+- Use `myo_sim.get_path(...)` for other assets — no hardcoded paths.
 - **Training/learning implementations:** read `docs/source/developer/training-guidelines.md` before adding trainers, world models, algorithm-specific evaluation, or method-specific dependencies.
   - Method-specific code (network architectures, trainers, buffers, self-play pools) goes in `training/<method>/`, not `myosuite/`, even when it only serves to load that method's checkpoints. Reviewers check placement against the guidelines' *Boundary* section.
   - A new method ships with PPO comparisons on all four [required benchmark environments](docs/source/developer/training-guidelines.md#benchmark-against-ppo), with matched seeds and budgets. CPU training and evaluation are mandatory; both CPU and GPU (mjlab) are preferred. Reviewers verify coverage, results and linked human approval for any exception.
