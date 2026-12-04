@@ -6,7 +6,9 @@
 
 from __future__ import annotations
 
+import copy
 from pathlib import Path
+import sys
 import tempfile
 
 import gymnasium as gym
@@ -15,11 +17,15 @@ import numpy as np
 import pytest
 
 from myosuite import make_env
+from myosuite.biomechanics.static_optimization import StaticOptimizer
 from myosuite.core import registry
 from myosuite.core.body_scaling import _model_digest, apply_subject_profile_to_spec
 from myosuite.core.model_builder import ModelBuilder, build_from_recipe
 from myosuite.core.muscle_groups import build_anatomical_synergy_map
 from myosuite.envs.tasks.fullbody.waypoint.env import WaypointEnv, WaypointTaskCfg
+from myosuite.envs.tasks.games.chasetag.chase_tag_vs.chase_tag_vs_task_config import (
+    ChaseTagVsFullbodySteeredTaskConfig,
+)
 from myosuite.envs.tasks.leg.walk.env import LegWalkEnvV0
 from myosuite.envs.tasks.mimic.tracking.env import MimicEnv
 from myosuite.envs.tasks.mimic.tracking.models import (
@@ -34,6 +40,7 @@ from myosuite.envs.wrappers import (
     TaskOnlyRewardWrapper,
 )
 from myosuite.physics.compliant_plant import (
+    CpuPhysics,
     detect_model_generation,
     has_compliant_tendons,
     has_dgf_actuators,
@@ -63,10 +70,105 @@ def _has_mjlab() -> bool:
     return True
 
 
+def build_native_muscles(model: mujoco.MjModel) -> mujoco.MjModel:
+    """A copy of *model* whose muscles MuJoCo computes itself."""
+    native = copy.copy(model)
+    muscles = model.actuator_dyntype == mujoco.mjtDyn.mjDYN_MUSCLE
+    native.actuator_gaintype[muscles] = mujoco.mjtGain.mjGAIN_MUSCLE
+    native.actuator_biastype[muscles] = mujoco.mjtBias.mjBIAS_MUSCLE
+    return native
+
+
 def _subject_mass(model: mujoco.MjModel) -> float:
     scenery = {"terrain", "ground", "floor"}
     ids = [b for b in range(1, model.nbody) if model.body(b).name not in scenery]
     return float(model.body_mass[ids].sum())
+
+
+@pytest.mark.skipif(not _has_v1_myo_sim(), reason="Requires myo_sim >= 0.3.0")
+@pytest.mark.parametrize(
+    "env_id",
+    [
+        "myoChallengeBaodingP1-v1",
+        "myoChallengeBimanual-v0",
+        "myoChallengeDieReorientP1-v0",
+        "myoHandKeyTurnFixed-v0",
+        "myoHandObjHoldFixed-v0",
+        "myoHandPenTwirlFixed-v0",
+    ],
+)
+def test_tasks_on_the_old_hand_raise(env_id: str) -> None:
+    """They would run, and old policies would load, on a hand without its muscles."""
+    with pytest.raises(ValueError, match="hand of myo_sim 0.2"):
+        make_env(env_id)
+
+
+@pytest.mark.skipif(not _has_v1_myo_sim(), reason="Requires myo_sim >= 0.3.0")
+@pytest.mark.parametrize(
+    "env_id",
+    [
+        "myoArmReachFixed-v0",
+        "myoChallengeChaseTagFBP2-v0",
+        "myoChallengeChaseTagFBVs-v0",
+        "myoChallengeTableTennisP0-v0",
+        "myoMimicBimanual-v0",
+    ],
+)
+def test_envs_step_the_muscles_of_their_body(
+    env_id: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Plain ``mj_step`` would run the new bodies on MuJoCo's muscles."""
+    # Without its package, the MuscleMimic task takes a body of myo_sim.
+    monkeypatch.setitem(sys.modules, "musclemimic_models", None)
+    kwargs = {}
+    if env_id == "myoChallengeChaseTagFBVs-v0":  # without the gated gait clip
+        kwargs["task_config"] = ChaseTagVsFullbodySteeredTaskConfig(
+            w_gait_jpos=0.0, w_gait_jvel=0.0, w_steering=0.0
+        )
+    env = make_env(env_id, **kwargs)
+    try:
+        model, data = env.unwrapped.model, env.unwrapped.data
+        assert has_compliant_tendons(model)
+        env.reset(seed=0)
+        n_elastic = int((model.actuator_user[:, 0] == 1.0).sum())
+        assert (data.userdata[:n_elastic] > 0.0).all()
+        fibres = data.userdata[:n_elastic].copy()
+        # A relaxed muscle pulls with more than its maximum only in an impossible pose.
+        own = model.actuator_user[:, 0] > 0.0
+        assert (np.abs(data.actuator_force) < model.actuator_user[:, 1])[own].all()
+        env.step(env.action_space.sample())
+        assert np.isfinite(data.qpos).all()
+        assert (data.userdata[:n_elastic] != fibres).any()
+        # MuJoCo's own forces, which an env without the plant would apply
+        forces = data.actuator_force.copy()
+        native = build_native_muscles(model)
+        other = mujoco.MjData(native)
+        other.qpos[:], other.qvel[:], other.act[:] = data.qpos, data.qvel, data.act
+        mujoco.mj_forward(native, other)
+        assert np.abs(forces - other.actuator_force).max() > 1.0
+    finally:
+        env.close()
+
+
+def test_gait_clip_is_matched_by_joint_name() -> None:
+    """The gait reward compares the joints that the clip and the body share."""
+    cfg = ChaseTagVsFullbodySteeredTaskConfig()
+    env = make_env("myoChallengeChaseTagFBVs-v0", task_config=cfg).unwrapped
+    joints = env._meta.jnt_ids["agent_0"][1:]
+    names = [env.model.joint(j).name.removeprefix("a0_") for j in joints]
+    knee, hip = names.index("knee_angle_r"), names.index("hip_flexion_r")
+    cfg._model_cache = env.model
+    cfg._gait_joint_names = ["hip_flexion_r", "no_such_joint", "knee_angle_r"]
+    cfg._gait_qpos_local = cfg._gait_qvel_local = np.arange(6.0).reshape(2, 3)
+    cfg._match_gait_joints(env._meta)
+    assert cfg._gait_joints == [hip, knee]
+    np.testing.assert_array_equal(cfg._gait_qpos_local, [[0.0, 2.0], [3.0, 5.0]])
+
+
+@pytest.mark.skipif(not _has_v1_myo_sim(), reason="Requires myo_sim >= 0.3.0")
+def test_static_optimization_refuses_the_new_muscles() -> None:
+    with pytest.raises(NotImplementedError, match="muscle model of myo_sim 0.3"):
+        StaticOptimizer(build_from_recipe("myolegs_v1")[0])
 
 
 def test_leg_walk_default_and_task_only_modes() -> None:
@@ -569,17 +671,9 @@ def test_mjlab_v1_config_construction_and_cpu_warp_execution() -> None:
     from myosuite.envs.tasks.mimic.mjlab_cfg import make_mimic_env_cfg
     from myosuite.tests.support.host_sync import HostSyncCounter
 
-    v0_mj = make_env("myoLegWalk-v0", backend="mjlab", num_envs=2, device="cpu")
-    try:
-        v0_mj.reset()
-        v0_mj.step(
-            torch.zeros(
-                (2, v0_mj.unwrapped.action_manager.total_action_dim),
-                dtype=torch.float32,
-            )
-        )
-    finally:
-        v0_mj.close()
+    for backend in ("cpu", "mjlab"):
+        with pytest.raises(ValueError, match="MuJoCo's muscles instead of its own"):
+            make_env("myoLegWalk-v0", backend=backend)
 
     peak_prof = max(SUBJECT_PROFILES.values(), key=lambda p: (p.vmax_scale, p.mass_kg))
     m_simple_ref = build_subject_model("myofullbody_simple", peak_prof.name)
@@ -679,6 +773,8 @@ def test_mjlab_v1_config_construction_and_cpu_warp_execution() -> None:
                 cfg.scene.num_envs = 2
                 mj_env = ManagerBasedRlEnv(cfg=cfg, device="cpu")
                 try:
+                    assert mj_env.sim.myo_plant.size == mj_env.sim.mj_model.nu
+                    assert mj_env.sim.myo_plant.tendons is not None
                     obs_dict, _ = mj_env.reset()
                     for val in obs_dict.values():
                         assert torch.isfinite(val).all()
@@ -724,3 +820,52 @@ def test_mjlab_v1_config_construction_and_cpu_warp_execution() -> None:
             for eid in test_ids:
                 gym.registry.pop(eid, None)
                 registry._ENV_REGISTRY.pop(eid, None)
+
+
+# Files that call ``mj_step`` themselves, and why that is right. Others use ``env.step`` or
+# ``CpuPhysics``, because ``mj_step`` runs the new bodies on MuJoCo's muscles.
+DIRECT_STEPS = {
+    "myosuite/physics/compliant_plant.py": "CpuPhysics",
+    "myosuite/envs/gymnasium_env.py": "MyoGymnasiumEnv, for bodies without the new muscles",
+    "myosuite/biomechanics/computed_muscle_control.py": "raises for the new muscles",
+    "myosuite/biomechanics/hoi_retarget.py": "a hand with servos, no muscles",
+    "myosuite/envs/tasks/suites/edits.py": "reads moment arms only",
+    "myosuite/integrations/musclemimic/terrain_policy.py": "body of musclemimic_models",
+    "training/dynsyn/myosuite_dynsyn/groups.py": "reads muscle lengths only",
+    "training/chasetag_teacher/chasetag_teacher/directional.py": "body of myo_sim 0.2 only",
+}
+
+
+def test_only_known_code_steps_the_physics_itself() -> None:
+    root = Path(__file__).parents[2]
+    if not (root / "training").is_dir():
+        pytest.skip("needs the repository")
+    found = {
+        path.relative_to(root).as_posix()
+        for folder in ("myosuite", "scripts", "tools", "training")
+        for path in (root / folder).rglob("*.py")
+        if "tests" not in path.parts and "mj_step(" in path.read_text(encoding="utf-8")
+    }
+    assert found == set(DIRECT_STEPS)
+
+
+def test_cpu_physics_steps_the_muscles_of_the_body() -> None:
+    """MuJoCo's own step for a body of 0.2, the muscles of myo_sim for a body of 0.3."""
+    model = build_from_recipe("full_arm")[0]
+    reference = copy.copy(model)
+    physics, data, plain = (
+        CpuPhysics(model),
+        mujoco.MjData(model),
+        mujoco.MjData(reference),
+    )
+    physics.reset(data)
+    mujoco.mj_forward(reference, plain)
+    data.ctrl[:] = plain.ctrl[:] = 0.3
+    physics.step(data, 20)
+    mujoco.mj_step(reference, plain, 20)
+    if has_dgf_actuators(model):
+        assert np.abs(data.qpos - plain.qpos).max() > 1e-4
+        n_elastic = int((model.actuator_user[:, 0] == 1.0).sum())
+        assert (data.userdata[:n_elastic] > 0.0).all()
+    else:
+        np.testing.assert_array_equal(data.qpos, plain.qpos)

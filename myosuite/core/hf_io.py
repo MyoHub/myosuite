@@ -7,6 +7,7 @@
 
 from __future__ import annotations
 
+import importlib.util
 import os
 import re
 import warnings
@@ -167,6 +168,14 @@ def _download_at_revision(
     warns, naming the revision that was missing. Prints the repo revision that was used.
     Returns ``None`` (after printing why) on network, auth or repo errors.
     """
+    newer = importlib.util.find_spec("myo_sim.compliant") is not None
+    if newer and repo_id == BASELINES_REPO_ID:
+        warnings.warn(
+            "The published baselines were trained on the bodies of myo_sim 0.2. With this "
+            "myo_sim only those of the finger, elbow and OSL tasks are still valid "
+            "(docs/baseline_checkpoints.md).",
+            stacklevel=3,
+        )
     from huggingface_hub.errors import (  # noqa: PLC0415
         EntryNotFoundError,
         RevisionNotFoundError,

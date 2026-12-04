@@ -44,6 +44,10 @@ from myosuite.integrations.musclemimic.two_agent_scene import (
     two_agent_standing_qpos,
 )
 from myosuite.core.builder.asset_path_resolver import resolve_model_xml_path
+from myosuite.physics.compliant_plant import (
+    has_dgf_actuators,
+    prepare_spec_for_plant,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -153,8 +157,14 @@ def _build_fullbody_agent_spec(
     fullbody_cfg = default_mimic_fullbody_config()
     fullbody_cfg.sim_dt = config.sim_dt
     spec = build_native_mimic_fullbody_spec(fullbody_cfg)
-    # myofullbody ships no keyframe; its qpos0 is the standing pose.
-    return spec, spec.compile().qpos0.copy()
+    model = spec.compile()
+    if not has_dgf_actuators(model):  # myo_sim 0.2: qpos0 is the standing pose
+        return spec, model.qpos0.copy()
+    import myo_sim  # noqa: PLC0415
+
+    posed = spec.copy()
+    myo_sim.add_posture_keyframes(posed, "myofullbody", ["standing"])
+    return spec, posed.compile().key_qpos[0].copy()
 
 
 def _build_two_agent_spec(
@@ -209,7 +219,7 @@ def _build_two_agent_spec(
     if arena_bytes is not None:
         spec.memory = arena_bytes
 
-    return spec, standing_key_qpos
+    return prepare_spec_for_plant(spec), standing_key_qpos
 
 
 def _extract_meta(

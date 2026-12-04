@@ -2,22 +2,29 @@
 #
 # This source code is licensed under the Apache 2 license found in the
 # LICENSE file in the root directory of this source tree.
-"""mjlab simulation hook routing DGF/compliant models through ``myo_sim.warp.put_model``."""
+"""mjlab simulation hook: ``myo_sim.warp``'s muscles and fast tendon and force code."""
 
 from __future__ import annotations
 
 from typing import Any
 
-from myosuite.physics.compliant_plant import has_dgf_actuators, prepare_spec_for_plant
+import mujoco
+
+from myosuite.physics.compliant_plant import (
+    check_muscle_model,
+    prepare_spec_for_plant,
+)
 
 _MJLAB_HOOK_INSTALLED = False
 
 
 def install_mjlab_compliant_hook() -> bool:
-    """Route ``mjlab.sim.Simulation`` model creation through ``myo_sim.warp.put_model`` when needed.
+    """Give every ``mjlab.sim.Simulation`` the plant of ``myo_sim.warp``.
 
-    Idempotent: safe to call multiple times. ``v0`` models (``has_dgf_actuators == False``)
-    use ``mjlab``'s stock ``mujoco_warp.put_model`` path unchanged.
+    ``install_plant`` adds the De Groote-Fregly muscles (models that carry their records)
+    and the fast tendon and force code (every model) before mjlab captures its CUDA graphs.
+    The plant is ``sim.myo_plant``. Idempotent. Without ``myo_sim.warp``
+    (``myo_sim 0.2.x``) mjlab stays unchanged.
     """
     global _MJLAB_HOOK_INSTALLED
     if _MJLAB_HOOK_INSTALLED:
@@ -25,14 +32,15 @@ def install_mjlab_compliant_hook() -> bool:
     try:
         from mjlab.entity import Entity  # type: ignore[import-not-found]
         from mjlab.sim import Simulation  # type: ignore[import-not-found]
-        import mujoco as _mj
         import warp as wp  # type: ignore[import-not-found]
-        from myo_sim.warp import put_model as myo_warp_put_model  # type: ignore[import-not-found]
+        from myo_sim import warp as myo_warp  # type: ignore[import-not-found]
     except ImportError:
         return False
+    if not hasattr(myo_warp, "install_plant"):
+        raise RuntimeError("this myo_sim 0.3 preview has no install_plant; update it")
 
     orig_sim_init = Simulation.__init__
-    orig_init_with_model = Simulation._init_with_model
+    orig_finish_init = Simulation._finish_init
     orig_write_data_to_sim = Entity.write_data_to_sim
 
     def _patched_sim_init(self: Any, *args: Any, **kwargs: Any) -> None:
@@ -41,18 +49,12 @@ def install_mjlab_compliant_hook() -> bool:
             prepare_spec_for_plant(spec)
         orig_sim_init(self, *args, **kwargs)
 
-    def _patched_init_with_model(self: Any, model: _mj.MjModel) -> None:
-        if not has_dgf_actuators(model):
-            orig_init_with_model(self, model)
-            return
-        self._mj_model = model
-        self._mj_data = _mj.MjData(model)
-        _mj.mj_forward(self._mj_model, self._mj_data)
+    def _patched_finish_init(self: Any) -> None:
+        model: mujoco.MjModel = self._mj_model
+        check_muscle_model(model)
         with wp.ScopedDevice(self.wp_device):
-            wp_model, _ = myo_warp_put_model(self._mj_model)
-            self._wp_model = wp_model
-            self.cfg.apply_wp_opt(self._wp_model.opt)
-            self._finish_init()
+            self.myo_plant = myo_warp.install_plant(model, self._wp_model)
+        orig_finish_init(self)
 
     def _patched_write_data_to_sim(self: Any, *args: Any, **kwargs: Any) -> None:
         env_ids = args[0] if args else kwargs.get("env_ids")
@@ -66,7 +68,7 @@ def install_mjlab_compliant_hook() -> bool:
         orig_write_data_to_sim(self, *args, **kwargs)
 
     Simulation.__init__ = _patched_sim_init  # type: ignore[method-assign]
-    Simulation._init_with_model = _patched_init_with_model  # type: ignore[method-assign]
+    Simulation._finish_init = _patched_finish_init  # type: ignore[method-assign]
     Entity.write_data_to_sim = _patched_write_data_to_sim  # type: ignore[method-assign]
     _MJLAB_HOOK_INSTALLED = True
     return True

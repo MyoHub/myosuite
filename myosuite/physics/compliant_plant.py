@@ -13,6 +13,8 @@ markers ``KIND_DGF = 1.0`` or ``KIND_DGF_RIGID = 2.0``), these helpers size
 
 from __future__ import annotations
 
+import functools
+import importlib.util
 from typing import Any
 
 import mujoco
@@ -36,6 +38,79 @@ def has_compliant_tendons(model: mujoco.MjModel) -> bool:
     if int(model.nu) == 0 or int(model.nuser_actuator) < _MIN_DGF_USER_FIELDS:
         return False
     return bool(np.any(np.asarray(model.actuator_user[:, 0]) == KIND_DGF_COMPLIANT))
+
+
+@functools.cache
+def _muscles_of_small_models() -> tuple[frozenset[str], ...]:
+    """Muscles of the models myo_sim keeps on MuJoCo's muscles (elbow, finger, OSL)."""
+    import myo_sim  # type: ignore[import-untyped]
+
+    return tuple(
+        frozenset(
+            actuator.name
+            for actuator in myo_sim.load_spec(name).actuators
+            if actuator.dyntype == mujoco.mjtDyn.mjDYN_MUSCLE
+        )
+        for name in myo_sim.REGISTRY
+    )
+
+
+def lacks_dgf_records(model: mujoco.MjModel) -> bool:
+    """Return True if ``myo_sim`` fits DGF curves for these muscles but *model* has no records.
+
+    ``myo_sim >= 0.3.0`` adds the records when it composes a body (``myo_sim.load_spec``);
+    a body loaded from its XML file runs with MuJoCo's own muscles instead.
+    """
+    muscles = np.flatnonzero(model.actuator_dyntype == mujoco.mjtDyn.mjDYN_MUSCLE)
+    if muscles.size == 0 or has_dgf_actuators(model):
+        return False
+    try:
+        from myo_sim.build.compliant import load_table  # type: ignore[import-not-found]
+    except ImportError:
+        return False
+    fitted = load_table()["passive"]
+    names = {model.actuator(int(i)).name.split("/")[-1] for i in muscles}
+    if any(name.removesuffix("_r").removesuffix("_l") not in fitted for name in names):
+        return False
+    return names not in _muscles_of_small_models()
+
+
+# Finger muscles that myo_sim 0.3 renamed and refitted.
+_FINGER_MUSCLES_OF_0_2 = frozenset(
+    f"{muscle}{digit}" for muscle in ("RI", "LU_RB", "UI_UB") for digit in range(2, 6)
+)
+
+
+def has_hand_of_myo_sim_0_2(model: mujoco.MjModel) -> bool:
+    """Whether *model* has the hand of ``myo_sim`` 0.2 (not a MuscleMimic body)."""
+    names = {model.actuator(i).name.split("/")[-1] for i in range(model.nu)}
+    return _FINGER_MUSCLES_OF_0_2 <= {name.removesuffix("_r") for name in names} and (
+        not any(name.endswith("_left") for name in names)
+    )
+
+
+def _has_later_myo_sim() -> bool:
+    """Whether ``myo_sim`` 0.3 or later is installed, with muscles of its own."""
+    return importlib.util.find_spec("myo_sim.build.compliant") is not None
+
+
+def check_muscle_model(model: mujoco.MjModel) -> None:
+    """Raise if a task cannot run on the bodies of the installed ``myo_sim >= 0.3``.
+
+    Its body has MuJoCo's muscles instead of its own, or it is the hand of ``myo_sim`` 0.2.
+    """
+    if has_hand_of_myo_sim_0_2(model) and _has_later_myo_sim():
+        raise ValueError(
+            "This task runs on the hand of myo_sim 0.2 and is not adapted to the "
+            "bodies of the installed myo_sim 0.3. Install myo-sim 0.2, or use a newer version "
+            "of the task."
+        )
+    if lacks_dgf_records(model):
+        raise ValueError(
+            "This body was loaded from an XML file of myo_sim 0.3 or later, so it has "
+            "MuJoCo's muscles instead of its own. Use a model_recipe or "
+            "myo_sim.load_spec."
+        )
 
 
 def detect_model_generation(model: mujoco.MjModel) -> str:
@@ -114,3 +189,46 @@ def get_or_attach_cpu_plant(
     plant = CpuCompliantPlant(model)
     owner._myosuite_compliant_plant = (model, plant)
     return plant
+
+
+class CpuPhysics:
+    """Steps a model with the muscles of its body, for code outside the envs.
+
+    A plain ``mujoco.mj_step`` runs a body of ``myo_sim >= 0.3`` on MuJoCo's muscles. Every
+    other model is stepped by MuJoCo alone::
+
+        physics = CpuPhysics(model)
+        data.qpos[:] = qpos
+        physics.reset(data)
+        physics.step(data, 5)
+
+    Args:
+        model: Compiled model. MuJoCo's forces of the muscles that ``myo_sim`` simulates are
+            switched off in it.
+    """
+
+    def __init__(self, model: mujoco.MjModel) -> None:
+        self.model = model
+        self._plant = CpuCompliantPlant(model) if has_dgf_actuators(model) else None
+
+    def reset(self, data: mujoco.MjData) -> None:
+        """``mj_forward`` after a reset or a new pose, the fibres at static equilibrium."""
+        if self._plant is None:
+            mujoco.mj_forward(self.model, data)
+        else:
+            self._plant.reset_and_forward(self.model, data)
+
+    def forward(self, data: mujoco.MjData) -> None:
+        """``mj_forward`` at the current fibre lengths."""
+        if self._plant is None:
+            mujoco.mj_forward(self.model, data)
+        else:
+            self._plant.forward(self.model, data)
+
+    def step(self, data: mujoco.MjData, nstep: int = 1) -> None:
+        """Advance *nstep* physics steps, then refresh every derived quantity."""
+        if self._plant is None:
+            mujoco.mj_step(self.model, data, nstep)
+            mujoco.mj_forward(self.model, data)
+        else:
+            self._plant.step(self.model, data, nstep)

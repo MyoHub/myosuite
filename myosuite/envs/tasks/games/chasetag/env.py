@@ -748,7 +748,7 @@ class ChaseTagEnv(MuscleActionMixin, MyoGymnasiumEnv, EzPickle):
         self.data.qpos[:] = qpos
         self.data.qvel[:] = qvel
         self._project_joint_couplings()
-        mujoco.mj_forward(self.model, self.data)
+        self._refresh_physics_after_reset()
         self._maybe_flatten_agent_patch(qpos)
 
         self.steps = 0
@@ -758,7 +758,7 @@ class ChaseTagEnv(MuscleActionMixin, MyoGymnasiumEnv, EzPickle):
             player_task=self.current_task.name, rng=self.np_random
         )
         self._run_reset_stages()
-        mujoco.mj_forward(self.model, self.data)
+        self._refresh_physics_after_reset()
 
         self._accessor = CpuEnvAccessor(self.model, self.data, self._ctrl_dt)
         obs_dict = self._get_obs_dict(self._accessor)

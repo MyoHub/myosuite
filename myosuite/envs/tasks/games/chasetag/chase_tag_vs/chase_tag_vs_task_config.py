@@ -24,6 +24,7 @@ from typing import Any
 import mujoco
 import numpy as np
 
+from myosuite.core.model_names import resolve_model_names
 from myosuite.core.multi_agent_config import MultiAgentTaskConfig
 from myosuite.envs.tasks.games.chasetag.chase_tag_vs_reward import CHASER_ID, RUNNER_ID
 
@@ -322,6 +323,12 @@ class ChaseTagVsFullbodySteeredTaskConfig(ChaseTagVsFullbodyTaskConfig):
     _gait_qvel_local: np.ndarray | None = field(
         default=None, init=False, repr=False, compare=False
     )
+    _gait_joint_names: list[str] | None = field(
+        default=None, init=False, repr=False, compare=False
+    )
+    _gait_joints: list[int] | None = field(
+        default=None, init=False, repr=False, compare=False
+    )
     _gait_T: int = field(default=0, init=False, repr=False, compare=False)
     _model_cache: Any = field(default=None, init=False, repr=False, compare=False)
 
@@ -358,6 +365,30 @@ class ChaseTagVsFullbodySteeredTaskConfig(ChaseTagVsFullbodyTaskConfig):
         self._gait_qpos_local = qpos[:, 7:]
         self._gait_qvel_local = qvel[:, 6:]
         self._gait_T = int(qpos.shape[0])
+        self._gait_joint_names = [str(name) for name in npz["joint_names"]][1:]
+
+    def _match_gait_joints(self, meta: Any) -> None:
+        """Keep the clip's joints that the body has, matched by name.
+
+        Another generation of the body has other spine and shoulder joints.
+        """
+        if self._gait_joints is not None:
+            return
+        model = self._model_cache
+        hinge = int(mujoco.mjtJoint.mjJNT_HINGE)
+        slide = int(mujoco.mjtJoint.mjJNT_SLIDE)
+        own = {
+            model.joint(joint).name.removeprefix("a0_"): i
+            for i, joint in enumerate(meta.jnt_ids["agent_0"][1:])
+            if int(model.jnt_type[joint]) in (hinge, slide)
+        }
+        names = resolve_model_names(self._gait_joint_names, own, field_name="gait")
+        columns = [column for column, name in enumerate(names) if name in own]
+        if not columns:
+            raise ValueError("The gait clip has no joint of this body.")
+        self._gait_joints = [own[names[column]] for column in columns]
+        self._gait_qpos_local = self._gait_qpos_local[:, columns]
+        self._gait_qvel_local = self._gait_qvel_local[:, columns]
 
     def compute_reward(
         self,
@@ -378,6 +409,7 @@ class ChaseTagVsFullbodySteeredTaskConfig(ChaseTagVsFullbodyTaskConfig):
         if not (self.w_gait_jpos or self.w_gait_jvel or self.w_steering):
             return base
         self._ensure_gait_clip()
+        self._match_gait_joints(meta)
         from myosuite.core.terms.multiplayer.heading import agent_is_chaser
         from myosuite.envs.tasks.games.chasetag.chase_tag_vs_reward import (
             compute_gait_steering_reward,
@@ -400,5 +432,6 @@ class ChaseTagVsFullbodySteeredTaskConfig(ChaseTagVsFullbodyTaskConfig):
             w_jpos=self.w_gait_jpos,
             w_jvel=self.w_gait_jvel,
             w_heading=self.w_steering,
+            gait_joints=self._gait_joints,
         )
         return base + steering_dense
