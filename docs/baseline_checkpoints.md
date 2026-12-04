@@ -262,6 +262,12 @@ there). The rough-terrain policy, from the same keyframe, is unaffected, and the
 seed (on the CPU with random hill heights it goes from 9.4% to 20.7%, footnote ³). The 3.1 baselines replace this walk checkpoint
 with `model_1360.pt`, trained from the new start (footnote ⁴). The directional walks, whose start moved by 3.5e-5, were not re-evaluated.
 
+**Chest and back muscles of Relocate (after 3.1.0).** In `myoChallengeRelocateP1/P2/P2eval-v0` and their `myoFati` /
+`myoSarc` variants the muscles `PECM2`, `PECM3` and `LAT1` to `LAT3` now start at the torso of `myoarm_r`. Their attachment
+points were about 9 cm off, so the paths change by 1 to 4 cm at the start poses. Observations, actions, the pose of the arm and
+the scene are unchanged, so the env contract hash does not warn. No checkpoint of these ids is published. Policies trained
+with MyoSuite 3.1.0 or earlier should be evaluated again.
+
 **Coupled joints at reset (MyoChallenge tasks, after 3.1.0).** The CPU envs `myoChallengeChaseTagP1/P2/P2eval-v0`,
 `myoChallengeChaseTagFBP2-v0` (and its mjlab twin), `myoChallengeOslRunFixed/Random-v0`,
 `myoChallengeRelocateP1/P2/P2eval-v0`, `myoChallengeBimanual-v0`, `myoChallengeSoccerP1/P2-v0` and their `myoFati` /
