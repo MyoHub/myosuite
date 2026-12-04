@@ -8,6 +8,11 @@ Changes since **v3.1.0** (2026-11-11).
 
 ### Added
 
+* **Model sources (`myosuite.core.model_sources`):** envs can run on bodies from several installed versions of the model package
+  side by side. `register_model_source(ModelSource(...))` names a package installed under its own import name (optionally with a
+  version spec). `registry.register_env(..., model_source=...)` registers an env only when its source is installed and matches; its
+  `model_recipe` then takes the bodies from that package's `load_spec`. `register_cpu_twins` skips the mjlab twins of envs whose source
+  is missing. Existing envs keep the default `myo_sim` source.
 * **`ModelBuilder.from_myo_sim(name, root=None)`** seeds a model with a body composed by `myo_sim.load_spec`, or with a part
   of it (`root="myoarm_r_root"` of `myohand_r` is the hand without the torso). New recipes: `elbow_pose`, `elbow_exo_pose`,
   `finger`, `torso_pose`, `torso_exo_pose`, `challenge_soccer`, `challenge_osl_run`.

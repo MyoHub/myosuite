@@ -23,6 +23,11 @@ import numpy as np
 from gymnasium.envs.registration import WrapperSpec, registry as _gym_registry
 
 from myosuite.core.config import EnvConfig, TaskConfig, check_control_step
+from myosuite.core.model_sources import (
+    DEFAULT_MODEL_SOURCE,
+    get_model_source,
+    model_source_unavailable_reason,
+)
 from myosuite.core.multi_agent_config import MultiAgentTaskConfig
 from myosuite.envs.wrappers import normalize_features
 
@@ -35,6 +40,10 @@ if TYPE_CHECKING:
 _ENV_REGISTRY: dict[str, dict[str, Any]] = {}
 # env_id -> module that registered it; only that module may change its spec
 _REGISTERED_BY: dict[str, str] = {}
+# env_id -> its model source (myosuite.core.model_sources), fixed by the first registration
+_MODEL_SOURCE: dict[str, str] = {}
+# env_id -> why its model source cannot be used (the env is not registered)
+_UNAVAILABLE: dict[str, str] = {}
 # Task kwargs that build a subject's model (myosuite.core.body_scaling); the only
 # ones the mjlab backend forwards to a twin.
 _SUBJECT_KWARGS = ("scales", "total_mass")
@@ -109,6 +118,7 @@ def register_env(
     time_limit: bool = True,
     mjlab_task_kwargs: bool = False,
     models: tuple[str, ...] = (),
+    model_source: str = DEFAULT_MODEL_SOURCE,
     **kwargs: Any,
 ) -> None:
     """Register an environment for the CPU (Gymnasium) path.
@@ -136,11 +146,18 @@ def register_env(
             through ``EnvConfig.task_kwargs`` when rebuilt from the CPU registration.
         models: Body models the task runs on (``EnvConfig.model``, passed to the env
             as its ``model`` kwarg); empty for a task with one fixed model.
+        model_source: The :mod:`~myosuite.core.model_sources` source the env's
+            models come from. If an optional source is not installed or its
+            version does not match, the env is not registered (see
+            :func:`unavailable_envs`). An env of a non-default source gives a
+            ``model_recipe``, which then takes its bodies from that source.
         **kwargs: Additional keyword arguments forwarded to gym.register().
 
     Raises:
         ValueError: If *env_id* is already registered by another module with a
-            different spec.
+            different spec or on another model source, or an env of a non-default
+            source does not give a ``model_recipe``.
+        KeyError: If *model_source* is not a registered source.
 
     Example:
         >>> register_env(
@@ -149,13 +166,39 @@ def register_env(
         ...     max_episode_steps=200,
         ... )
     """
+    required = get_model_source(model_source).required
+    owner = _registering_module()
+    env_kwargs = kwargs.get("kwargs") or {}
+    if model_source != DEFAULT_MODEL_SOURCE:
+        if "model_path" in env_kwargs or "model_recipe" not in env_kwargs:
+            raise ValueError(
+                f"{env_id!r}: an env of model source {model_source!r} builds its model "
+                "from a model_recipe, not from a file."
+            )
+        recipe = f"{model_source}:{env_kwargs['model_recipe']}"
+        kwargs = {**kwargs, "kwargs": {**env_kwargs, "model_recipe": recipe}}
+    previous = _MODEL_SOURCE.get(env_id, model_source)
+    if previous != model_source:
+        raise ValueError(
+            f"{env_id!r} runs on model source {previous!r}; register models of "
+            f"{model_source!r} under a new version suffix."
+        )
+    reason = None if required else model_source_unavailable_reason(model_source)
+    if reason is not None:
+        first_owner = _REGISTERED_BY.get(env_id, owner)
+        if env_id in _gym_registry or first_owner != owner:
+            by = _REGISTERED_BY.get(env_id, "code outside myosuite.core.registry")
+            raise ValueError(f"{env_id!r} is already registered by {by}.")
+        _REGISTERED_BY[env_id] = owner
+        _MODEL_SOURCE[env_id] = model_source
+        _UNAVAILABLE[env_id] = f"model source {model_source!r}: {reason}"
+        return
     kwargs = dict(kwargs)
     kwargs["additional_wrappers"] = _append_default_wrappers(
         kwargs.get("additional_wrappers", ()),
         wrap_mj_instability_termination=wrap_mj_instability_termination,
     )
     gym_max_episode_steps = max_episode_steps if time_limit else None
-    owner = _registering_module()
     existing = _gym_registry.get(env_id)
     same_spec = existing is not None and (
         existing.entry_point == entry_point
@@ -171,6 +214,12 @@ def register_env(
                 f"{env_id!r} is already registered by {first_owner} with a different "
                 f"spec; {owner} must register it under its own env id."
             )
+    if env_id in _UNAVAILABLE and _REGISTERED_BY.get(env_id, owner) != owner:
+        raise ValueError(
+            f"{env_id!r} is already registered by {_REGISTERED_BY[env_id]}."
+        )
+    _UNAVAILABLE.pop(env_id, None)
+    _MODEL_SOURCE[env_id] = model_source
     _ENV_REGISTRY[env_id] = {
         "entry_point": entry_point,
         "max_episode_steps": max_episode_steps,
@@ -194,6 +243,11 @@ def register_env(
         max_episode_steps=gym_max_episode_steps,
         **kwargs,
     )
+
+
+def unavailable_envs() -> dict[str, str]:
+    """Env ids not registered because their model source cannot be used, with why."""
+    return dict(_UNAVAILABLE)
 
 
 def register_task(
@@ -409,6 +463,7 @@ def make_env(
             apply to it (``num_envs > 1`` on the CPU).
         NotImplementedError: If ``features`` are given on the experimental "mjx" backend,
             or ``scales`` / ``total_mass`` to a task that does not take them.
+        ImportError: If the env's model source is not installed or does not match.
 
     Example:
         >>> env = make_env("myoElbowPose1D6MRandom-v0")
@@ -421,6 +476,10 @@ def make_env(
         >>> subject = make_env("myoLegWalk-v0", scales={"femur_r": 1.08}, total_mass=72)
     """
     config = env_id if isinstance(env_id, EnvConfig) else EnvConfig(env_id=env_id)
+    if config.env_id in _UNAVAILABLE:
+        raise ImportError(
+            f"{config.env_id} is not registered: {_UNAVAILABLE[config.env_id]}."
+        )
     # A config edited after construction may hold classes or pairs: normalize again.
     config = dataclasses.replace(config, features=normalize_features(config.features))
     # EnvConfig fields given as keywords; a non-string ``model`` (e.g. an MjModel) stays

@@ -73,6 +73,13 @@ from typing import Any, NamedTuple, TypeAlias
 import numpy as np
 import mujoco
 
+from myosuite.core.model_sources import (
+    DEFAULT_MODEL_SOURCE,
+    active_model_source,
+    load_body_spec,
+    use_model_source,
+)
+
 logger = logging.getLogger(__name__)
 
 _EMPTY_PREFIX_ATTACH_WARNING = (
@@ -178,11 +185,12 @@ def get_recipe(name: str) -> Callable:
     """Return a registered recipe function by name.
 
     Args:
-        name: Recipe name registered via @model_recipe.
+        name: Recipe name registered via @model_recipe, or ``"<source>:<recipe>"``.
 
     Raises:
         KeyError: If the recipe name is not registered.
     """
+    name = name.rpartition(":")[2]
     if name not in _RECIPES:
         raise KeyError(f"Unknown model recipe: {name!r}. Available: {list(_RECIPES)}")
     return _RECIPES[name]
@@ -411,6 +419,9 @@ def myo_sim_body(
 ) -> mujoco.MjSpec:
     """Return a musculoskeletal body composed by ``myo_sim.load_spec``.
 
+    In the recipe of an env on another model source
+    (:mod:`~myosuite.core.model_sources`), that package composes it.
+
     This is the only way a registered env gets its muscles
     (``test_env_bodies_from_myo_sim.py``). myo_sim's XML files are its building blocks:
     what the composer adds to them is missing when a file is loaded directly.
@@ -424,9 +435,7 @@ def myo_sim_body(
     Returns:
         A new, uncompiled spec.
     """
-    import myo_sim  # type: ignore[import-untyped]
-
-    spec = myo_sim.load_spec(name, **load_kwargs)
+    spec = load_body_spec(name, **load_kwargs)
     if root is None:
         return spec
     for key in list(spec.keys):  # poses of the whole model
@@ -934,6 +943,11 @@ class ModelBuilder:
             if frag.spec is not None:
                 # Copy: attaching the same spec again (next build) adds nothing.
                 frag_spec = frag.spec.copy()
+            elif active_model_source() != DEFAULT_MODEL_SOURCE:
+                raise ValueError(
+                    f"Fragment {frag.name!r} comes from {DEFAULT_MODEL_SOURCE}, not "
+                    f"from {active_model_source()}; use ModelBuilder.from_myo_sim."
+                )
             else:
                 composed = _try_myo_sim_compose(frag.name)
                 if composed is not None:
@@ -1167,10 +1181,16 @@ def _recipe_spec(
     paths a recipe may write (the TableTennis furniture meshes), *params* the
     reserved recipe kwargs.
     """
-    with suppress_empty_prefix_attach_warning():
+    source = name.rpartition(":")[0] or DEFAULT_MODEL_SOURCE
+    with suppress_empty_prefix_attach_warning(), use_model_source(source) as bodies:
         spec = (
             spec_fn() if spec_fn is not None else recipe_fn(ModelBuilder()).build_spec()
         )
+        if source != DEFAULT_MODEL_SOURCE and not bodies:
+            raise ValueError(
+                f"Recipe {name!r} takes no body from {source!r} "
+                "(ModelBuilder.from_myo_sim), so it would run on the default models."
+            )
         if edit_fn is not None:
             edit_fn(spec)
     return spec
@@ -1190,7 +1210,8 @@ def build_from_recipe(
     :func:`clear_spec_caches` (or set ``MYOSUITE_SPEC_CACHE=0``).
 
     Args:
-        name: Recipe name registered via @model_recipe.
+        name: Recipe name registered via @model_recipe, or ``"<source>:<recipe>"`` to
+            build it with the bodies of another model source.
         edit_fn: In-place edit of the recipe spec, e.g. the ``edit_fn``
             kwarg of an env; built and cached with the recipe.
         **kwargs: Unused; reserved for future recipe parameterisation.
@@ -1204,7 +1225,7 @@ def build_from_recipe(
     spec = _recipe_spec(
         name,
         get_recipe(name),
-        _SPEC_RECIPES.get(name),
+        _SPEC_RECIPES.get(name.rpartition(":")[2]),
         _cwd(),
         _cache_edit_fn(edit_fn),
         tuple(sorted(kwargs.items())),
