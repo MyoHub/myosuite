@@ -14,6 +14,9 @@ joints and muscles, and their own muscle model: De Groote-Fregly curves, elastic
   exceptions: `myo_sim` keeps them on MuJoCo's muscles.
 - **Tasks on the hand of `myo_sim` 0.2 raise too** when `myo_sim` 0.3 is installed.
 - **Bodies come from `myo_sim.load_spec`** (a `model_recipe`), not from XML files.
+- **Nothing depends on the joint order of one body.** Start poses, targets and motion clips are matched by joint name, or come
+  from `myo_sim.add_posture_keyframes`. A list of numbers in the order of the old body is accepted by MuJoCo without an error
+  if it is too short, and then puts the new body in an impossible pose.
 
 ## Code for the new muscles
 

@@ -354,6 +354,17 @@ def _init_state_from_model(mj_model: Any, *, project_couplings: bool = False) ->
                 float(x) for x in quat2mat(np.asarray(rot)) @ np.asarray(kqvel[3:6])
             )
 
+    if (mj_model.jnt_type == _mj.mjtJoint.mjJNT_BALL).any():
+        # A ball joint has no scalar position: mjlab takes the spec's own keyframe.
+        return EntityCfg.InitialStateCfg(
+            pos=pos,
+            rot=rot,
+            lin_vel=lin_vel,
+            ang_vel=ang_vel,
+            joint_pos=None,
+            joint_vel={".*": 0.0},
+        )
+
     # Per-joint positions for all non-free joints. Keys are anchored regexes,
     # because mjlab matches them as such (``knee_angle_r`` alone also hits
     # ``knee_angle_rotation2_r``).

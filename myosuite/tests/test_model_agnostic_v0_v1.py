@@ -132,6 +132,9 @@ def test_envs_step_the_muscles_of_their_body(
         n_elastic = int((model.actuator_user[:, 0] == 1.0).sum())
         assert (data.userdata[:n_elastic] > 0.0).all()
         fibres = data.userdata[:n_elastic].copy()
+        # A relaxed muscle pulls with more than its maximum only in an impossible pose.
+        own = model.actuator_user[:, 0] > 0.0
+        assert (np.abs(data.actuator_force) < model.actuator_user[:, 1])[own].all()
         env.step(env.action_space.sample())
         assert np.isfinite(data.qpos).all()
         assert (data.userdata[:n_elastic] != fibres).any()
