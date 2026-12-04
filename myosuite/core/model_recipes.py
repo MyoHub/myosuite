@@ -34,9 +34,6 @@ escape hatch.
 |                  | (mass, condim) + table/paddle/ | contact zone sites               |
 |                  | net mesh bodies                |                                  |
 +------------------+--------------------------------+----------------------------------+
-| relocate         | arm fragment + box object      | static table, bin mocap body,    |
-|                  | (mass, condim)                 | slide joints on object           |
-+------------------+--------------------------------+----------------------------------+
 
 Arm recipes
 -----------
@@ -1861,32 +1858,41 @@ def _challenge_tabletennis(b: ModelBuilder) -> ModelBuilder:  # noqa: ARG001
     )
 
 
+def _relocate_arm() -> mujoco.MjSpec:
+    """``myoarm_r`` with its shoulder where the table and the targets expect it."""
+    # The small hand bones of this task always had this least inertia.
+    spec = myo_sim_body("myoarm_r", inertia_floor=1e-4)
+    root = spec.body("Full Body")
+    root.pos = [-0.0499037551, -0.0058771936, 0.9045848540]
+    root.quat = [0.9987141450, -0.0017145750, 0.0501492250, -0.0072230250]
+    for pair in list(spec.pairs):
+        spec.delete(pair)
+    torso = [root]
+    while torso:  # it only carries muscles here, nothing collides with it
+        body = torso.pop()
+        for geom in body.geoms:
+            geom.contype = geom.conaffinity = 0
+        torso += [child for child in body.bodies if child.name != "myoarm_r_root"]
+    return spec
+
+
 @model_recipe("challenge_relocate")
 def _challenge_relocate(b: ModelBuilder) -> ModelBuilder:
-    """MyoChallenge Relocate: arm + a free-floating object to manipulate.
+    """MyoChallenge Relocate: arm, table, object and bin."""
+    from myosuite.utils.asset_path_resolver import resolve_model_xml_path
 
-    Natively composed: arm fragment + cube object (mass 50–300 g range;
-    recipe uses the nominal 100 g, condim 4).
-
-    Gaps vs the full challenge XML:
-        - Static table geometry (box) — a mocap/static body not a freejoint
-        - Target bin (4-wall mocap body) — need apply_transform
-        - Slide joints on object (original XML uses 6 separate slide/hinge
-          joints rather than a freejoint) — affects joint indexing
-        - Human body mesh (human_lowpoly_norighthand.stl)
-
-    The box here uses a freejoint for simplicity; replicate the original
-    six-DOF joint setup with apply_transform if exact parity is needed.
-    """
-    return b.attach_fragment("arm").add_free_body(
-        "object",
-        pos=[0.0, -0.25, 0.95],
-        geom_type=mujoco.mjtGeom.mjGEOM_BOX,
-        geom_size=[0.0284, 0.0284, 0.0284],
-        rgba=[0.5, 0.2, 0.7, 1.0],
-        mass=0.1,
-        condim=4,
+    scene = mujoco.MjSpec.from_file(
+        str(resolve_model_xml_path(_ASSETS / "arm" / "relocate_scene.xml"))
     )
+    keys = [np.array(key.qpos) for key in scene.keys]
+    for key in list(scene.keys):
+        scene.delete(key)
+    spec = _relocate_arm()
+    with suppress_empty_prefix_attach_warning():
+        spec.attach(scene, prefix="", suffix="", frame=spec.worldbody.add_frame())
+    for qpos in keys:
+        spec.add_key(qpos=qpos)
+    return b.from_spec(spec)
 
 
 # ---------------------------------------------------------------------------

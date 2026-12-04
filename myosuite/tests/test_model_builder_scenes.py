@@ -566,16 +566,9 @@ def test_challenge_tabletennis_table_is_horizontal():
 
 
 def test_challenge_relocate_recipe_object_mass():
-    """challenge_relocate recipe: object has the correct 100 g mass."""
-    import mujoco
+    """challenge_relocate recipe: the object weighs 184 g."""
     import myosuite.core.model_recipes  # noqa: F401
     from myosuite.core.model_builder import build_from_recipe
 
-    try:
-        model, _ = build_from_recipe("challenge_relocate")
-    except FileNotFoundError:
-        pytest.skip("arm fragment not found; myo_sim not installed")
-
-    bid = mujoco.mj_name2id(model, mujoco.mjtObj.mjOBJ_BODY, "object")
-    assert bid >= 0
-    assert model.body_mass[bid] == pytest.approx(0.1, abs=1e-4)
+    model, _ = build_from_recipe("challenge_relocate")
+    assert model.body("Object").mass[0] == pytest.approx(0.1836, abs=1e-4)

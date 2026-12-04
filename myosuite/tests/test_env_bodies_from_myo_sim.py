@@ -58,11 +58,6 @@ EXCEPTIONS: dict[str, tuple[str, ...]] = {
         "myoLegStandRandom-v0",
         "myoLegWalk-v0",
     ),
-    "arm on hand-written muscle origins": (
-        "myoChallengeRelocateP1-v0",
-        "myoChallengeRelocateP2-v0",
-        "myoChallengeRelocateP2eval-v0",
-    ),
 }
 
 _SCRIPT = """
