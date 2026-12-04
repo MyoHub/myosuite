@@ -12,6 +12,7 @@ parameters of their own muscle model in ``actuator_user`` and compute the forces
 from __future__ import annotations
 
 import functools
+import importlib.util
 
 import mujoco
 import numpy as np
@@ -62,13 +63,39 @@ def lacks_muscle_records(model: mujoco.MjModel) -> bool:
     return names not in _muscles_of_small_models()
 
 
+# Finger muscles that myo_sim 0.3 renamed and refitted.
+_FINGER_MUSCLES_OF_0_2 = frozenset(
+    f"{muscle}{digit}" for muscle in ("RI", "LU_RB", "UI_UB") for digit in range(2, 6)
+)
+
+
+def has_hand_of_myo_sim_0_2(model: mujoco.MjModel) -> bool:
+    """Whether *model* has the hand of ``myo_sim`` 0.2 (not a MuscleMimic body)."""
+    names = {model.actuator(i).name.split("/")[-1] for i in range(model.nu)}
+    return _FINGER_MUSCLES_OF_0_2 <= {name.removesuffix("_r") for name in names} and (
+        not any(name.endswith("_left") for name in names)
+    )
+
+
+def _has_later_myo_sim() -> bool:
+    """Whether ``myo_sim`` 0.3 or later is installed, with muscles of its own."""
+    return importlib.util.find_spec("myo_sim.build.compliant") is not None
+
+
 def check_muscle_model(model: mujoco.MjModel) -> None:
     """Raise if MuJoCo's muscles would silently replace those of *model*'s body.
 
     Raises:
         NotImplementedError: If the body has the muscles of a later ``myo_sim``.
-        ValueError: If it was loaded from an XML file of such a ``myo_sim``.
+        ValueError: If it was loaded from an XML file of such a ``myo_sim``, or if such a
+            ``myo_sim`` is installed and the body has the hand of ``myo_sim`` 0.2.
     """
+    if has_hand_of_myo_sim_0_2(model) and _has_later_myo_sim():
+        raise ValueError(
+            "This task runs on the hand of myo_sim 0.2 and is not adapted to the "
+            "bodies of the installed myo_sim 0.3. Install myo-sim 0.2, or use a newer version "
+            "of the task."
+        )
     if has_muscle_records(model):
         raise NotImplementedError(
             "This body comes with the muscle model of myo_sim 0.3, which this MyoSuite "

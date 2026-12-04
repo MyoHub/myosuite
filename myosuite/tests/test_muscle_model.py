@@ -12,7 +12,9 @@ import types
 import mujoco
 import pytest
 
+from myosuite import make_env
 from myosuite.core.model_builder import build_from_recipe, myo_sim_body
+from myosuite.physics import muscle_model
 from myosuite.physics.muscle_model import check_muscle_model
 
 pytestmark = pytest.mark.tier1
@@ -36,24 +38,49 @@ def test_muscles_of_a_later_myo_sim_raise() -> None:
         check_muscle_model(_elbow(records=True))
 
 
-def test_file_of_a_later_myo_sim_raises(monkeypatch: pytest.MonkeyPatch) -> None:
-    hand = myo_sim_body("myohand_r", "myoarm_r_root").compile()
-    elbow = _elbow(records=False)
-    names = {model.actuator(i).name for model in (hand, elbow) for i in range(model.nu)}
-    later = types.ModuleType("myo_sim.build.compliant")
-    later.load_table = lambda: {
-        "passive": {name.removesuffix("_r"): {} for name in names}
+@pytest.fixture
+def later_myo_sim(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A ``myo_sim`` with its own muscles for the legs, the hand and the elbow."""
+    bodies = [myo_sim_body(name) for name in ("myolegs", "myohand_r", "myoelbow")]
+    names = {a.name.removesuffix("_r") for spec in bodies for a in spec.actuators}
+    module = types.ModuleType("myo_sim.build.compliant")
+    module.load_table = lambda: {
+        "passive": {name.removesuffix("_l"): {} for name in names}
     }
-    monkeypatch.setitem(sys.modules, "myo_sim.build.compliant", later)
+    monkeypatch.setitem(sys.modules, "myo_sim.build.compliant", module)
+    monkeypatch.setattr(muscle_model, "_has_later_myo_sim", lambda: True)
+
+
+def test_file_of_a_later_myo_sim_raises(later_myo_sim: None) -> None:
     with pytest.raises(ValueError, match="from_myo_sim"):
-        check_muscle_model(hand)
-    check_muscle_model(elbow)  # a small model that keeps MuJoCo's muscles
+        check_muscle_model(myo_sim_body("myolegs").compile())
+    check_muscle_model(_elbow(records=False))  # it keeps MuJoCo's muscles
+
+
+@pytest.mark.parametrize(
+    "env_id",
+    [
+        "myoChallengeBaodingP1-v1",
+        "myoChallengeBimanual-v0",
+        "myoChallengeDieReorientP1-v0",
+        "myoHandKeyTurnFixed-v0",
+        "myoHandObjHoldFixed-v0",
+        "myoHandPenTwirlFixed-v0",
+        "myoFatiHandKeyTurnFixed-v0",
+    ],
+)
+def test_tasks_on_the_old_hand_raise(env_id: str, later_myo_sim: None) -> None:
+    """They would run, and old policies would load, on a hand without its muscles."""
+    with pytest.raises(ValueError, match="hand of myo_sim 0.2"):
+        make_env(env_id)
+
+
+def test_musclemimic_body_passes(later_myo_sim: None) -> None:
+    pytest.importorskip("musclemimic_models")
+    make_env("myoMimicBimanual-v0").close()
 
 
 def test_make_env_checks_the_body(monkeypatch: pytest.MonkeyPatch) -> None:
-    from myosuite import make_env
-    from myosuite.physics import muscle_model
-
     monkeypatch.setattr(muscle_model, "has_muscle_records", lambda model: True)
     with pytest.raises(NotImplementedError):
         make_env("myoElbowPose1D6MRandom-v0")
