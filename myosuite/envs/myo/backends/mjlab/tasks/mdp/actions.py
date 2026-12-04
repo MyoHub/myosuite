@@ -51,12 +51,11 @@ from myosuite.envs.muscle_stages import (
     warn_order_clash,
 )
 from myosuite.terms.base_action import (
-    DEFAULT_BUCHANAN_SHAPE_A,
+    ActionTransform,
     MotorNoiseCfg,
-    MuscleExcitationMode,
-    apply_muscle_excitation,
+    action_transform_range,
+    resolve_action_transform,
     sample_motor_noise,
-    validate_muscle_excitation,
 )
 
 if TYPE_CHECKING:
@@ -164,11 +163,11 @@ class MyoActionCfg(ActionTermCfg):
     Attributes:
         normalize_act: CPU ``normalize_act`` (normalized action space).
         action_range: Normalized action space bounds.
-        muscle_excitation: Muscle action map: ``"sigmoid"``, ``"buchanan"`` or
-            ``"linear"``. ``None`` derives it from *muscle_sigmoid*.
-        buchanan_shape_A: Curvature ``A`` of the ``"buchanan"`` map.
-        muscle_sigmoid: Legacy switch: ``True`` selects ``"sigmoid"``, ``False``
-            ``"linear"`` (used when *muscle_excitation* is ``None``).
+        action_transform: Name or callable of the muscle action transform (see
+            :mod:`myosuite.terms.base_action`). ``None`` derives it from
+            *muscle_sigmoid*.
+        muscle_sigmoid: ``True`` selects the ``"sigmoid"`` action transform, ``False``
+            ``"linear"`` (used when *action_transform* is ``None``).
         muscle_fatigue: Apply the 3CC-r fatigue model to muscle ctrl.
         fatigue_reset_vec: CPU ``fatigue_reset_vec``: fatigued fraction ``MF``
             of each muscle at every reset (``None``: start fresh).
@@ -189,8 +188,7 @@ class MyoActionCfg(ActionTermCfg):
 
     normalize_act: bool = True
     action_range: tuple[float, float] = (-1.0, 1.0)
-    muscle_excitation: MuscleExcitationMode | None = None
-    buchanan_shape_A: float = DEFAULT_BUCHANAN_SHAPE_A
+    action_transform: str | ActionTransform | None = None
     muscle_sigmoid: bool = True
     muscle_fatigue: bool = False
     fatigue_reset_vec: tuple[float, ...] | None = None
@@ -201,16 +199,16 @@ class MyoActionCfg(ActionTermCfg):
     excitation_stages: tuple[Callable[[], ExcitationStage], ...] = ()
 
     def __post_init__(self) -> None:
-        validate_muscle_excitation(self.excitation_mode, self.buchanan_shape_A)
-        if self.muscle_excitation is not None and not self.normalize_act:
-            raise ValueError("muscle_excitation needs normalize_act=True.")
+        resolve_action_transform(self.effective_action_transform)
+        if self.action_transform is not None and not self.normalize_act:
+            raise ValueError("action_transform needs normalize_act=True.")
 
     @property
-    def excitation_mode(self) -> MuscleExcitationMode:
-        """The effective muscle map: *muscle_excitation*, else from *muscle_sigmoid*."""
-        return self.muscle_excitation or (
-            "sigmoid" if self.muscle_sigmoid else "linear"
-        )
+    def effective_action_transform(self) -> str | ActionTransform:
+        """*action_transform*, else the transform *muscle_sigmoid* selects."""
+        if self.action_transform is not None:
+            return self.action_transform
+        return "sigmoid" if self.muscle_sigmoid else "linear"
 
     def build(self, env: ManagerBasedRlEnv) -> MyoAction:
         return MyoAction(self, env)
@@ -261,6 +259,9 @@ class MyoAction(ActionTerm):
             [i for i, d in enumerate(dyn_type) if d == mujoco.mjtDyn.mjDYN_MUSCLE]
         )
         self._has_activation = int(model.actuator_actnum[ctrl_ids].sum()) > 0
+        transform = cfg.effective_action_transform
+        self._transform = resolve_action_transform(transform)
+        self._transform_range = action_transform_range(transform)
         ctrl_range = torch.as_tensor(
             model.actuator_ctrlrange[ctrl_ids], dtype=torch.float32, device=self.device
         )
@@ -304,19 +305,16 @@ class MyoAction(ActionTerm):
         a_lo, a_hi = self.cfg.action_range
         if self.cfg.normalize_act:
             ctrl = torch.clamp(actions, a_lo, a_hi)
-            if self._has_activation and self.cfg.excitation_mode != "sigmoid":
+            if self._has_activation and self._transform_range != (-1.0, 1.0):
                 ctrl[:, self._muscle_cols] = torch.clamp(
-                    actions[:, self._muscle_cols], 0.0, 1.0
+                    actions[:, self._muscle_cols], *self._transform_range
                 )
         else:
             ctrl = torch.clamp(actions, self._ctrl_lo, self._ctrl_hi)
 
         if self.cfg.normalize_act and self._has_activation:
-            ctrl[:, self._muscle_cols] = apply_muscle_excitation(
-                ctrl[:, self._muscle_cols],
-                torch,
-                mode=self.cfg.excitation_mode,
-                shape_A=self.cfg.buchanan_shape_A,
+            ctrl[:, self._muscle_cols] = self._transform(
+                ctrl[:, self._muscle_cols], torch
             )
         elif self.cfg.normalize_act:
             ctrl = self._ctrl_lo + (ctrl - a_lo) / (a_hi - a_lo) * (

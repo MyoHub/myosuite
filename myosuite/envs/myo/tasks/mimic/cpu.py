@@ -27,6 +27,7 @@ from myosuite.integrations.musclemimic.fullbody_model import (
 )
 from myosuite.integrations.musclemimic.model_versions import resolve_models_version
 from myosuite.physics.quat import quat_yaw
+from myosuite.terms.base_action import action_transform_range
 from myosuite.terms.base_obs import joint_pos_obs, joint_vel_obs, muscle_act_obs
 from myosuite.terms.mimic_obs import resolve_mimic_site_ids
 from myosuite.terms.mimic_reward import (
@@ -69,8 +70,8 @@ class _MuscleMimicTrackingEnv(_MuscleMimicCpuBase):
     - obs ``[qpos, qvel * ctrl_dt, act, site_pos, site_target, site_target - site_pos]``
       (mjlab terms ``qpos``, ``qvel``, ``act`` and ``mimic_site_*``);
     - reward ``exp(-tracking_reward_scale * mean site error)`` (variant config);
-    - muscle ctrl ``self._map_muscle_excitation(action)`` (``sigmoid`` by default
-      as on mjlab, or ``buchanan`` when opted in);
+    - muscle ctrl ``self._apply_action_transform(action)`` (the ``sigmoid`` action
+      transform by default, as on mjlab);
     - each episode's targets are the tracked sites of one random posture on the
       joint couplings (:func:`~myosuite.utils.reach_workspace.reachable_postures`),
       so the model can match them exactly.
@@ -88,7 +89,7 @@ class _MuscleMimicTrackingEnv(_MuscleMimicCpuBase):
             ``mimic_target_high`` are passed.
     """
 
-    supports_muscle_excitation = True
+    supports_action_transform = True
 
     def __init__(
         self,
@@ -122,7 +123,7 @@ class _MuscleMimicTrackingEnv(_MuscleMimicCpuBase):
         self._setup_spaces()
 
     def _setup_spaces(self) -> None:
-        if self.muscle_excitation == "sigmoid":
+        if action_transform_range(self.action_transform) == (-1.0, 1.0):
             # Legacy space: raw actions on the ctrl range, sigmoid-mapped unclipped.
             ctrl = self.model.actuator_ctrlrange.astype(np.float32)
             self.action_space = spaces.Box(
@@ -173,16 +174,16 @@ class _MuscleMimicTrackingEnv(_MuscleMimicCpuBase):
     def step(
         self, action: np.ndarray, **kwargs: Any
     ) -> tuple[np.ndarray, float, bool, bool, dict[str, Any]]:
-        """Advance one control step with excitation-mapped muscle controls.
+        """Advance one control step with action-transformed muscle controls.
 
         Args:
-            action: Policy action mapped via ``self._map_muscle_excitation``.
+            action: Policy action mapped by the action transform.
             **kwargs: Ignored compatibility kwargs.
 
         Returns:
             Tuple of (obs, reward, terminated, truncated, info).
         """
-        self.data.ctrl[:] = self._map_muscle_excitation(action)
+        self.data.ctrl[:] = self._apply_action_transform(action)
         self._step_physics()
         self._accessor = CpuEnvAccessor(self.model, self.data, self._ctrl_dt)
         obs_dict = self._get_obs_dict(self._accessor)

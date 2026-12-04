@@ -28,7 +28,7 @@ class LegReachEnvV0(CtrlStageHost, MyoGymnasiumEnv, EzPickle):
     Migrated from walk_v0.ReachEnvV0 (BaseV0). Same obs/reward contract.
     """
 
-    supports_muscle_excitation = True
+    supports_action_transform = True
 
     DEFAULT_OBS_KEYS = ["qpos", "qvel", "tip_pos", "reach_err"]
     DEFAULT_RWD_KEYS_AND_WEIGHTS = {
@@ -130,7 +130,7 @@ class LegReachEnvV0(CtrlStageHost, MyoGymnasiumEnv, EzPickle):
             np.float64
         )
         if self.model.na > 0 and self.normalize_act:
-            ctrl[self._muscle_act_ind] = self._map_muscle_excitation(
+            ctrl[self._muscle_act_ind] = self._apply_action_transform(
                 ctrl[self._muscle_act_ind]
             )
         elif self.normalize_act and self.model.nu > 0:

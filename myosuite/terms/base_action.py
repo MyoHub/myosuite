@@ -5,41 +5,48 @@
 
 """Action term functions and mjlab ActionTerm for MyoSuite environments.
 
-Action Normalisation
---------------------
-All MyoSuite muscle environments use the **sigmoid action normalisation** by
-default (``normalize_act=True``, ``muscle_excitation="sigmoid"``).  Policy output
-is expected in ``[-1, 1]`` and is mapped to muscle excitation in ``(0, 1)`` via::
+Terminology
+-----------
+*action*: what the policy outputs.  *action transform*: the function from the
+action to the excitation.  *excitation*: the command in ``[0, 1]`` written to
+``ctrl``.  *activation*: the muscle state ``data.act`` that MuJoCo's activation
+dynamics compute from the excitation.
+
+Action transforms
+-----------------
+All MyoSuite muscle environments use the **sigmoid** action transform by
+default (``normalize_act=True``, ``action_transform="sigmoid"``).  The action is
+expected in ``[-1, 1]`` and is mapped to an excitation in ``(0, 1)`` via::
 
     excitation = 1 / (1 + exp(-5 * (action - 0.5)))
 
-The sigmoid is centred at 0.5, so a policy output of **-1** maps to about 0.06%
-excitation, **0** to about 7.6% and **+1** to about 92.4%: full (100%)
-excitation is never reached.  This is the legacy MyoSuite mapping.
+The sigmoid is centred at 0.5, so an action of **-1** gives about 0.06%
+excitation, **0** about 7.6% and **+1** about 92.4%: full (100%)
+excitation is never reached.  This is the legacy MyoSuite transform.
 
-**Opt-in Buchanan map.**  ``muscle_excitation="buchanan"`` (Buchanan et al. 2004,
-*J. Appl. Biomech.* 20:367-395; Lloyd & Besier 2003, *J. Biomech.* 36:765-776)
-expects muscle actions in ``[0, 1]`` (the MVC-normalised neural command) and maps
-them via::
+``action_transform="buchanan"`` (Buchanan et al. 2004, *J. Appl. Biomech.*
+20:367-395; Lloyd & Besier 2003, *J. Biomech.* 36:765-776) expects muscle
+actions in ``[0, 1]`` (the MVC-normalised neural command) and maps them via::
 
     excitation = (exp(A * clip(action, 0, 1)) - 1) / (exp(A) - 1),   A = -2.0
 
-so **0** is exact rest and **+1** is exact 100% excitation.
-``muscle_excitation="linear"`` clips ``[0, 1]`` directly.  The opt-in changes the
-muscle part of ``action_space`` to ``[0, 1]``; policies trained with one map
-must be deployed with the same map.
+so **0** is exact rest and **+1** is exact full excitation.  ``"linear"`` clips
+the action to ``[0, 1]``.  Any callable ``fn(action, xp) -> excitation`` is a
+valid transform too (it receives the muscle action in ``[0, 1]``), for example
+``functools.partial(buchanan_excitation, shape_A=-1.5)``.  Every transform other
+than the sigmoid changes the muscle part of ``action_space`` to ``[0, 1]``;
+a policy must be deployed with the transform it was trained with.
 
 **Action space vs. ctrl range**: when ``normalize_act=True`` the declared
 ``action_space`` is ``Box([-1, 1]^n)`` (sigmoid), but the underlying
 ``model.actuator_ctrlrange`` is ``[0, 1]^n``.  If you switch ``normalize_act=False``
 at inference time or load a pre-trained policy trained with a different setting,
 excitations will be wrong.  Always check ``env.normalize_act`` and
-``env.muscle_excitation`` before deploying a policy.
+``env.action_transform`` before deploying a policy.
 
-``buchanan_excitation``, ``sigmoid_muscle_activation``, and
-``muscle_normalize_action`` are backend-agnostic and use
-``accessor.array_module()`` so they run identically on CPU (numpy), MJX
-(jax.numpy), and mjlab (torch).
+The transforms are backend-agnostic and use an array module ``xp`` so they run
+identically on CPU (numpy), MJX (jax.numpy), and mjlab (torch);
+``muscle_normalize_action`` takes it from ``accessor.array_module()``.
 
 Motor noise
 -----------
@@ -53,131 +60,159 @@ the action -> excitation mapping and before fatigue; see
 
 from __future__ import annotations
 
+import functools
 import math
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any, Literal, cast
+from typing import TYPE_CHECKING, Any, TypeAlias
 
 import numpy as np
 
 if TYPE_CHECKING:
     from myosuite.core.protocols import EnvAccessor
 
-DEFAULT_BUCHANAN_SHAPE_A: float = -2.0
-MuscleExcitationMode = Literal["buchanan", "sigmoid", "linear"]
-MUSCLE_EXCITATION_MODES: tuple[str, ...] = ("buchanan", "sigmoid", "linear")
+ActionTransform: TypeAlias = Callable[[Any, Any], Any]
+"""``fn(action, xp) -> excitation`` for an array module *xp*."""
 
 
-def validate_muscle_excitation(
-    mode: str = "sigmoid",
-    shape_A: float = DEFAULT_BUCHANAN_SHAPE_A,
-) -> tuple[MuscleExcitationMode, float]:
-    """Validate *mode* and *shape_A* for muscle excitation mapping."""
-    if mode not in MUSCLE_EXCITATION_MODES:
-        raise ValueError(
-            f"muscle_excitation must be one of {MUSCLE_EXCITATION_MODES}, got {mode!r}."
-        )
-    a = float(shape_A)
-    if not (math.isfinite(a) and -5.0 <= a <= 5.0):
-        raise ValueError(
-            f"buchanan_shape_A must be finite in [-5, 5], got {shape_A!r}."
-        )
-    return cast(MuscleExcitationMode, mode), a
+def buchanan_excitation(action: Any, xp: Any, shape_A: float = -2.0) -> Any:
+    """Apply Buchanan et al. (2004) exponential twitch saturation ``[0, 1] -> [0, 1]``.
 
-
-def buchanan_excitation(
-    action: Any,
-    xp: Any,
-    shape_A: float = DEFAULT_BUCHANAN_SHAPE_A,
-) -> Any:
-    """Apply Buchanan et al. (2004) exponential twitch-saturation ``[0, 1] -> [0, 1]``.
-
-    Maps a normalised neural command / sEMG envelope ``e = clip(action, 0, 1)``
-    to muscle excitation ``(exp(A * e) - 1) / (exp(A) - 1)`` with exact
-    endpoints ``0 -> 0`` and ``1 -> 1``.
+    Maps a normalised neural command ``e = clip(action, 0, 1)`` to the excitation
+    ``(exp(A * e) - 1) / (exp(A) - 1)`` with exact endpoints ``0 -> 0`` and ``1 -> 1``.
 
     Args:
-        action: Pre-excitation neural command array in ``[0, 1]``.
+        action: Neural command array in ``[0, 1]``.
         xp: Array module (``numpy``, ``jax.numpy``, or ``torch``).
-        shape_A: Nonlinear curvature parameter ``A`` (default ``-2.0``; linear as ``A -> 0``).
+        shape_A: Curvature ``A`` (linear as ``A -> 0``).
 
     Returns:
-        Muscle excitation array in ``[0, 1]``, matching the dtype/shape of *action*.
+        Excitation array in ``[0, 1]``, matching the shape of *action*.
     """
-    _, a = validate_muscle_excitation("buchanan", shape_A)
     e = xp.clip(action, 0.0, 1.0)
-    if abs(a) < 1e-6:
+    if abs(shape_A) < 1e-6:
         return e
-    denom = math.expm1(a)
-    return xp.clip(xp.expm1(a * e) / denom, 0.0, 1.0)
+    return xp.clip(xp.expm1(shape_A * e) / math.expm1(shape_A), 0.0, 1.0)
 
 
-def inverse_buchanan_excitation(
-    excitation: Any,
-    xp: Any,
-    shape_A: float = DEFAULT_BUCHANAN_SHAPE_A,
-) -> Any:
+def inverse_buchanan_excitation(excitation: Any, xp: Any, shape_A: float = -2.0) -> Any:
     """Exact inverse of :func:`buchanan_excitation`, mapping ``u in [0, 1] -> e in [0, 1]``.
 
     Args:
         excitation: Muscle excitation array in ``[0, 1]``.
         xp: Array module (``numpy``, ``jax.numpy``, or ``torch``).
-        shape_A: Nonlinear curvature parameter ``A`` passed to :func:`buchanan_excitation`.
+        shape_A: Curvature ``A`` passed to :func:`buchanan_excitation`.
 
     Returns:
-        Pre-saturation neural command envelope ``e in [0, 1]``.
+        Neural command ``e in [0, 1]``.
     """
-    _, a = validate_muscle_excitation("buchanan", shape_A)
     u = xp.clip(excitation, 0.0, 1.0)
-    if abs(a) < 1e-6:
+    if abs(shape_A) < 1e-6:
         return u
-    return xp.clip(xp.log1p(u * math.expm1(a)) / a, 0.0, 1.0)
+    return xp.clip(xp.log1p(u * math.expm1(shape_A)) / shape_A, 0.0, 1.0)
+
+
+def linear_excitation(action: Any, xp: Any) -> Any:
+    """Clip the action to the excitation range ``[0, 1]``."""
+    return xp.clip(action, 0.0, 1.0)
 
 
 def sigmoid_muscle_activation(action: Any, xp: Any) -> Any:
-    """Apply the legacy MyoSuite sigmoid muscle mapping ``[-1, 1] -> (0, 1)``.
+    """Apply the canonical MyoSuite sigmoid muscle mapping.
 
     Args:
         action: Input activation-like array.
-        xp: Array module (`numpy`, `jax.numpy`, or `torch`).
+        xp: Array module (``numpy``, ``jax.numpy``, or ``torch``).
 
     Returns:
-        Array with element-wise ``1 / (1 + exp(-5 * (a - 0.5)))``.
+        Muscle excitation in ``(0, 1)`` using ``1 / (1 + exp(-5 * (a - 0.5)))``.
     """
     return 1.0 / (1.0 + xp.exp(-5.0 * (action - 0.5)))
 
 
-def apply_muscle_excitation(
-    action: Any,
-    xp: Any,
-    mode: str = "sigmoid",
-    shape_A: float = DEFAULT_BUCHANAN_SHAPE_A,
-) -> Any:
-    """Map raw policy muscle commands to excitations in ``[0, 1]``."""
-    m, a = validate_muscle_excitation(mode, shape_A)
-    if m == "buchanan":
-        return buchanan_excitation(action, xp, shape_A=a)
-    if m == "sigmoid":
-        return sigmoid_muscle_activation(action, xp)
-    return xp.clip(action, 0.0, 1.0)
+ACTION_TRANSFORMS: dict[str, ActionTransform] = {
+    "sigmoid": sigmoid_muscle_activation,
+    "linear": linear_excitation,
+    "buchanan": buchanan_excitation,
+}
+
+
+def resolve_action_transform(transform: str | ActionTransform) -> ActionTransform:
+    """Look up an action transform by name, or check a callable.
+
+    A callable is probed on the ends of its input range
+    (:func:`action_transform_range`), so an invalid one fails when the env is built.
+
+    Args:
+        transform: A key of :data:`ACTION_TRANSFORMS`, or ``fn(action, xp) -> excitation``.
+
+    Returns:
+        The transform function.
+
+    Raises:
+        ValueError: If the name is unknown, or the output on the ends of the input
+            range is not finite, not in ``[0, 1]`` or not of the input's shape.
+        TypeError: If *transform* is neither a name nor a callable.
+    """
+    if isinstance(transform, str):
+        if transform not in ACTION_TRANSFORMS:
+            raise ValueError(
+                f"action_transform must be one of {sorted(ACTION_TRANSFORMS)} or a "
+                f"callable fn(action, xp), got {transform!r}."
+            )
+        return ACTION_TRANSFORMS[transform]
+    if not callable(transform):
+        raise TypeError(
+            f"action_transform must be a name or a callable, got {type(transform).__name__}."
+        )
+    lo, hi = action_transform_range(transform)
+    probe = np.linspace(lo, hi, 5)
+    try:
+        with np.errstate(all="ignore"):
+            out = np.asarray(transform(probe, np), dtype=np.float64)
+    except (ArithmeticError, TypeError) as e:
+        raise ValueError(
+            f"action_transform {transform!r} failed on {probe}: {e}"
+        ) from e
+    if (
+        out.shape != probe.shape
+        or not np.isfinite(out).all()
+        or ((out < 0.0) | (out > 1.0)).any()
+    ):
+        raise ValueError(
+            f"action_transform {transform!r} must return finite excitations in [0, 1] "
+            f"of the input's shape; got {out} for {probe}."
+        )
+    return transform
+
+
+def action_transform_range(transform: str | ActionTransform) -> tuple[float, float]:
+    """Range of the actions a transform takes: ``(-1, 1)`` for the sigmoid.
+
+    Every other transform, including a custom callable, receives the muscle action
+    in ``(0, 1)``.
+    """
+    fn = ACTION_TRANSFORMS.get(transform) if isinstance(transform, str) else transform
+    while isinstance(fn, functools.partial):
+        fn = fn.func
+    return (-1.0, 1.0) if fn is sigmoid_muscle_activation else (0.0, 1.0)
 
 
 def normalized_action_bounds(
     model: Any,
     *,
     normalize_act: bool = True,
-    muscle_excitation: str = "sigmoid",
+    action_transform: str | ActionTransform = "sigmoid",
     n_actuators: int | None = None,
 ) -> tuple[np.ndarray, np.ndarray]:
     """Compute float32 ``(act_low, act_high)`` action-space bounds for *model*.
 
-    When ``normalize_act=True``, non-muscle actuators use ``[-1, 1]`` while
-    muscle actuators (``mjDYN_MUSCLE``) use ``[0, 1]`` for ``"buchanan"`` /
-    ``"linear"`` and ``[-1, 1]`` for legacy ``"sigmoid"``.
+    When ``normalize_act=True``, non-muscle actuators use ``[-1, 1]`` and muscle
+    actuators (``mjDYN_MUSCLE``) use the input range of *action_transform*.
     """
     import mujoco  # noqa: PLC0415
 
-    m, _ = validate_muscle_excitation(muscle_excitation)
+    lo, hi = action_transform_range(action_transform)
     n = int(model.nu) if n_actuators is None else int(n_actuators)
     if not normalize_act:
         return (
@@ -186,39 +221,31 @@ def normalized_action_bounds(
         )
     low = -np.ones(n, dtype=np.float32)
     high = np.ones(n, dtype=np.float32)
-    if m != "sigmoid" and n > 0:
-        is_muscle = model.actuator_dyntype[:n] == int(mujoco.mjtDyn.mjDYN_MUSCLE)
-        low[is_muscle] = 0.0
+    is_muscle = model.actuator_dyntype[:n] == int(mujoco.mjtDyn.mjDYN_MUSCLE)
+    low[is_muscle], high[is_muscle] = lo, hi
     return low, high
 
 
-def muscle_normalize_action(
-    accessor: EnvAccessor,
-    action: Any,
-    mode: str = "sigmoid",
-    shape_A: float = DEFAULT_BUCHANAN_SHAPE_A,
-    **kwargs: Any,
-) -> Any:
-    """Map policy muscle actions to muscle excitation in ``[0, 1]``.
+def muscle_normalize_action(accessor: EnvAccessor, action: Any, **kwargs: Any) -> Any:
+    """Map policy actions from [-1, 1] to muscle excitation in [0, 1] via sigmoid.
 
     Uses ``accessor.array_module()`` so the same implementation runs on CPU
-    (numpy), MJX (jax.numpy), and mjlab (torch). Defaults to
-    the legacy ``1 / (1 + exp(-5 * (a - 0.5)))`` curve; pass ``mode="buchanan"``
-    for :func:`buchanan_excitation` (``[0, 1] -> [0, 1]`` with ``A = -2.0``).
+    (numpy), MJX (jax.numpy), and mjlab (torch).
+
+    The sigmoid ``σ(5(a − 0.5))`` is the canonical MyoSuite muscle mapping:
+    it is centred at 0.5, so an action of -1 gives ~0.06% excitation, 0 gives ~7.6%
+    and +1 gives ~92.4% (the output range is [0.00055, 0.924], not the full [0, 1]).
 
     Args:
         accessor: Environment state accessor (provides array_module).
-        action: Policy output array, any shape.
-        mode: ``"sigmoid"`` (default), ``"buchanan"``, or ``"linear"``.
-        shape_A: Shape factor ``A`` for ``"buchanan"``.
+        action: Policy output array in [-1, 1], any shape.
         **kwargs: Unused; for uniform call signature.
 
     Returns:
-        Muscle excitation array in ``[0, 1]``, same shape as *action*.
+        Muscle excitation array in (0, 1), same shape as *action*.
     """
-    del kwargs
     xp = accessor.array_module()
-    return apply_muscle_excitation(action, xp, mode=mode, shape_A=shape_A)
+    return sigmoid_muscle_activation(action, xp)
 
 
 @dataclass(frozen=True)
@@ -356,10 +383,10 @@ class MuscleActionTermCfg:
 
     Args:
         entity_name: Name of the articulation entity in the mjlab scene.
-        normalize: If True, map raw muscle actions through *muscle_excitation*.
+        normalize: If True, map raw muscle actions through *action_transform*.
             If False, clamp to ``[0, 1]``.
-        muscle_excitation: ``"sigmoid"`` (default), ``"buchanan"``, or ``"linear"``.
-        buchanan_shape_A: Curvature parameter ``A`` for ``"buchanan"``.
+        action_transform: Name or callable of the action transform (default
+            ``"sigmoid"``; see the module docstring).
         muscle_fatigue: If True, apply 3-compartment cumulative fatigue dynamics
             to the processed excitations each control step.
         ctrl_dt: Control timestep in seconds; used as the integration step for
@@ -370,22 +397,19 @@ class MuscleActionTermCfg:
     normalize: bool = True
     muscle_fatigue: bool = False
     ctrl_dt: float = 0.01
-    muscle_excitation: MuscleExcitationMode = "sigmoid"
-    buchanan_shape_A: float = DEFAULT_BUCHANAN_SHAPE_A
+    action_transform: str | ActionTransform = "sigmoid"
 
     def __post_init__(self) -> None:
-        self.muscle_excitation, self.buchanan_shape_A = validate_muscle_excitation(
-            self.muscle_excitation, self.buchanan_shape_A
-        )
-        if not self.normalize and self.muscle_excitation != "sigmoid":
-            raise ValueError("muscle_excitation needs normalize=True.")
+        resolve_action_transform(self.action_transform)
+        if not self.normalize and self.action_transform != "sigmoid":
+            raise ValueError("action_transform needs normalize=True.")
 
 
 class MuscleActionTerm:
     """mjlab ActionTerm that drives MuJoCo muscle actuators.
 
     Maps policy output to muscle excitation:
-    - normalize=True:  :func:`apply_muscle_excitation` (default ``"sigmoid"``).
+    - normalize=True:  the action transform (default ``"sigmoid"``).
     - normalize=False: excitation = clamp(action, 0, 1)
 
     Args:
@@ -400,6 +424,7 @@ class MuscleActionTerm:
     def __init__(self, cfg: MuscleActionTermCfg, env: Any) -> None:
         self.cfg = cfg
         self._env = env
+        self._transform = resolve_action_transform(cfg.action_transform)
         self._entity = env.scene[cfg.entity_name]
         self._processed: Any = None
         self._fatigue: Any = None
@@ -464,12 +489,7 @@ class MuscleActionTerm:
         else:
             xp = np
         if self.cfg.normalize:
-            self._processed = apply_muscle_excitation(
-                actions,
-                xp,
-                mode=self.cfg.muscle_excitation,
-                shape_A=self.cfg.buchanan_shape_A,
-            )
+            self._processed = self._transform(actions, xp)
         else:
             self._processed = xp.clip(actions, 0.0, 1.0)
         if self._fatigue is not None:

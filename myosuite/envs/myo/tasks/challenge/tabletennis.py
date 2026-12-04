@@ -281,7 +281,7 @@ class TableTennisEnv(MuscleActionMixin, MyoGymnasiumEnv, EzPickle):
                 / 2.0
             )
         if self.model.na > 0 and self.normalize_act:
-            ctrl[self._muscle_act_ind] = self._map_muscle_excitation(
+            ctrl[self._muscle_act_ind] = self._apply_action_transform(
                 ctrl[self._muscle_act_ind]
             )
         ctrl = self._run_ctrl_stages(ctrl)

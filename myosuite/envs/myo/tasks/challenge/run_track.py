@@ -371,7 +371,7 @@ class RunTrackEnv(MuscleActionMixin, MyoGymnasiumEnv, EzPickle):
         # Sigmoid or scale muscle activations
         ctrl = mus_action.copy()
         if self.model.na > 0 and self.normalize_act:
-            ctrl[self._muscle_act_ind[: self.model.na]] = self._map_muscle_excitation(
+            ctrl[self._muscle_act_ind[: self.model.na]] = self._apply_action_transform(
                 ctrl[self._muscle_act_ind[: self.model.na]]
             )
         elif self.normalize_act:

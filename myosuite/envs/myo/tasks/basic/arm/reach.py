@@ -46,7 +46,7 @@ class ReachEnvV0(CtrlStageHost, MyoGymnasiumEnv, EzPickle):
         frame_skip: Number of MuJoCo substeps per :meth:`step` call.
     """
 
-    supports_muscle_excitation = True
+    supports_action_transform = True
 
     DEFAULT_OBS_KEYS = ["qpos", "qvel", "tip_pos", "reach_err"]
     DEFAULT_RWD_KEYS_AND_WEIGHTS = {
@@ -198,7 +198,7 @@ class ReachEnvV0(CtrlStageHost, MyoGymnasiumEnv, EzPickle):
         ctrl = action.copy()  # preserve float32
 
         if self.model.na > 0 and self.normalize_act:
-            ctrl[self._muscle_act_ind] = self._map_muscle_excitation(
+            ctrl[self._muscle_act_ind] = self._apply_action_transform(
                 ctrl[self._muscle_act_ind]
             )
         elif self.normalize_act:

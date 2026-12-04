@@ -62,9 +62,9 @@ from myosuite.envs.myo.tasks.challenge.tabletennis import (
     ContactTrajIssue,
 )
 from myosuite.terms.base_action import (
-    DEFAULT_BUCHANAN_SHAPE_A,
-    apply_muscle_excitation,
-    validate_muscle_excitation,
+    ActionTransform,
+    action_transform_range,
+    resolve_action_transform,
 )
 
 logger = logging.getLogger(__name__)
@@ -473,19 +473,14 @@ class TableTennisMixedCtrlActionCfg(ActionTermCfg):
     """Config for mixed muscle + position actuator control (TableTennis).
 
     Attributes:
-        muscle_excitation: Muscle action map, ``"sigmoid"`` (default, actions in
-            ``[-1, 1]``) or the opt-in ``"buchanan"`` / ``"linear"`` (actions in
-            ``[0, 1]``).
-        buchanan_shape_A: Curvature ``A`` of the ``"buchanan"`` map.
+        action_transform: Muscle action transform: ``"sigmoid"`` (default, actions in
+            ``[-1, 1]``) or another name or callable (actions in ``[0, 1]``).
     """
 
-    muscle_excitation: str = "sigmoid"
-    buchanan_shape_A: float = DEFAULT_BUCHANAN_SHAPE_A
+    action_transform: str | ActionTransform = "sigmoid"
 
     def __post_init__(self) -> None:
-        self.muscle_excitation, self.buchanan_shape_A = validate_muscle_excitation(
-            self.muscle_excitation, self.buchanan_shape_A
-        )
+        resolve_action_transform(self.action_transform)
 
     def build(self, env: ManagerBasedRlEnv) -> TableTennisMixedCtrlAction:
         return TableTennisMixedCtrlAction(self, env)
@@ -500,6 +495,8 @@ class TableTennisMixedCtrlAction(ActionTerm):
         self, cfg: TableTennisMixedCtrlActionCfg, env: ManagerBasedRlEnv
     ) -> None:
         super().__init__(cfg=cfg, env=env)
+        self._transform = resolve_action_transform(cfg.action_transform)
+        self._transform_range = action_transform_range(cfg.action_transform)
         ref = _tt_reference()
         self._nu = int(ref.muscle_mask.shape[0])
         self._muscle_mask = torch.as_tensor(ref.muscle_mask, device=self.device)
@@ -538,16 +535,9 @@ class TableTennisMixedCtrlAction(ActionTerm):
         a_dev = actions.to(self.device)
         m = self._muscle_mask[None, :].expand_as(a_dev)
         a_robot = torch.clamp(a_dev, -1.0, 1.0)
-        # Sigmoid keeps the [-1, 1] range; the opt-in maps take [0, 1] on muscles.
-        sigmoid = self.cfg.muscle_excitation == "sigmoid"
-        a_musc = a_robot if sigmoid else torch.clamp(a_dev, 0.0, 1.0)
+        a_musc = torch.clamp(a_dev, *self._transform_range)
         self._raw_actions[:] = torch.where(m, a_musc, a_robot)
-        excitation = apply_muscle_excitation(
-            a_musc,
-            torch,
-            mode=self.cfg.muscle_excitation,
-            shape_A=self.cfg.buchanan_shape_A,
-        )
+        excitation = self._transform(a_musc, torch)
         ctrl = torch.where(m, excitation, self._mid + a_robot * self._half)
         self._processed[:] = ctrl
 
@@ -924,8 +914,7 @@ def make_table_tennis_mjlab_env_cfg(tt_cfg: TableTennisCfg) -> ManagerBasedRlEnv
     actions = {
         "ctrl": TableTennisMixedCtrlActionCfg(
             entity_name=_TT_ENTITY_NAME,
-            muscle_excitation=tt_cfg.muscle_excitation,
-            buchanan_shape_A=tt_cfg.buchanan_shape_A,
+            action_transform=tt_cfg.action_transform,
         )
     }
     terminations = {

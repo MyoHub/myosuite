@@ -27,6 +27,7 @@ from myosuite.utils.path_utils import evaluate_success as _evaluate_success
 from myosuite.utils.policy_utils import examine_policy as _examine_policy
 
 if TYPE_CHECKING:  # pragma: no cover
+    from myosuite.terms.base_action import ActionTransform
     from myosuite.viz.mj_renderer import MJRenderer
 
 _REQUIRED_RWD_KEYS = frozenset({"dense", "done"})
@@ -269,10 +270,10 @@ class CpuEnvAccessor:
 # get_body_com() — matching MujocoEnv's public API without the inheritance burden.
 
 
-def resolve_muscle_excitation(
+def resolve_env_action_transform(
     env_cls: type[MyoGymnasiumEnv], kwargs: Mapping[str, Any]
-) -> tuple[str, float] | None:
-    """Validate the ``muscle_excitation`` / ``buchanan_shape_A`` kwargs of *env_cls*.
+) -> ActionTransform | None:
+    """Validate the ``action_transform`` kwarg of *env_cls*.
 
     Shared by the CPU constructor and the mjlab twins (``cpu_task_spec``), so both
     accept and reject the same registrations.
@@ -282,39 +283,27 @@ def resolve_muscle_excitation(
         kwargs: Its constructor kwargs.
 
     Returns:
-        ``(mode, shape_A)``, or ``None`` if neither kwarg is given.
+        The resolved transform, or ``None`` if the kwarg is not given.
 
     Raises:
-        TypeError: If the env has no selectable muscle action map.
-        ValueError: If ``normalize_act`` is off, a mode or shape is invalid, or a shape
-            is given without the ``"buchanan"`` mode.
+        TypeError: If the env has no selectable action transform.
+        ValueError: If ``normalize_act`` is off or the transform is invalid.
     """
-    from myosuite.terms.base_action import (  # noqa: PLC0415
-        DEFAULT_BUCHANAN_SHAPE_A,
-        validate_muscle_excitation,
-    )
+    from myosuite.terms.base_action import resolve_action_transform  # noqa: PLC0415
 
-    if "muscle_excitation" not in kwargs and "buchanan_shape_A" not in kwargs:
+    if "action_transform" not in kwargs:
         return None
-    if not getattr(env_cls, "supports_muscle_excitation", False):
+    if not env_cls.supports_action_transform:
         raise TypeError(
-            f"{env_cls.__name__} does not take muscle_excitation or "
-            "buchanan_shape_A: it has no selectable muscle action map."
+            f"{env_cls.__name__} does not take action_transform: it has no "
+            "selectable action transform."
         )
     if not kwargs.get("normalize_act", True):
         raise ValueError(
-            "muscle_excitation needs normalize_act=True: with "
-            "normalize_act=False actions are written to ctrl unchanged."
+            "action_transform needs normalize_act=True: with normalize_act=False "
+            "actions are written to ctrl unchanged."
         )
-    mode, shape_a = validate_muscle_excitation(
-        kwargs.get("muscle_excitation", env_cls.muscle_excitation),
-        kwargs.get("buchanan_shape_A", DEFAULT_BUCHANAN_SHAPE_A),
-    )
-    if "buchanan_shape_A" in kwargs and mode != "buchanan":
-        raise ValueError(
-            f"buchanan_shape_A needs muscle_excitation='buchanan', got {mode!r}."
-        )
-    return mode, shape_a
+    return resolve_action_transform(kwargs["action_transform"])
 
 
 class MyoGymnasiumEnv(gym.Env):
@@ -344,16 +333,16 @@ class MyoGymnasiumEnv(gym.Env):
     render_camera: str | None = None
     """Name of the model camera ``render()`` shows by default (``None``: the free camera)."""
 
-    muscle_excitation: str = "sigmoid"
-    """Muscle action map of ``normalize_act=True`` envs (``"sigmoid"``, ``"buchanan"``
-    or ``"linear"``); the ``muscle_excitation`` constructor kwarg opts in per instance."""
+    action_transform: str | ActionTransform = "sigmoid"
+    """Action transform of ``normalize_act=True`` envs: a name (``"sigmoid"``,
+    ``"linear"``, ``"buchanan"``) or ``fn(action, xp) -> excitation``; the
+    ``action_transform`` constructor kwarg sets it per instance."""
 
-    supports_muscle_excitation: bool = False
-    """Whether the env maps muscle actions through ``_map_muscle_excitation``; only
-    such envs accept the ``muscle_excitation`` kwarg."""
+    supports_action_transform: bool = False
+    """Whether the env maps muscle actions through ``_apply_action_transform``; only
+    such envs accept the ``action_transform`` kwarg."""
 
-    buchanan_shape_A: float = -2.0
-    """Curvature ``A`` of the ``"buchanan"`` map (``buchanan_shape_A`` kwarg)."""
+    _action_transform_fn: ActionTransform | None = None
 
     supports_scales: bool = False
     """Whether the env builds its model for a subject from ``scales``/``total_mass``
@@ -370,9 +359,10 @@ class MyoGymnasiumEnv(gym.Env):
                 "no scales or total_mass."
             )
         inst = super().__new__(cls)
-        resolved = resolve_muscle_excitation(cls, kwargs)
+        resolved = resolve_env_action_transform(cls, kwargs)
         if resolved is not None:
-            inst.muscle_excitation, inst.buchanan_shape_A = resolved
+            inst.action_transform = kwargs["action_transform"]
+            inst._action_transform_fn = resolved
         return inst
 
     def __init__(
@@ -652,24 +642,24 @@ class MyoGymnasiumEnv(gym.Env):
         *,
         n_actuators: int | None = None,
     ) -> gym.spaces.Box:
-        """Build the float32 ``action_space`` for ``normalize_act`` and ``muscle_excitation``."""
+        """Build the float32 ``action_space`` for ``normalize_act`` and ``action_transform``."""
         from myosuite.terms.base_action import normalized_action_bounds
 
         low, high = normalized_action_bounds(
             self.model,
             normalize_act=normalize_act,
-            muscle_excitation=self.muscle_excitation,
+            action_transform=self.action_transform,
             n_actuators=n_actuators,
         )
         return gym.spaces.Box(low, high, dtype=np.float32)
 
-    def _map_muscle_excitation(self, action: np.ndarray) -> np.ndarray:
-        """Map raw muscle actions through ``self.muscle_excitation``."""
-        from myosuite.terms.base_action import apply_muscle_excitation
+    def _apply_action_transform(self, action: np.ndarray) -> np.ndarray:
+        """Map muscle actions to excitations through ``self.action_transform``."""
+        from myosuite.terms.base_action import resolve_action_transform
 
-        return apply_muscle_excitation(
-            action, np, mode=self.muscle_excitation, shape_A=self.buchanan_shape_A
-        )
+        if self._action_transform_fn is None:
+            self._action_transform_fn = resolve_action_transform(self.action_transform)
+        return self._action_transform_fn(action, np)
 
     def _set_success_indicator(self, site_id: int, solved: bool) -> None:
         """Colour a success indicator site green while solved and red otherwise.

@@ -22,7 +22,7 @@ class MuscleActionMixin(CtrlStageHost):
     ``_muscle_act_ind`` and the actuator-name suffix ``_name_sfx``.
     """
 
-    supports_muscle_excitation = True
+    supports_action_transform = True
 
     model: Any
     data: Any
@@ -45,7 +45,7 @@ class MuscleActionMixin(CtrlStageHost):
 
         if self.model.na > 0 and self.normalize_act:
             # Muscle actuators: sigmoid [-1, 1] -> (0, 1), or the opt-in map.
-            ctrl[self._muscle_act_ind] = self._map_muscle_excitation(
+            ctrl[self._muscle_act_ind] = self._apply_action_transform(
                 ctrl[self._muscle_act_ind]
             )
         elif self.normalize_act:

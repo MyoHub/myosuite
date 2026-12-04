@@ -579,7 +579,7 @@ class ChaseTagEnv(MuscleActionMixin, MyoGymnasiumEnv, EzPickle):
         """Map action to MuJoCo ctrl, applying sigmoid for muscle actuators."""
         ctrl = action.copy()
         if self.model.na > 0 and self.normalize_act:
-            ctrl[self._muscle_act_ind] = self._map_muscle_excitation(
+            ctrl[self._muscle_act_ind] = self._apply_action_transform(
                 ctrl[self._muscle_act_ind]
             )
         elif self.normalize_act:

@@ -48,7 +48,7 @@ class MuscleActionMixin(CtrlStageHost):
     after the map (:mod:`myosuite.envs.muscle_stages`).
     """
 
-    supports_muscle_excitation = True
+    supports_action_transform = True
 
     model: any
     data: any
@@ -63,7 +63,7 @@ class MuscleActionMixin(CtrlStageHost):
             np.float64
         )
         if self.model.na > 0 and self.normalize_act:
-            ctrl[self._muscle_act_ind] = self._map_muscle_excitation(
+            ctrl[self._muscle_act_ind] = self._apply_action_transform(
                 ctrl[self._muscle_act_ind]
             )
         elif self.normalize_act and self.model.nu > 0:

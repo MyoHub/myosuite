@@ -24,6 +24,7 @@ from myosuite.core.body_scaling import scale_spec
 from myosuite.core.model_builder import ModelBuilder
 from myosuite.envs.muscle_stages import CtrlStageHost
 from myosuite.envs.gymnasium_env import CpuEnvAccessor, MyoGymnasiumEnv
+from myosuite.terms.base_action import action_transform_range
 from myosuite.terms.base_reward import (
     locomotion_solved,
     locomotion_streak,
@@ -45,10 +46,10 @@ class LegWalkEnvV0(CtrlStageHost, MyoGymnasiumEnv, EzPickle):
     ground clearance. Fall threshold ``min_height`` stays a task parameter.
     """
 
-    supports_muscle_excitation = True
+    supports_action_transform = True
+    action_transform = "linear"  # actions are [0, 1] excitations (the walk default)
 
     supports_scales = True
-    muscle_excitation = "linear"  # actions are [0, 1] excitations (the walk default)
 
     DEFAULT_OBS_KEYS = [
         "qpos_without_xy",
@@ -181,7 +182,7 @@ class LegWalkEnvV0(CtrlStageHost, MyoGymnasiumEnv, EzPickle):
         )
         obs = self._obs_dict_to_vec(self._get_obs_dict(self._accessor))
         self.observation_space = self._unbounded_obs_space(obs.size)
-        if self.muscle_excitation == "linear":
+        if action_transform_range(self.action_transform)[0] == 0.0:
             act_low = (
                 np.zeros(self.model.nu, dtype=np.float32)
                 if normalize_act
@@ -201,7 +202,7 @@ class LegWalkEnvV0(CtrlStageHost, MyoGymnasiumEnv, EzPickle):
             np.float64
         )
         if self.model.na > 0 and self.normalize_act:
-            ctrl[self._muscle_act_ind] = self._map_muscle_excitation(
+            ctrl[self._muscle_act_ind] = self._apply_action_transform(
                 ctrl[self._muscle_act_ind]
             )
         elif self.normalize_act and self.model.nu > 0:

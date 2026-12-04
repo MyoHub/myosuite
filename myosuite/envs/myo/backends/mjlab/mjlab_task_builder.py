@@ -28,9 +28,9 @@ from mjlab.sim import SimulationCfg
 from myosuite.core.config import TaskConfig
 from myosuite.envs.myo.backends.mjlab.mjlab_env_base import normalize_mjlab_env_ids
 from myosuite.terms.base_action import (
-    DEFAULT_BUCHANAN_SHAPE_A,
-    apply_muscle_excitation,
-    validate_muscle_excitation,
+    ActionTransform,
+    action_transform_range,
+    resolve_action_transform,
 )
 
 if TYPE_CHECKING:  # pragma: no cover
@@ -71,11 +71,11 @@ class MyoMuscleActivationActionCfg(ActionTermCfg):
             tendon indices differ.
         action_mode: How raw policy actions are mapped to muscle excitations.
             ``"sigmoid"`` (default) applies the canonical MyoSuite sigmoid
-            for training; ``"buchanan"`` (opt-in) applies Buchanan exponential
-            twitch saturation on ``[0, 1]``.
-            ``"direct"`` clamps to ``[-1, 1]`` for checkpoint playback.
+            for training. ``"direct"`` clamps to ``[-1, 1]`` for checkpoint playback.
             ``"excitation"`` clamps to ``[0, 1]`` when the policy already
-            outputs muscle excitations directly.
+            outputs muscle excitations directly. Any other action transform
+            (``"buchanan"``, ``"linear"`` or a callable, see
+            :mod:`myosuite.terms.base_action`) takes the action in ``[0, 1]``.
         pre_physics_fn: Optional zero-argument callable ``fn(env)`` invoked at
             the end of :meth:`process_actions`, before the physics step.  Use
             this to run task-specific pre-physics logic (e.g. advancing a
@@ -88,23 +88,20 @@ class MyoMuscleActivationActionCfg(ActionTermCfg):
         entity_name: str,
         actuator_names: tuple[str, ...],
         tendon_names: tuple[str, ...] | None = None,
-        action_mode: str = "sigmoid",
-        buchanan_shape_A: float = DEFAULT_BUCHANAN_SHAPE_A,
+        action_mode: str | ActionTransform = "sigmoid",
         muscle_fatigue: bool = False,
         ctrl_dt: float = 0.01,
         pre_physics_fn: Callable[..., None] | None = None,
     ) -> None:
-        if action_mode not in ("buchanan", "sigmoid", "linear", "direct", "excitation"):
-            raise ValueError(
-                "MyoMuscleActivationActionCfg.action_mode must be "
-                f"'buchanan', 'sigmoid', 'linear', 'direct', or 'excitation', got {action_mode!r}."
-            )
-        _, validated_shape_A = validate_muscle_excitation("buchanan", buchanan_shape_A)
+        self.transform: ActionTransform | None = (
+            None
+            if action_mode in ("direct", "excitation")
+            else resolve_action_transform(action_mode)
+        )
         super().__init__(entity_name=entity_name)
         self.actuator_names = actuator_names
         self.tendon_names = tendon_names
         self.action_mode = action_mode
-        self.buchanan_shape_A = validated_shape_A
         self.muscle_fatigue = muscle_fatigue
         self.ctrl_dt = ctrl_dt
         self.pre_physics_fn = pre_physics_fn
@@ -117,11 +114,11 @@ class MyoMuscleActivationAction(ActionTerm):
     """Map policy actions to muscle control targets.
 
     The default ``sigmoid`` mode uses the normalisation of the pose and reach envs
-    on CPU: ``ctrl = sigmoid(5 * (a - 0.5))``; the opt-in ``buchanan`` mode applies
-    ``buchanan_excitation`` on ``[0, 1]`` muscle commands; ``excitation`` (or ``linear``) clamps ``[0, 1]`` linearly; and ``direct`` clamps
-    actions to ``[-1, 1]`` for checkpoint inference paths that already emit
-    MuJoCo controls. All modes write directly to tendon effort targets after
-    resolving the actuator-to-tendon mapping from the entity.
+    on CPU: ``ctrl = sigmoid(5 * (a - 0.5))``; ``excitation`` clamps ``[0, 1]``
+    linearly; and ``direct`` clamps actions to ``[-1, 1]`` for checkpoint inference
+    paths that already emit MuJoCo controls. Other action transforms apply
+    to the action clamped to ``[0, 1]``. All modes write directly to tendon effort
+    targets after resolving the actuator-to-tendon mapping from the entity.
     """
 
     cfg: MyoMuscleActivationActionCfg
@@ -250,12 +247,11 @@ class MyoMuscleActivationAction(ActionTerm):
         elif self.cfg.action_mode == "excitation":
             self._processed_actions[:] = torch.clamp(self._raw_actions, 0.0, 1.0)
         else:
-            self._processed_actions[:] = apply_muscle_excitation(
-                self._raw_actions,
-                torch,
-                mode=self.cfg.action_mode,
-                shape_A=self.cfg.buchanan_shape_A,
-            )
+            action = self._raw_actions
+            lo, hi = action_transform_range(self.cfg.action_mode)
+            if (lo, hi) != (-1.0, 1.0):
+                action = torch.clamp(action, lo, hi)
+            self._processed_actions[:] = self.cfg.transform(action, torch)
         if self._fatigue is not None:
             step_dt = float(getattr(self._env, "step_dt", self.cfg.ctrl_dt))
             self._processed_actions[:] = self._fatigue.step(
