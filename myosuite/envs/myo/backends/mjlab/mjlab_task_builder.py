@@ -93,11 +93,15 @@ class MyoMuscleActivationActionCfg(ActionTermCfg):
         ctrl_dt: float = 0.01,
         pre_physics_fn: Callable[..., None] | None = None,
     ) -> None:
-        self.transform: ActionTransform | None = (
-            None
-            if action_mode in ("direct", "excitation")
-            else resolve_action_transform(action_mode)
-        )
+        self.transform: ActionTransform | None = None
+        if action_mode not in ("direct", "excitation"):
+            try:
+                self.transform = resolve_action_transform(action_mode)
+            except (TypeError, ValueError) as e:
+                raise type(e)(
+                    "MyoMuscleActivationActionCfg.action_mode must be 'direct', "
+                    f"'excitation' or an action transform: {e}"
+                ) from e
         super().__init__(entity_name=entity_name)
         self.actuator_names = actuator_names
         self.tendon_names = tendon_names
