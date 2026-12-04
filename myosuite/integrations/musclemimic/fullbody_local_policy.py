@@ -38,6 +38,7 @@ from myosuite.integrations.musclemimic.running_stats import (
 )
 
 
+from myosuite.physics.compliant_plant import CpuPhysics
 from myosuite.policies.orbax_checkpoint import (
     LocalPolicyArtifacts,
     has_local_policy_artifacts,
@@ -747,6 +748,19 @@ class FullbodyObsAdapter(FullbodyStateAdapter):
         return np.concatenate(obs).astype(np.float32)
 
 
+def _step_physics(
+    runner: LocalPolicyRunner | OnnxPolicyRunner,
+    model: mujoco.MjModel,
+    data: mujoco.MjData,
+    nstep: int,
+) -> None:
+    """Step *model* with the muscles of its body; the runner keeps the stepper."""
+    physics = getattr(runner, "_physics", None)
+    if physics is None or physics.model is not model:
+        physics = runner._physics = CpuPhysics(model)
+    physics.step(data, nstep)
+
+
 @dataclass
 class LocalPolicyRunner:
     """Local actor inference + MuJoCo stepping helper."""
@@ -964,10 +978,7 @@ class LocalPolicyRunner:
         ctrl_range = np.asarray(model.actuator_ctrlrange, dtype=np.float32)
         ctrl = np.clip(ctrl, ctrl_range[:, 0], ctrl_range[:, 1])
         data.ctrl[:] = ctrl
-        n_substeps = max(1, int(self.frame_skip))
-        for _ in range(n_substeps):
-            mujoco.mj_step(model, data)
-        mujoco.mj_forward(model, data)
+        _step_physics(self, model, data, max(1, int(self.frame_skip)))
 
 
 def read_checkpoint_config_metadata(checkpoint_root: Path) -> dict[str, Any]:
@@ -1138,9 +1149,7 @@ class OnnxPolicyRunner:
         ctrl_range = np.asarray(model.actuator_ctrlrange, dtype=np.float32)
         ctrl = np.clip(ctrl, ctrl_range[:, 0], ctrl_range[:, 1])
         data.ctrl[:] = ctrl
-        for _ in range(max(1, int(self.frame_skip))):
-            mujoco.mj_step(model, data)
-        mujoco.mj_forward(model, data)
+        _step_physics(self, model, data, max(1, int(self.frame_skip)))
 
 
 __all__ = [

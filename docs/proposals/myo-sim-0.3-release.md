@@ -29,7 +29,7 @@ include it for the CPU as well as for the GPU.
 | mjlab | `compliant_hook.py` installs `myo_sim.warp` in every simulation | in this branch, needs `install_plant` of `myo_sim` |
 | Two-player ChaseTag (`multi_agent_modular_env.py`), clip tracking (`mimic/clip_env.py`) | have their own step loops, which use the same code | in this branch |
 | Computed muscle control, static optimization, muscle uncertainty (`myosuite/biomechanics`) | call MuJoCo's muscle functions, so they raise for bodies with records | support for the new muscles is **to do** |
-| Scripts and notebooks that call `mj_step` on an env's model | | **to do:** use `env.step`, or `myo_sim.compliant.step` |
+| Scripts and notebooks | step with `env.step`, or with `CpuPhysics` of `myosuite.physics.compliant_plant` outside an env. A test lists the files that may call `mj_step` themselves | in this branch |
 
 ## Tasks
 

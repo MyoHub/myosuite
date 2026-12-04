@@ -40,6 +40,7 @@ from myosuite.envs.wrappers import (
     TaskOnlyRewardWrapper,
 )
 from myosuite.physics.compliant_plant import (
+    CpuPhysics,
     detect_model_generation,
     has_compliant_tendons,
     has_dgf_actuators,
@@ -819,3 +820,52 @@ def test_mjlab_v1_config_construction_and_cpu_warp_execution() -> None:
             for eid in test_ids:
                 gym.registry.pop(eid, None)
                 registry._ENV_REGISTRY.pop(eid, None)
+
+
+# Files that call ``mj_step`` themselves, and why that is right. Others use ``env.step`` or
+# ``CpuPhysics``, because ``mj_step`` runs the new bodies on MuJoCo's muscles.
+DIRECT_STEPS = {
+    "myosuite/physics/compliant_plant.py": "CpuPhysics",
+    "myosuite/envs/gymnasium_env.py": "MyoGymnasiumEnv, for bodies without the new muscles",
+    "myosuite/biomechanics/computed_muscle_control.py": "raises for the new muscles",
+    "myosuite/biomechanics/hoi_retarget.py": "a hand with servos, no muscles",
+    "myosuite/envs/tasks/suites/edits.py": "reads moment arms only",
+    "myosuite/integrations/musclemimic/terrain_policy.py": "body of musclemimic_models",
+    "training/dynsyn/myosuite_dynsyn/groups.py": "reads muscle lengths only",
+    "training/chasetag_teacher/chasetag_teacher/directional.py": "body of myo_sim 0.2 only",
+}
+
+
+def test_only_known_code_steps_the_physics_itself() -> None:
+    root = Path(__file__).parents[2]
+    if not (root / "training").is_dir():
+        pytest.skip("needs the repository")
+    found = {
+        path.relative_to(root).as_posix()
+        for folder in ("myosuite", "scripts", "tools", "training")
+        for path in (root / folder).rglob("*.py")
+        if "tests" not in path.parts and "mj_step(" in path.read_text(encoding="utf-8")
+    }
+    assert found == set(DIRECT_STEPS)
+
+
+def test_cpu_physics_steps_the_muscles_of_the_body() -> None:
+    """MuJoCo's own step for a body of 0.2, the muscles of myo_sim for a body of 0.3."""
+    model = build_from_recipe("full_arm")[0]
+    reference = copy.copy(model)
+    physics, data, plain = (
+        CpuPhysics(model),
+        mujoco.MjData(model),
+        mujoco.MjData(reference),
+    )
+    physics.reset(data)
+    mujoco.mj_forward(reference, plain)
+    data.ctrl[:] = plain.ctrl[:] = 0.3
+    physics.step(data, 20)
+    mujoco.mj_step(reference, plain, 20)
+    if has_dgf_actuators(model):
+        assert np.abs(data.qpos - plain.qpos).max() > 1e-4
+        n_elastic = int((model.actuator_user[:, 0] == 1.0).sum())
+        assert (data.userdata[:n_elastic] > 0.0).all()
+    else:
+        np.testing.assert_array_equal(data.qpos, plain.qpos)

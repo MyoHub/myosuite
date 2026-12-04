@@ -26,6 +26,7 @@ from myosuite.integrations.musclemimic.fullbody_model import (
     compile_mimic_fullbody_mjmodel,
     default_mimic_fullbody_config,
 )
+from myosuite.physics.compliant_plant import CpuPhysics
 from myosuite.integrations.musclemimic.playback_runners import (
     run_passive_viewer_loop,
 )
@@ -73,7 +74,8 @@ def main(argv: list[str] | None = None) -> int:
         return 2
 
     data = mujoco.MjData(model)
-    mujoco.mj_forward(model, data)
+    physics = CpuPhysics(model)
+    physics.reset(data)
 
     rng = np.random.default_rng(int(args.eval_seed))
     nu = int(model.nu)
@@ -88,7 +90,7 @@ def main(argv: list[str] | None = None) -> int:
     def _step(_idx: int, _model: mujoco.MjModel, _data: mujoco.MjData) -> None:
         if nu > 0:
             _data.ctrl[:] = rng.uniform(-0.15, 0.15, size=nu)
-        mujoco.mj_step(_model, _data)
+        physics.step(_data)
 
     run_passive_viewer_loop(
         model=model,

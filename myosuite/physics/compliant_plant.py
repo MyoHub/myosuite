@@ -189,3 +189,46 @@ def get_or_attach_cpu_plant(
     plant = CpuCompliantPlant(model)
     owner._myosuite_compliant_plant = (model, plant)
     return plant
+
+
+class CpuPhysics:
+    """Steps a model with the muscles of its body, for code outside the envs.
+
+    A plain ``mujoco.mj_step`` runs a body of ``myo_sim >= 0.3`` on MuJoCo's muscles. Every
+    other model is stepped by MuJoCo alone::
+
+        physics = CpuPhysics(model)
+        data.qpos[:] = qpos
+        physics.reset(data)
+        physics.step(data, 5)
+
+    Args:
+        model: Compiled model. MuJoCo's forces of the muscles that ``myo_sim`` simulates are
+            switched off in it.
+    """
+
+    def __init__(self, model: mujoco.MjModel) -> None:
+        self.model = model
+        self._plant = CpuCompliantPlant(model) if has_dgf_actuators(model) else None
+
+    def reset(self, data: mujoco.MjData) -> None:
+        """``mj_forward`` after a reset or a new pose, the fibres at static equilibrium."""
+        if self._plant is None:
+            mujoco.mj_forward(self.model, data)
+        else:
+            self._plant.reset_and_forward(self.model, data)
+
+    def forward(self, data: mujoco.MjData) -> None:
+        """``mj_forward`` at the current fibre lengths."""
+        if self._plant is None:
+            mujoco.mj_forward(self.model, data)
+        else:
+            self._plant.forward(self.model, data)
+
+    def step(self, data: mujoco.MjData, nstep: int = 1) -> None:
+        """Advance *nstep* physics steps, then refresh every derived quantity."""
+        if self._plant is None:
+            mujoco.mj_step(self.model, data, nstep)
+            mujoco.mj_forward(self.model, data)
+        else:
+            self._plant.step(self.model, data, nstep)

@@ -28,7 +28,7 @@ from myosuite.integrations.musclemimic.fullbody_model import (
     default_mimic_fullbody_config,
 )
 from myosuite.motion.io import check_clip_rate, read_npz_names
-from myosuite.physics.compliant_plant import get_or_attach_cpu_plant
+from myosuite.physics.compliant_plant import CpuPhysics
 from myosuite.physics.joint_coupling import JointCouplings, project_joint_couplings
 from myosuite.physics.running_stats import RunningMeanStd, normalize, update
 from myosuite.core.terms.mimic_obs import (
@@ -316,6 +316,7 @@ class MuscleMimicClipEnvV0(gym.Env, EzPickle):
         cfg = default_mimic_fullbody_config()
         self.model, self._mj_spec, _ = compile_mimic_fullbody_mjmodel(cfg)
         self.data = mujoco.MjData(self.model)
+        self._physics = CpuPhysics(self.model)
         self._couplings = JointCouplings.from_model(self.model)
         self._ctrl_dt = float(self.model.opt.timestep * self.frame_skip)
         if self.model.nkey > 0:
@@ -552,11 +553,7 @@ class MuscleMimicClipEnvV0(gym.Env, EzPickle):
         self.data.qvel[:] = self._clip_qvel[self._frame_offset]
         # Coupled joints on their polynomials, as the mjlab RSI reset.
         project_joint_couplings(self._couplings, self.data.qpos, self.data.qvel)
-        plant = get_or_attach_cpu_plant(self, self.model)
-        if plant is not None:
-            plant.reset_and_forward(self.model, self.data)
-        else:
-            mujoco.mj_forward(self.model, self.data)
+        self._physics.reset(self.data)
 
         obs = self._build_obs()
         return obs, {}
@@ -566,13 +563,7 @@ class MuscleMimicClipEnvV0(gym.Env, EzPickle):
     ) -> tuple[np.ndarray, float, bool, bool, dict[str, Any]]:
         action = np.clip(action, self.action_space.low, self.action_space.high)
         self.data.ctrl[:] = action
-        plant = get_or_attach_cpu_plant(self, self.model)
-        if plant is not None:
-            plant.step(self.model, self.data, self.frame_skip)
-        else:
-            for _ in range(self.frame_skip):
-                mujoco.mj_step(self.model, self.data)
-            mujoco.mj_forward(self.model, self.data)
+        self._physics.step(self.data, self.frame_skip)
         self._step_count += 1
 
         obs = self._build_obs()

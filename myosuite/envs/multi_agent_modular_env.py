@@ -29,7 +29,7 @@ import numpy as np
 
 from myosuite.core.multi_agent_config import MultiAgentTaskConfig
 from myosuite.envs.gymnasium_env import mj_diverged
-from myosuite.physics.compliant_plant import get_or_attach_cpu_plant
+from myosuite.physics.compliant_plant import CpuPhysics, has_dgf_actuators
 
 logger = logging.getLogger(__name__)
 
@@ -82,6 +82,7 @@ class ModularMultiAgentTaskEnv(gym.Env):
             raise ValueError(f"Unknown offscreen scene: {self.render_scene}")
 
         self.model, self.data, self._meta = task_config.build_model()
+        self._physics = CpuPhysics(self.model)
         self._spec: mujoco.MjSpec | None = task_config.build_spec()
         self._n_substeps: int = task_config.n_substeps
 
@@ -166,9 +167,8 @@ class ModularMultiAgentTaskEnv(gym.Env):
         mujoco.mj_forward(self.model, self.data)
 
         self._config.on_reset(self.model, self.data, self._meta, self.np_random)
-        plant = get_or_attach_cpu_plant(self, self.model)
-        if plant is not None:
-            plant.reset_and_forward(self.model, self.data)
+        if has_dgf_actuators(self.model):
+            self._physics.reset(self.data)
 
         self._health = {a: 0.0 for a in self._agents}
         self._step_count = 0
@@ -216,13 +216,7 @@ class ModularMultiAgentTaskEnv(gym.Env):
             idx = self._config.act_indices(self._meta, agent_id)
             self.data.ctrl[idx] = act
 
-        plant = get_or_attach_cpu_plant(self, self.model)
-        if plant is not None:
-            plant.step(self.model, self.data, self._n_substeps)
-        else:
-            for _ in range(self._n_substeps):
-                mujoco.mj_step(self.model, self.data)
-            mujoco.mj_forward(self.model, self.data)
+        self._physics.step(self.data, self._n_substeps)
 
         self._step_count += 1
         unstable = bool(
