@@ -261,7 +261,7 @@ class LegReachEnvV0(CtrlStageHost, MyoGymnasiumEnv, EzPickle):
         self._run_reset_stages()
         mujoco.mj_resetData(self.model, self.data)
         self._task_state = self.reset_task(self.np_random)
-        mujoco.mj_forward(self.model, self.data)
+        self._refresh_physics_after_reset()
         self._accessor = CpuEnvAccessor(self.model, self.data, self._ctrl_dt)
         obs = self._obs_dict_to_vec(self._get_obs_dict(self._accessor))
         obs = self._ensure_obs_gymnasium_compliant(obs)

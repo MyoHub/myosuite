@@ -488,7 +488,7 @@ class PoseEnvV0(MuscleActionMixin, MyoGymnasiumEnv, EzPickle):
             )
             self.data.qpos[:] = jnt_init
 
-        mujoco.mj_forward(self.model, self.data)
+        self._refresh_physics_after_reset()
         self._accessor = CpuEnvAccessor(self.model, self.data, self._ctrl_dt)
         obs = self._obs_dict_to_vec(self.get_obs_dict(self._accessor))
         obs = self._ensure_obs_gymnasium_compliant(obs)

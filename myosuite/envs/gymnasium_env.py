@@ -506,9 +506,16 @@ class MyoGymnasiumEnv(gym.Env):
         Returns:
             Gymnasium-style 5-tuple for current state.
         """
-        import mujoco
-
         del update_exteroception
+        self._forward_physics()
+        self._accessor = CpuEnvAccessor(self.model, self.data, self._ctrl_dt)
+        obs_dict = self._get_obs_dict(self._accessor)
+        rwd_dict = self.get_reward_dict(obs_dict)
+        return self._finalize_step(obs_dict, rwd_dict)
+
+    def _forward_physics(self) -> None:
+        """``mj_forward`` with the muscles of the body, at their current fibre lengths."""
+        import mujoco
         from myosuite.physics.compliant_plant import get_or_attach_cpu_plant
 
         plant = get_or_attach_cpu_plant(self, self.model)
@@ -516,10 +523,6 @@ class MyoGymnasiumEnv(gym.Env):
             plant.forward(self.model, self.data)
         else:
             mujoco.mj_forward(self.model, self.data)
-        self._accessor = CpuEnvAccessor(self.model, self.data, self._ctrl_dt)
-        obs_dict = self._get_obs_dict(self._accessor)
-        rwd_dict = self.get_reward_dict(obs_dict)
-        return self._finalize_step(obs_dict, rwd_dict)
 
     def _refresh_physics_after_reset(self) -> None:
         """Equilibrate series-elastic tendons (when active) and run ``mj_forward``.
@@ -883,11 +886,9 @@ class MyoGymnasiumEnv(gym.Env):
             qpos: Joint position vector (shape ``(nq,)``).
             qvel: Joint velocity vector (shape ``(nv,)``).
         """
-        import mujoco
-
         self.data.qpos[:] = qpos
         self.data.qvel[:] = qvel
-        mujoco.mj_forward(self.model, self.data)
+        self._refresh_physics_after_reset()
         self._accessor = CpuEnvAccessor(self.model, self.data, self._ctrl_dt)
 
     def get_body_com(self, body_name: str) -> np.ndarray:
