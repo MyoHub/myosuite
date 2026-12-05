@@ -88,6 +88,37 @@ only. Measured on `myoMimic-v0` with `mjlab` on an RTX 5090, milliseconds per ve
 Most of a step is physics, so it only pays off for long runs with large batches. The first
 run needs additional time to compile.
 
+`--overlap` steps the environments while the updates of the same step run in a second thread,
+on a second CUDA stream (CUDA only, off by default). What changes in the learning: the updates
+sample the buffer and read the observation and reward statistics as they were before the step,
+so a new transition is first used one step later, and they draw their random numbers from their
+own generator (seeded with `--seed`). The policy that acts is the same. The first updates, which
+compile, run alone. Milliseconds per vector step with `--compile`, RTX 5090, `mjlab`:
+
+| Task | Environments, batch, updates per step | Without | With `--overlap` |
+| :--- | :--- | ---: | ---: |
+| `myoElbowPose1D6MRandom-v0` | 512, 8192, 2 | 9.0 | 6.3 |
+| `myoElbowPose1D6MRandom-v0` | 4096, 32768, 8 | 27.7 | 23.2 |
+| `myoHandPoseRandom-v0` | 1024, 8192, 2 | 17.0 | 14.1 |
+| `myoLegWalk-v0` | 1024, 8192, 2 | 27.2 | 23.4 |
+| `myoMimic-v0` | 256, 8192, 2 | 57.8 | 53.6 |
+| `myoMimic-v0` | 4096, 32768, 8 | 283 | 268 |
+
+The gain is what the GPU leaves idle: large with small bodies, where Python dispatching the
+updates is the limit, and small when thousands of full bodies keep the GPU busy. Same number of
+steps, without `--compile`, mean (range) over seeds:
+
+| Task | | Without | With `--overlap` |
+| :--- | :--- | ---: | ---: |
+| Elbow, 512 environments, 1,920 steps, seeds 1 to 5 | training time | 20.3 s (20.1 to 20.5) | 12.4 s (12.4 to 12.4) |
+| | return at the end | 772.7 (766.8 to 774.5) | 774.0 (771.8 to 774.9) |
+| Mimic, 256 environments, 7,680 steps, seeds 1 and 2 | training time | 453 s (452 to 455) | 414 s (414 to 414) |
+| | return at the end | 6.96 (6.74 to 7.18) | 7.33 (7.33 to 7.33) |
+| | position error, clips 0 to 9 | 131 mm (122 to 139) | 123 mm (122 to 124) |
+
+All Elbow runs end 100 % solved. Seeded runs with and without `--overlap` are not comparable
+draw by draw, because the updates use their own generator.
+
 Each run writes `model_final.pt` (actor, critics, normalizers, action bounds, config),
 `config.json`, `summary.json` (returns, final-step and any-step success, learning curve,
 wall time, peak memory), `manifest.json` and `model_final.onnx` (observation normalizer
