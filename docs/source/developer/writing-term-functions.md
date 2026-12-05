@@ -35,10 +35,12 @@ def distance_reward(accessor, task_state, *, threshold: float = 0.05, **kwargs):
 Access physics state via `accessor.*` only — never `mujoco.MjData` directly:
 
 ```python
-qpos  = accessor.joint_pos()          # (nq,) or (N, nq)
-qvel  = accessor.joint_vel()          # (nv,) or (N, nv)
-sites = accessor.site_xpos(site_ids)  # (K, 3)
-t     = accessor.time()
+qpos          = accessor.joint_pos()             # (nq,) or (N, nq)
+qvel          = accessor.joint_vel()             # (nv,) or (N, nv)
+sites         = accessor.site_xpos(site_ids)     # (K, 3)
+sites_xmat    = accessor.site_xmat(site_ids)     # (K, 3, 3), the site's axes as columns
+sites_ang_vel = accessor.site_ang_vel(site_ids)  # (K, 3), the site's body's angular velocity, world frame
+t             = accessor.time()
 ```
 
 Full protocol: `myosuite/core/protocols.py`.
