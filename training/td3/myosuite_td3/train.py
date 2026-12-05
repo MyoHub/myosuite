@@ -10,6 +10,7 @@ import copy
 import json
 import random
 import time
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any, Literal
@@ -94,6 +95,10 @@ class TD3Config:
     compile: bool = False
     """Compile the critic and actor losses with ``torch.compile``: faster updates after a
     start-up cost, so it pays off for long GPU runs with large batches."""
+    overlap: bool = False
+    """Step the environments while the updates run in a second thread, on a second CUDA stream.
+    The updates then sample the buffer as it was before the step, so a transition is first used
+    one step later."""
     obs_store_dtype: Literal["float32", "float16"] = "float32"
     eval_episodes: int = 4
     eval_every: int = 0
@@ -114,6 +119,8 @@ def _validate(cfg: TD3Config) -> None:
         "num_atoms >= 2": cfg.num_atoms >= 2,
         "v_min < 0 < v_max": cfg.v_min < 0.0 < cfg.v_max,
         "0 <= std_min <= std_max": 0.0 <= cfg.std_min <= cfg.std_max,
+        "learning_starts >= 1 with overlap": not cfg.overlap
+        or cfg.learning_starts >= 1,
     }
     failed = [name for name, ok in checks.items() if not ok]
     if failed:
@@ -195,6 +202,8 @@ def train_td3(cfg: TD3Config) -> dict[str, Any]:
     if cfg.export_onnx:
         check_onnx_export_deps("pip install 'myosuite-td3[onnx]'")
     device = resolve_device(cfg.device, cfg.backend)
+    if cfg.overlap and device.type != "cuda":
+        raise ValueError(f"overlap needs a CUDA device, got {device}")
     if device.type == "cuda":
         torch.empty(0, device=device)  # initialise the CUDA context first
         torch.cuda.reset_peak_memory_stats(device)
@@ -284,6 +293,15 @@ def train_td3(cfg: TD3Config) -> dict[str, Any]:
             ),
         )
 
+        # With overlap the updates draw from their own random state, the step from the global one.
+        update_rng: torch.Generator | None = None
+        main_stream = update_stream = pool = None
+        if cfg.overlap:
+            update_rng = torch.Generator(device).manual_seed(cfg.seed)
+            main_stream = torch.cuda.current_stream(device)
+            update_stream = torch.cuda.Stream(device)
+            pool = ThreadPoolExecutor(max_workers=1)
+
         q_params = list(qnet.parameters())
         q_tgt_params = list(qnet_target.parameters())
 
@@ -344,9 +362,8 @@ def train_td3(cfg: TD3Config) -> dict[str, Any]:
             act_b = data["actions"]
             dones = data["next"]["dones"].bool()
             truncations = data["next"]["truncations"].bool()
-            noise = (torch.randn_like(act_b) * cfg.policy_noise).clamp(
-                -cfg.noise_clip, cfg.noise_clip
-            )
+            noise = torch.randn(act_b.shape, device=device, generator=update_rng)
+            noise = (noise * cfg.policy_noise).clamp(-cfg.noise_clip, cfg.noise_clip)
             qf_loss, q_mean = critic_loss_fn(
                 data["observations"],
                 act_b,
@@ -377,7 +394,35 @@ def train_td3(cfg: TD3Config) -> dict[str, Any]:
         train_wall_s = 0.0
         t_seg = time.perf_counter()
 
+        def run_updates() -> None:
+            nonlocal updates, last_qf_loss, last_q_mean, last_actor_loss
+            for _ in range(cfg.num_updates):
+                batch = rb.sample(batch_per_env, generator=update_rng)
+                with torch.no_grad():
+                    if obs_normalizer is not None:
+                        batch["observations"] = obs_normalizer(
+                            batch["observations"], update=False
+                        )
+                        batch["next"]["observations"] = obs_normalizer(
+                            batch["next"]["observations"], update=False
+                        )
+                    if reward_normalizer is not None:
+                        batch["next"]["rewards"] = reward_normalizer(
+                            batch["next"]["rewards"]
+                        )
+                last_qf_loss, last_q_mean = update_critic(batch)
+                updates += 1
+                if updates % cfg.policy_frequency == 0:
+                    last_actor_loss = update_actor(batch)
+                with torch.no_grad():
+                    torch._foreach_lerp_(q_tgt_params, q_params, cfg.tau)
+
+        def run_updates_on_stream() -> None:
+            with torch.cuda.stream(update_stream):
+                run_updates()
+
         for global_step in range(cfg.max_global_steps):
+            learn = global_step >= cfg.learning_starts
             with torch.no_grad():
                 norm_obs = (
                     obs_normalizer(obs, update=True)
@@ -391,7 +436,19 @@ def train_td3(cfg: TD3Config) -> dict[str, Any]:
                 else:
                     actions = actor.explore(norm_obs, dones=dones)
 
+            pending = None
+            if learn and pool is not None:
+                # The step writes nothing the updates read: the normalizer statistics and the
+                # transition are stored after both. The first updates (compilation) run alone.
+                alone = updates < cfg.policy_frequency
+                update_stream.wait_stream(main_stream)
+                pending = pool.submit(run_updates_on_stream)
+                if alone:
+                    pending.result()
             next_obs, rewards, next_dones, infos = envs.step(actions)
+            if pending is not None:
+                pending.result()
+                main_stream.wait_stream(update_stream)
             if reward_normalizer is not None:
                 reward_normalizer.update_stats(rewards, next_dones)
             rb.extend(
@@ -409,27 +466,8 @@ def train_td3(cfg: TD3Config) -> dict[str, Any]:
             obs = next_obs
             dones = next_dones
 
-            if global_step >= cfg.learning_starts:
-                for _ in range(cfg.num_updates):
-                    batch = rb.sample(batch_per_env)
-                    with torch.no_grad():
-                        if obs_normalizer is not None:
-                            batch["observations"] = obs_normalizer(
-                                batch["observations"], update=False
-                            )
-                            batch["next"]["observations"] = obs_normalizer(
-                                batch["next"]["observations"], update=False
-                            )
-                        if reward_normalizer is not None:
-                            batch["next"]["rewards"] = reward_normalizer(
-                                batch["next"]["rewards"]
-                            )
-                    last_qf_loss, last_q_mean = update_critic(batch)
-                    updates += 1
-                    if updates % cfg.policy_frequency == 0:
-                        last_actor_loss = update_actor(batch)
-                    with torch.no_grad():
-                        torch._foreach_lerp_(q_tgt_params, q_params, cfg.tau)
+            if learn and pool is None:
+                run_updates()
 
             step_num = global_step + 1
             if cfg.log_every > 0 and step_num % cfg.log_every == 0:
@@ -627,6 +665,8 @@ def train_td3(cfg: TD3Config) -> dict[str, Any]:
         )
         return summary
     finally:
+        if pool is not None:
+            pool.shutdown()
         envs.close()
 
 
