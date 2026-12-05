@@ -26,6 +26,10 @@ Changes since **v3.1.0** (2026-11-11).
   glTF 2.0 `.glb` export), `scripts/mimic/retarget_instanthmr.py`, and standalone
   monocular video extractor `tools/instanthmr` ([#749]).
 * **Subject body scaling (`make_env(scales=...)` and `scale_model` facade over `myo_sim`):** `myosuite.core.body_scaling.scale_spec` and `scale_model(spec, scales, *, total_mass=None)` delegate OpenSim Scale Tool geometry, muscle-length, and mass scaling to `myo_sim.scaling` (`MyoHub/myo_sim#149`), accepting body factors, OpenSim ScaleSet / `.osim` files, or per-body point correspondences. `make_env("myoLegWalk-v0", scales=..., total_mass=...)` (or `EnvConfig.task_kwargs`) builds the identical subject model on the CPU and on mjlab; other tasks raise `NotImplementedError`, and nominal envs without `scales` do not import `myo_sim.scaling`. `write_manifest` and `check_contract` record `scales`, `total_mass`, deployment model provenance, and a path-free model digest (`strict=True` rejects checkpoints for another body). Skin influences (`myosuite.viz.skin`, `skin_glb`) support segment-local anisotropic scaling, and SMPL retargeting with `gmr_plus` is documented ([#166], [#525]).
+* **`myosuite-terms` term catalog ([#823]).** `myosuite-terms` (and `myosuite.terms.catalog.catalog` / `search`) lists
+  and searches the MDP term functions, configs and wrapper features with their parameters and source lines, as text,
+  JSON or Markdown. `--include-mjlab` (`include_mjlab=True`) also lists the shared mjlab MDP terms of
+  `backends/mjlab/tasks/mdp/` when mjlab is installed ([#936]).
 
 * **Tutorial 1.3 runs a trained policy in the browser with [mjswan](https://github.com/ttktjmt/mjswan):** it exports the `myoLegDirectionalForward-v0` baseline to ONNX from a pinned Hugging Face revision, checks ONNX/PyTorch action parity on CPU rollouts, maps the plain muscle-excitation action term to mjswan, builds a static MuJoCo WASM + ONNX Runtime Web site and records a deployment manifest with file hashes ([#736]).
 
@@ -55,6 +59,13 @@ Changes since **v3.1.0** (2026-11-11).
   compares a `pickle` round trip (the same checks as `TestEnvs`, shared through `myosuite.utils.env_check`).
   The unused `flatten_dict` package is no longer a base dependency; MyoSuite uses its own
   `myosuite.utils.dict_utils.flatten_dict`.
+* **Scene/spec helpers and pure terms move into `myosuite.core` ([#936]).** The scene library and `SceneBuilder`,
+  `model_editor`, `spec_processing`, `mujoco_geom_utils`, `mujoco_joint_utils` and `asset_path_resolver` now live in
+  `myosuite.core.builder`, the backend-agnostic term modules (`base_*`, `mimic_*`, `waypoint`,
+  `opponent_relative_obs`, `multiplayer.common`, `multiplayer.heading`) in `myosuite.core.terms`, and
+  `ColoredNoiseProcess` in `myosuite.physics.colored_noise`. The old modules under `myosuite.scenes`, `myosuite.terms`,
+  `myosuite.utils` and `myosuite.envs.myo.myoedits.model_editor` stay as aliases of the new ones (the same module
+  object), so existing imports, attribute access and monkeypatching keep working.
 
 ### Fixed
 
@@ -433,8 +444,10 @@ Changes since **v3.1.0** (2026-11-11).
 [#805]: https://github.com/MyoHub/myosuite/pull/805
 [#808]: https://github.com/MyoHub/myosuite/pull/808
 [#810]: https://github.com/MyoHub/myosuite/pull/810
+[#823]: https://github.com/MyoHub/myosuite/pull/823
 [#923]: https://github.com/MyoHub/myosuite/pull/923
 [#935]: https://github.com/MyoHub/myosuite/pull/935
+[#936]: https://github.com/MyoHub/myosuite/pull/936
 ## [3.1.0] - 2026-11-11
 
 Changes since **v3.0.0** (2026-10-07). `git log v3.0.0..v3.1.0` has the full commit list.

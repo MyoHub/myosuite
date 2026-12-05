@@ -8,7 +8,8 @@
 # (packages/eden/src/eden/managers/catalog.py).
 """Searchable catalog of MyoSuite MDP terms, configs, and physiological features.
 
-Introspects ``myosuite.terms`` modules and registered environment wrapper
+Introspects the term modules in ``myosuite.core.terms`` (and the ChaseTag terms
+still in ``myosuite.terms.multiplayer``) and registered environment wrapper
 features without importing heavy GPU backends (``torch``, ``mjlab``, ``jax``),
 and exposes both a Python API (:func:`catalog`, :func:`search`) and the
 ``myosuite-terms`` CLI entry point.
@@ -19,8 +20,10 @@ from __future__ import annotations
 import argparse
 import dataclasses
 import importlib
+import importlib.util
 import inspect
 import json
+import pkgutil
 import re
 import sys
 from collections.abc import Sequence
@@ -33,26 +36,26 @@ from gymnasium import Wrapper
 
 TERM_MODULES: dict[str, tuple[str, ...]] = {
     "obs": (
-        "myosuite.terms.base_obs",
-        "myosuite.terms.mimic_obs",
-        "myosuite.terms.opponent_relative_obs",
+        "myosuite.core.terms.base_obs",
+        "myosuite.core.terms.mimic_obs",
+        "myosuite.core.terms.opponent_relative_obs",
     ),
     "reward": (
-        "myosuite.terms.base_reward",
-        "myosuite.terms.mimic_reward",
+        "myosuite.core.terms.base_reward",
+        "myosuite.core.terms.mimic_reward",
     ),
-    "action": ("myosuite.terms.base_action",),
-    "event": ("myosuite.terms.base_event",),
-    "termination": ("myosuite.terms.base_termination",),
+    "action": ("myosuite.core.terms.base_action",),
+    "event": ("myosuite.core.terms.base_event",),
+    "termination": ("myosuite.core.terms.base_termination",),
     "track": (
-        "myosuite.terms.mimic_track",
-        "myosuite.terms.waypoint",
+        "myosuite.core.terms.mimic_track",
+        "myosuite.core.terms.waypoint",
     ),
     "multiplayer": (
         "myosuite.terms.multiplayer.chase_tag_vs_obs",
         "myosuite.terms.multiplayer.chase_tag_vs_reward",
-        "myosuite.terms.multiplayer.common",
-        "myosuite.terms.multiplayer.heading",
+        "myosuite.core.terms.multiplayer.common",
+        "myosuite.core.terms.multiplayer.heading",
     ),
 }
 
@@ -282,17 +285,30 @@ def _scan_features() -> list[CatalogEntry]:
     return entries
 
 
+# Shared mjlab MDP terms (one module per term kind); scanned only with include_mjlab.
+_MJLAB_MDP_PACKAGE = "myosuite.envs.myo.backends.mjlab.tasks.mdp"
+
+
 def _scan_mjlab_optional() -> list[CatalogEntry]:
-    try:
-        return _scan_module("myosuite.envs.myo.backends.mjlab.mdp", "mjlab")
-    except ImportError:
+    # Skip only when mjlab itself is missing; any other import error is a bug to surface.
+    if importlib.util.find_spec("mjlab") is None:
         return []
+    package = importlib.import_module(_MJLAB_MDP_PACKAGE)
+    entries: list[CatalogEntry] = []
+    for module in sorted(
+        pkgutil.iter_modules(package.__path__, package.__name__ + "."),
+        key=lambda m: m.name,
+    ):
+        if module.ispkg or module.name.rsplit(".", 1)[-1].startswith("_"):
+            continue
+        entries.extend(_scan_module(module.name, "mjlab"))
+    return entries
 
 
 def catalog(
     kind: str | None = None, *, include_mjlab: bool = False
 ) -> list[CatalogEntry]:
-    """Collect catalog entries across ``myosuite.terms`` and physiological features.
+    """Collect catalog entries across the term modules and physiological features.
 
     Args:
         kind: Optional filter in :data:`TERM_KINDS` (or ``"mjlab"`` when

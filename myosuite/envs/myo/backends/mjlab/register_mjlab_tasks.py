@@ -68,7 +68,7 @@ from myosuite.envs.myo.backends.mjlab.tasks.rl import (
 )
 from myosuite.physics.joint_coupling import JointCouplings
 from myosuite.physics.quat import quat_yaw
-from myosuite.utils.asset_path_resolver import resolve_model_xml_path
+from myosuite.core.builder.asset_path_resolver import resolve_model_xml_path
 
 if TYPE_CHECKING:  # pragma: no cover
     from mjlab.envs import ManagerBasedRlEnv

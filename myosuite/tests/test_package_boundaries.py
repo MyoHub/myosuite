@@ -41,8 +41,8 @@ _FORBIDDEN_EXTERNAL_IMPORTS = frozenset({"training", "tools", "scripts"})
 _ALLOWED_INTERNAL_IMPORTS: dict[str, frozenset[str]] = {
     "__root__": frozenset({"__root__", "core", "envs", "utils"}),
     # Foundation & numerical helpers
-    "core": frozenset({"__root__", "core"}),
-    "physics": frozenset({"__root__", "core", "physics"}),
+    "core": frozenset({"__root__", "core", "physics"}),
+    "physics": frozenset({"__root__", "physics"}),
     "scenes": frozenset({"__root__", "core", "scenes"}),
     "terms": frozenset({"__root__", "core", "physics", "terms"}),
     # Solvers & lightweight source/ecosystem adapters
@@ -64,7 +64,6 @@ _ALLOWED_INTERNAL_IMPORTS: dict[str, frozenset[str]] = {
         {
             "__root__",
             "core",
-            "scenes",
             "terms",
             "physics",
             "biomechanics",
@@ -73,9 +72,7 @@ _ALLOWED_INTERNAL_IMPORTS: dict[str, frozenset[str]] = {
             "envs",
         }
     ),
-    "viz": frozenset(
-        {"__root__", "core", "scenes", "physics", "biomechanics", "envs", "viz"}
-    ),
+    "viz": frozenset({"__root__", "core", "physics", "biomechanics", "envs", "viz"}),
     # Rollout logging & utilities
     "logger": frozenset({"__root__", "core", "physics", "logger"}),
     "utils": frozenset(
@@ -92,7 +89,7 @@ _ALLOWED_INTERNAL_IMPORTS: dict[str, frozenset[str]] = {
     ),
 }
 
-# Imports on dev that break the table (53, as (importing file, imported module)), removed as
+# Imports on dev that break the table (47, as (importing file, imported module)), removed as
 # migrations land. Do not add entries here; place new runtime logic in its canonical layer.
 _LEGACY_CROSS_IMPORTS: frozenset[tuple[str, str]] = frozenset(
     {
@@ -100,7 +97,6 @@ _LEGACY_CROSS_IMPORTS: frozenset[tuple[str, str]] = frozenset(
         ("core/config.py", "myosuite.envs.wrappers"),
         ("core/model_builder.py", "myosuite.envs.myo"),
         ("core/model_builder.py", "myosuite.envs.myo.assets._resolve"),
-        ("core/model_builder.py", "myosuite.utils.asset_path_resolver"),
         ("core/model_recipes.py", "myosuite.envs.myo.assets._resolve"),
         ("core/model_recipes.py", "myosuite.integrations.musclemimic.bimanual_model"),
         ("core/model_recipes.py", "myosuite.integrations.musclemimic.fullbody_model"),
@@ -108,17 +104,12 @@ _LEGACY_CROSS_IMPORTS: frozenset[tuple[str, str]] = frozenset(
             "core/model_recipes.py",
             "myosuite.integrations.musclemimic.myotorso_bimanual_model",
         ),
-        ("core/model_recipes.py", "myosuite.utils.asset_path_resolver"),
-        ("core/model_recipes.py", "myosuite.utils.spec_processing"),
         ("core/registry.py", "myosuite.envs.myo.backends.mjlab"),
         ("core/registry.py", "myosuite.envs.myo.backends.mjlab.tasks"),
         ("core/registry.py", "myosuite.envs.myo.backends.mjlab.tasks.cpu_reference"),
         ("core/registry.py", "myosuite.envs.myo.backends.mjlab.tasks.registration"),
         ("core/registry.py", "myosuite.envs.wrappers"),
         ("core/retargeting.py", "myosuite.integrations.capture.markers"),
-        ("core/retargeting.py", "myosuite.physics.inverse_kinematics"),
-        ("core/trajectory_yaw.py", "myosuite.physics"),
-        ("core/trajectory_yaw.py", "myosuite.physics.quat_math"),
         ("envs/gymnasium_env.py", "myosuite.viz.mj_renderer"),
         ("envs/heightfields.py", "myosuite.viz.mj_renderer"),
         ("envs/multi_agent_modular_env.py", "myosuite.viz.mj_renderer"),
@@ -194,6 +185,47 @@ _LEGACY_CROSS_IMPORTS: frozenset[tuple[str, str]] = frozenset(
         ("viz/blender_render.py", "myosuite.utils.video_io"),
         ("viz/mjlab_play.py", "myosuite.integrations.musclemimic.mjlab_policy_runner"),
         ("viz/mjlab_play.py", "myosuite.utils.onnx_checkpoint"),
+    }
+)
+
+_COMPATIBILITY_MODULE_SHIMS: tuple[tuple[str, str], ...] = (
+    ("myosuite.scenes.library", "myosuite.core.builder.scene_library"),
+    ("myosuite.scenes.scene_builder", "myosuite.core.builder.scene_builder"),
+    ("myosuite.envs.myo.myoedits.model_editor", "myosuite.core.builder.model_editor"),
+    ("myosuite.utils.spec_processing", "myosuite.core.builder.spec_processing"),
+    ("myosuite.utils.mujoco_geom_utils", "myosuite.core.builder.mujoco_geom_utils"),
+    ("myosuite.utils.mujoco_joint_utils", "myosuite.core.builder.mujoco_joint_utils"),
+    ("myosuite.utils.asset_path_resolver", "myosuite.core.builder.asset_path_resolver"),
+    ("myosuite.utils.colored_noise", "myosuite.physics.colored_noise"),
+    ("myosuite.terms._array", "myosuite.core.terms._array"),
+    ("myosuite.terms.base_action", "myosuite.core.terms.base_action"),
+    ("myosuite.terms.base_event", "myosuite.core.terms.base_event"),
+    ("myosuite.terms.base_obs", "myosuite.core.terms.base_obs"),
+    ("myosuite.terms.base_reward", "myosuite.core.terms.base_reward"),
+    ("myosuite.terms.base_termination", "myosuite.core.terms.base_termination"),
+    ("myosuite.terms.mimic_obs", "myosuite.core.terms.mimic_obs"),
+    ("myosuite.terms.mimic_reward", "myosuite.core.terms.mimic_reward"),
+    ("myosuite.terms.mimic_track", "myosuite.core.terms.mimic_track"),
+    (
+        "myosuite.terms.opponent_relative_obs",
+        "myosuite.core.terms.opponent_relative_obs",
+    ),
+    ("myosuite.terms.waypoint", "myosuite.core.terms.waypoint"),
+    ("myosuite.terms.multiplayer.common", "myosuite.core.terms.multiplayer.common"),
+    ("myosuite.terms.multiplayer.heading", "myosuite.core.terms.multiplayer.heading"),
+)
+
+_OPTIONAL_TOP_LEVEL_DEPS = frozenset({"jax", "mink", "torch", "onnxruntime"})
+
+# Files under myosuite/terms/ that are not aliases: package facades, the catalog CLI,
+# and the ChaseTag task terms that import envs/ (so they cannot move into core/).
+_TERMS_NON_SHIM_FILES = frozenset(
+    {
+        "myosuite/terms/__init__.py",
+        "myosuite/terms/catalog.py",
+        "myosuite/terms/multiplayer/__init__.py",
+        "myosuite/terms/multiplayer/chase_tag_vs_obs.py",
+        "myosuite/terms/multiplayer/chase_tag_vs_reward.py",
     }
 )
 
@@ -396,12 +428,29 @@ def _module_of(name: str) -> str:
 
 def test_myosuite_internal_imports_follow_the_table() -> None:
     """Imports between subpackages follow ``_ALLOWED_INTERNAL_IMPORTS`` (exceptions: ``_LEGACY_CROSS_IMPORTS``)."""
+    shim_map = dict(_COMPATIBILITY_MODULE_SHIMS)
+    shim_imports: set[str] = set()
     violations: set[tuple[str, str]] = set()
     for path in _runtime_python_files():
         rel = path.relative_to(_PACKAGE)
+        rel_posix = rel.as_posix()
         src_sub = rel.parts[0] if len(rel.parts) > 1 else "__root__"
         allowed = _ALLOWED_INTERNAL_IMPORTS[src_sub]
+        is_shim_or_facade = (
+            f"myosuite.{rel_posix.removesuffix('.py').replace('/', '.')}" in shim_map
+            or rel_posix
+            in {
+                "scenes/__init__.py",
+                "terms/__init__.py",
+                "terms/multiplayer/__init__.py",
+            }
+        )
         for mod in _runtime_imports(path):
+            if mod.startswith("myosuite."):
+                mod = _module_of(mod)
+            if not is_shim_or_facade and mod in shim_map:
+                shim_imports.add(f"{rel_posix} -> {mod} (use {shim_map[mod]})")
+            mod = shim_map.get(mod, mod)
             parts = mod.split(".")
             if parts[0] != "myosuite" or len(parts) < 2:
                 continue
@@ -409,8 +458,12 @@ def test_myosuite_internal_imports_follow_the_table() -> None:
                 parts[1] if parts[1] in _APPROVED_RUNTIME_SUBPACKAGES else "__root__"
             )
             if dst_sub not in allowed:
-                violations.add((rel.as_posix(), _module_of(mod)))
+                violations.add((rel_posix, mod))
 
+    assert not shim_imports, (
+        "Non-facade runtime modules must import canonical paths rather than compatibility shims:\n  "
+        + "\n  ".join(sorted(shim_imports))
+    )
     unexpected = sorted(violations - _LEGACY_CROSS_IMPORTS)
     assert not unexpected, (
         "Forbidden cross-subpackage runtime imports detected (see docs/source/developer/repository-map.md):\n  "
@@ -469,3 +522,78 @@ def test_legacy_exceptions_are_per_imported_module() -> None:
         "core/registry.py",
         "myosuite.envs.gymnasium_env",
     ) not in _LEGACY_CROSS_IMPORTS
+
+
+def test_compatibility_shims_are_pure_aliases() -> None:
+    """Every migrated shim must resolve to the identical module object and define zero new classes/functions."""
+    import importlib
+
+    for legacy_mod, canonical_mod in _COMPATIBILITY_MODULE_SHIMS:
+        shim_file = _REPO / f"{legacy_mod.replace('.', '/')}.py"
+        assert shim_file.is_file(), f"Missing shim file: {shim_file}"
+        tree = ast.parse(shim_file.read_text(encoding="utf-8"), filename=str(shim_file))
+        defs = [
+            node.name
+            for node in tree.body
+            if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef))
+        ]
+        assert (
+            not defs
+        ), f"Compatibility shim {shim_file} must not define classes/functions: {defs}"
+        try:
+            legacy = importlib.import_module(legacy_mod)
+            canonical = importlib.import_module(canonical_mod)
+        except ModuleNotFoundError as exc:
+            missing_top = (exc.name or "").split(".")[0]
+            if missing_top in _OPTIONAL_TOP_LEVEL_DEPS:
+                continue
+            raise
+        assert (
+            legacy is canonical
+        ), f"{legacy_mod} ({legacy!r}) is not identical to {canonical_mod} ({canonical!r})"
+
+    shim_files = {
+        f"{legacy.replace('.', '/')}.py" for legacy, _ in _COMPATIBILITY_MODULE_SHIMS
+    }
+    terms_files = {
+        p.relative_to(_REPO).as_posix() for p in (_PACKAGE / "terms").rglob("*.py")
+    }
+    unexpected_terms = sorted(terms_files - shim_files - _TERMS_NON_SHIM_FILES)
+    assert not unexpected_terms, (
+        "myosuite/terms/ only keeps compatibility aliases; add new term modules to "
+        f"myosuite/core/terms/ instead: {unexpected_terms}"
+    )
+
+    for scene_file in (_PACKAGE / "scenes").rglob("*.py"):
+        tree = ast.parse(
+            scene_file.read_text(encoding="utf-8"), filename=str(scene_file)
+        )
+        defs = [
+            node.name
+            for node in tree.body
+            if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef))
+        ]
+        assert not defs, f"Closed facade {scene_file} must not define new logic: {defs}"
+
+
+def test_scenes_package_binds_library_submodule_in_fresh_process() -> None:
+    """Legacy package attribute access (``myosuite.scenes.library``, ``myosuite.terms.*``, ``myosuite.utils.*``) works in a fresh interpreter."""
+    import sys
+
+    code = (
+        "import myosuite, myosuite.scenes as s; "
+        "assert hasattr(s, 'library') and s.library.SCENES; "
+        "assert myosuite.utils.spec_processing is not None; "
+        "assert myosuite.utils.asset_path_resolver is not None; "
+        "assert myosuite.terms.waypoint is not None; "
+        "assert myosuite.terms.opponent_relative_obs is not None; "
+        "assert myosuite.terms.multiplayer.heading is not None"
+    )
+    proc = subprocess.run(
+        [sys.executable, "-c", code],
+        cwd=_REPO,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert proc.returncode == 0, proc.stderr
