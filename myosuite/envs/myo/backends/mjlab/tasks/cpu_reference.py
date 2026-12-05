@@ -35,9 +35,10 @@ from mjlab.sim import MujocoCfg
 from myosuite.core.body_scaling import _plain_scales, scale_spec
 from myosuite.core.model_builder import ModelBuilder, build_from_recipe
 from myosuite.core.muscle_conditions import apply_sarcopenia_to_spec
+from myosuite.envs.gymnasium_env import resolve_env_action_transform
 from myosuite.envs.myo.backends.mjlab.tasks.mdp.actions import MyoActionCfg
 from myosuite.physics.joint_coupling import JointCouplings
-from myosuite.terms.base_action import MotorNoiseCfg
+from myosuite.terms.base_action import MotorNoiseCfg, action_transform_range
 
 _CONDITION_WRAPPERS = {
     "sarcopenia": "SarcopeniaWrapper",
@@ -227,6 +228,7 @@ def cpu_task_spec(env_id: str) -> CpuTaskSpec:
                 f"{env_id} registers muscle-command wrappers on {env_cls.__name__}, "
                 "whose action pipeline does not run them."
             )
+    resolve_env_action_transform(env_cls, task.kwargs)
     if task.is_subject and not getattr(env_cls, "supports_scales", False):
         raise NotImplementedError(
             f"{env_id} ({env_cls.__name__}) does not build its model for a "
@@ -636,10 +638,14 @@ def action_cfg(
     muscles = (task.wrapper_kwargs("FatigueWrapper") or {}).get("muscles")
     # The CPU fatigue reset options (only read by the CPU env under fatigue).
     reset_vec, reset_random = task.fatigue_reset if fatigue else (None, False)
+    transform = task.kwargs.get("action_transform")
+    if transform is not None and action_transform_range(transform) == (-1.0, 1.0):
+        action_range = (-1.0, 1.0)  # the CPU env's sigmoid space, also on walk tasks
     return MyoActionCfg(
         entity_name=entity_name,
         normalize_act=bool(task.kwargs.get("normalize_act", True)),
         action_range=action_range,
+        action_transform=transform,
         muscle_sigmoid=muscle_sigmoid,
         muscle_fatigue=fatigue,
         fatigue_reset_vec=(
