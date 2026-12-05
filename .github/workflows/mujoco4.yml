@@ -1,0 +1,77 @@
+# CPU tests on MuJoCo 4.0 (Python 3.11). mjlab and MJX stay on MuJoCo 3, so only the
+# `cpu` group runs here.
+#
+# Manual only for now (dispatchable once the file is on the default branch): myo-sim
+# 0.2.5 caps mujoco<4, so the install step cannot resolve MuJoCo 4.0 until a myo_sim
+# patch release allows it. Add the pull_request and push triggers of python-app.yml then.
+# The tests that replay MuJoCo 3 recordings (four parity baselines, the TERRA rollout and
+# the ChaseTag ONNX baseline) carry the mujoco3_reference marker and are skipped on 4.0
+# (docs/baseline_checkpoints.md, "Baselines on MuJoCo 4.0").
+
+name: MuJoCo 4.0 (CPU)
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  cpu-mujoco4:
+    name: Core (ubuntu-latest, py3.11, cpu, MuJoCo 4.0)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash -el -o pipefail {0}
+    env:
+      UV_NO_SYNC: "true"
+      MUJOCO_GL: egl
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v4
+        with:
+          version: "latest"
+
+      - name: Create virtual environment
+        run: uv venv --python 3.11
+
+      - name: Prepare Linux (headless OpenGL for MuJoCo)
+        run: |
+          sudo apt-get -o Acquire::Retries=3 update -y -qq
+          sudo apt-get -o Acquire::Retries=3 install -y xvfb libgl1 libegl1
+
+      - name: Cache Hugging Face downloads
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/huggingface
+          key: hf-${{ runner.os }}-cpu-mujoco4-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: |
+            hf-${{ runner.os }}-cpu-
+            hf-${{ runner.os }}-
+
+      # No [mjlab]: released mjlab pins MuJoCo 3.11. The explicit range makes the
+      # resolver fail loudly instead of falling back to MuJoCo 3.
+      - name: Install project and pytest
+        run: |
+          uv pip install -e ".[rl]" "mujoco>=4.0.1,<4.1"
+          # rsl-rl-lib, onnx and onnxscript come with mjlab in python-app.yml (mjlab 1.6.1 pins
+          # rsl-rl-lib==5.4.2); without them the policy-loading and ONNX-export tests would skip.
+          uv pip install pytest pytest-xvfb pytest-benchmark ffmpeg torch ipython "musclemimic_models==1.0.6" usd-core "rsl-rl-lib==5.4.2" onnx "onnxscript>=0.5.4"
+
+      - name: Check and report resolved dependencies
+        run: |
+          uv pip check
+          uv pip list
+          uv run python -c "import mujoco; assert mujoco.__version__.startswith('4.0'), mujoco.__version__"
+
+      - name: Pytest (cpu group, excludes @slow)
+        run: uv run python -m pytest -o addopts= myosuite/tests -v --durations=30 -m "not slow and not mjlab"
