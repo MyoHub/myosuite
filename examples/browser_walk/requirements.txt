@@ -1,6 +1,0 @@
-# Keep this build environment separate from GPU training environments.
-mjswan==0.14.0
-mjlab==1.6.0
-mjviser==0.0.14
-myo-sim==0.2.5
-onnxruntime>=1.20
