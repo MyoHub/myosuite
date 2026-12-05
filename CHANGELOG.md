@@ -47,6 +47,14 @@ Changes since **v3.1.0** (2026-11-11).
   `pipy_release.yml`), Read the Docs and `uv` setup examples now pin to Python 3.11 instead of 3.10. Package metadata
   keeps `requires-python = ">=3.10"` (tested on Linux CI) until the MuJoCo 4 transition, and the full CI matrix adds
   Python 3.15 on Linux for the ONNX-free native CPU path.
+* **Built wheels no longer ship `myosuite.tests` ([#935]).** `pyproject.toml` sets `include-package-data = false` and
+  lists the runtime `myosuite.*` subpackages explicitly, so wheels leave out `myosuite/tests/**` and its fixtures and
+  baselines. Importing `myosuite.tests.*` (for example `TestEnvs`) or running `pytest --pyargs myosuite.tests...` now
+  needs a source checkout. The PyPI release checks run `.github/smoke_wheel.py` instead, which resets and steps every
+  single-agent env of the `myobase`, `myochallenge`, `myomimic` and `myoedits` suites from the installed wheel and
+  compares a `pickle` round trip (the same checks as `TestEnvs`, shared through `myosuite.utils.env_check`).
+  The unused `flatten_dict` package is no longer a base dependency; MyoSuite uses its own
+  `myosuite.utils.dict_utils.flatten_dict`.
 
 ### Fixed
 
@@ -426,6 +434,7 @@ Changes since **v3.1.0** (2026-11-11).
 [#808]: https://github.com/MyoHub/myosuite/pull/808
 [#810]: https://github.com/MyoHub/myosuite/pull/810
 [#923]: https://github.com/MyoHub/myosuite/pull/923
+[#935]: https://github.com/MyoHub/myosuite/pull/935
 ## [3.1.0] - 2026-11-11
 
 Changes since **v3.0.0** (2026-10-07). `git log v3.0.0..v3.1.0` has the full commit list.
