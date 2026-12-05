@@ -8,8 +8,10 @@
     License :: Under Apache License, Version 2.0 (the "License"); you may not use this file except in compliance with the License. You may obtain a copy of the License at http://www.apache.org/licenses/LICENSE-2.0 Unless required by applicable law or agreed to in writing, software distributed under the License is distributed on an "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied. See the License for the specific language governing permissions and limitations under the License.
 ====================================================== -©vk©-->
 
-    <include file="../myo_sim/torso/assets/myotorso_rigid_assets.xml"/>
-    <include file="../myo_sim/osl/assets/myolegs_osl_assets.xml"/>
+    <!-- The scene without the runner: the osl_run recipe adds it as body "root". -->
+    <option timestep="0.001"/>
+    <size njmax="5000" nconmax="2000" nuser_jnt="1"/>
+
     <include file="../myosuite_track.xml"/>
     <compiler meshdir='../myo_sim/' texturedir='../myo_sim/'/>
 
@@ -26,23 +28,6 @@
 
         <!-- ======= Body ======= -->
         <site name="pelvis_target" size="0.02" pos="0 0 .92" group="4"/>
-        <body name="root" pos="0 0 1" euler="0 0 -1.57">
-            <light directional="false" diffuse=".25 .25 .25" specular="0.25 0.25 0.25" pos="3 0 2" dir="-1 0 -1" mode="trackcom"/>
-            <camera name="agent_view" pos="4 0 1.85" xyaxes="0 1 0 -1 0 2" mode="trackcom"/>
-            <site name="head" size="0.02" pos="-0.1 0 0.72" group="4"/>
-            <!-- Rigid torso is Z-up and carries no intrinsic yaw; no wrap
-                 needed here (unlike myolegs_with_torso*/myolegs_chasetag,
-                 whose myo_sim pelvis chain carries an intrinsic -90° yaw that
-                 needs cancelling): the OSL leg chain below has no intrinsic
-                 yaw of its own, so it already lands on root's plain -90°
-                 keyframe yaw, and torso must match that directly rather than
-                 add a further +90° on top (which put it at 0°, facing +x
-                 instead of -y, verified via mj_forward body-frame
-                 introspection). -->
-            <include file="../myo_sim/torso/assets/myotorso_rigid_chain.xml"/>
-            <include file="../myo_sim/osl/assets/myolegs_osl_chain.xml"/>
-            <freejoint name="root"/>
-        </body>
     </worldbody>
 
     <keyframe>

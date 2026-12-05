@@ -12,6 +12,7 @@ import numpy as np
 import pytest
 
 import myosuite  # noqa: F401  (registers the envs)
+from myosuite.core.model_builder import build_from_recipe
 from myosuite.envs.heightfields import ChaseTagField, HeightField, TrackField
 from myosuite.physics.quat_math import euler2mat, quat2euler
 from myosuite.tests.test_envs import assert_close
@@ -49,14 +50,13 @@ def _create_chasetagfield(seed: int) -> ChaseTagField:
 
 def _create_trackfield(seed: int) -> TrackField:
     np_random = gym.utils.seeding.np_random(seed)[0]
-    xml_path = str(_ASSETS / "leg" / "myoosl_runtrack.xml")
-    sim = _create_sim(xml_path)
+    model, _ = build_from_recipe("challenge_osl_run")
     return TrackField(
         rough_difficulties=[0.0, 0.1, 0.2],
         hills_difficulties=[0.0, 0.1, 0.2],
         stairs_difficulties=[0.0, 0.1, 0.2],
-        mj_model=sim.model,
-        mj_data=sim.data,
+        mj_model=model,
+        mj_data=mujoco.MjData(model),
         rng=np_random,
     )
 

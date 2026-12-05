@@ -10,7 +10,6 @@ import numpy as np
 
 import myosuite.core.registry as _registry
 from myosuite.envs.wrappers import condition_wrapper_specs
-from myosuite.envs.myo.assets._resolve import resolve_osl_xml as _resolve_osl_xml
 from myosuite.envs.myo.tasks.challenge.chase_tag_fb_model import (
     build_default_fullbody_chasetag_spec as _build_default_fullbody_chasetag_spec,
 )
@@ -54,7 +53,7 @@ _reg(
     entry_point="myosuite.envs.myo.tasks.challenge.soccer:SoccerEnv",
     max_episode_steps=1000,  # max_time_sec 10 s at 0.01 s per step
     kwargs={
-        "model_path": str(_ASSETS_ROOT / "leg_soccer" / "myolegs_soccer.xml"),
+        "model_recipe": "challenge_soccer",
         "normalize_act": True,
         "min_agent_spawn_distance": 1,
         "reset_type": "none",
@@ -67,7 +66,7 @@ _reg(
     entry_point="myosuite.envs.myo.tasks.challenge.soccer:SoccerEnv",
     max_episode_steps=1000,  # max_time_sec 10 s at 0.01 s per step
     kwargs={
-        "model_path": str(_ASSETS_ROOT / "leg_soccer" / "myolegs_soccer.xml"),
+        "model_recipe": "challenge_soccer",
         "normalize_act": True,
         "min_agent_spawn_distance": 1,
         "reset_type": "random",
@@ -138,7 +137,7 @@ _reg(
     entry_point="myosuite.envs.myo.tasks.challenge.run_track:RunTrackEnv",
     max_episode_steps=1000,
     kwargs={
-        "model_path": str(_resolve_osl_xml("myoosl_runtrack.xml")),
+        "model_recipe": "challenge_osl_run",
         "normalize_act": True,
         "reset_type": "random",
         "terrain": "flat",
@@ -159,7 +158,7 @@ _reg(
     entry_point="myosuite.envs.myo.tasks.challenge.run_track:RunTrackEnv",
     max_episode_steps=60000,
     kwargs={
-        "model_path": str(_resolve_osl_xml("myoosl_runtrack.xml")),
+        "model_recipe": "challenge_osl_run",
         "normalize_act": True,
         "reset_type": "random",
         "terrain": "random",
