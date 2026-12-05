@@ -14,13 +14,13 @@ $env:PYTHONUTF8 = "1"
 tasks/browser-env/Scripts/python.exe scripts/build_browser_walk.py --output tasks/browser-walk --serve
 ```
 
-The pilot depends on [deployment manifests #724](https://github.com/MyoHub/myosuite/pull/724)
-and the merged [entity-state writes #728](https://github.com/MyoHub/myosuite/pull/728),
-plus mjswan [#216](https://github.com/ttktjmt/mjswan/pull/216),
+The pilot uses the merged [deployment manifests #724](https://github.com/MyoHub/myosuite/pull/724)
+and [entity-state writes #728](https://github.com/MyoHub/myosuite/pull/728).
+requirements.txt pins the tested mjswan release 0.14.0, which contains mjswan
+[#216](https://github.com/ttktjmt/mjswan/pull/216),
 [#217](https://github.com/ttktjmt/mjswan/pull/217) and
 [#218](https://github.com/ttktjmt/mjswan/pull/218) for static layout reads, class resets
-and valid constant graphs. Until those fixes are released, use the exact tested source
-commit already pinned in requirements.txt. Unpatched mjswan 0.12.12 cannot build this task.
+and valid constant graphs. Releases without them, such as 0.12.12, cannot build this task.
 The mjviser pin avoids installing `mujoco-core` 4 alongside mjswan's MuJoCo 3.11;
 the script also detects a mismatched imported runtime.
 The model package is pinned to the published 0.2.5 assets used in the verified pilot.

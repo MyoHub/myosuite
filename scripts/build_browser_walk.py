@@ -97,10 +97,7 @@ def _runtime_versions() -> dict[str, Any]:
         ]
         for name in ("mujoco", "onnxruntime-web", "three")
     }
-    direct = importlib.metadata.distribution("mjswan").read_text("direct_url.json")
-    versions["mjswan_builder_commit"] = (
-        json.loads(direct).get("vcs_info", {}).get("commit_id") if direct else None
-    )
+    versions["mjswan"] = importlib.metadata.version("mjswan")
     return versions
 
 

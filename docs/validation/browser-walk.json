@@ -21,16 +21,16 @@
     "decimation": 5
   },
   "target_runtime": {
-    "mujoco": "3.11.0",
+    "mujoco": "3.11.1",
     "onnxruntime-web": "1.29.0",
     "three": "0.181.2",
-    "mjswan_builder_commit": "2c76c56c78452fa433663e98b4f905a8acded6a7"
+    "mjswan": "0.14.0"
   },
   "observations": 153,
   "actions": 80,
   "onnx_graphs_checked": 5,
-  "bundle_files": 23,
-  "bundle_bytes": 30907949,
+  "bundle_files": 28,
+  "bundle_bytes": 24700973,
   "policy_parity": {
     "samples": 64,
     "max_absolute_action_error": 1.9073486328125e-06,
@@ -44,7 +44,7 @@
     "reset_verified": true,
     "quantified_browser_robustness": false
   },
-  "verified_platform": "Windows; Python3.12.7; MuJoCo3.11.0; pinned requirements",
+  "verified_platform": "Windows; Python3.12.16; MuJoCo3.11.0; mjswan0.14.0; pinned requirements",
   "reproduce": "python scripts/build_browser_walk.py --output tasks/browser-walk",
   "scope": "Published directional-forward policy on its own published myo-sim0.2.5 model. Not a SuperMimic motion/history browser port or human validation."
 }
