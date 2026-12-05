@@ -64,17 +64,17 @@ class Collector:
 
         r, u, cmd = runner, runner.uenv, runner.cmd
         c = r.cfg
-        assert (
-            c.no_sync
-        ), "collect_graph: the normalizer updates run on the device (no_sync)"
-        assert (
-            cmd.bin_fix
-        ), "collect_graph: the masked bin statistics are bin_fix's (reset.bin_fix)"
+        assert c.no_sync, (
+            "collect_graph: the normalizer updates run on the device (no_sync)"
+        )
+        assert cmd.bin_fix, (
+            "collect_graph: the masked bin statistics are bin_fix's (reset.bin_fix)"
+        )
         assert r.hist == 0, "collect_graph: observation histories are not reproduced"
         assert not u.cfg.auto_reset
-        assert (
-            not u.event_manager.available_modes
-        ), "collect_graph: events are not reproduced"
+        assert not u.event_manager.available_modes, (
+            "collect_graph: events are not reproduced"
+        )
         self.r, self.u, self.cmd, self.mjwarp = r, u, cmd, mjwarp
         self.sim = sim = u.sim
         d = sim.data
