@@ -10,7 +10,6 @@ import copy
 import json
 import random
 import time
-from concurrent.futures import ThreadPoolExecutor
 from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any, Literal
@@ -35,6 +34,7 @@ from myosuite_training.artifacts import (
 from myosuite_training.benchmark import peak_rss_mb
 from myosuite_training.buffer import EmpiricalNormalization, SimpleReplayBuffer
 from myosuite_training.evaluation import evaluate_policy_cpu, has_cpu_registration
+from myosuite_training.overlap import OverlappedUpdates
 
 
 @dataclass
@@ -215,6 +215,7 @@ def train_td3(cfg: TD3Config) -> dict[str, Any]:
     amp_dev = "cuda" if device.type == "cuda" else "cpu"
     scaler = GradScaler(amp_dev, enabled=use_amp and amp_dtype == torch.float16)
 
+    overlap: OverlappedUpdates | None = None
     envs = VecEnvAdapter(
         cfg.env_id,
         backend=cfg.backend,
@@ -294,13 +295,9 @@ def train_td3(cfg: TD3Config) -> dict[str, Any]:
         )
 
         # With overlap the updates draw from their own random state, the step from the global one.
-        update_rng: torch.Generator | None = None
-        main_stream = update_stream = pool = None
         if cfg.overlap:
-            update_rng = torch.Generator(device).manual_seed(cfg.seed)
-            main_stream = torch.cuda.current_stream(device)
-            update_stream = torch.cuda.Stream(device)
-            pool = ThreadPoolExecutor(max_workers=1)
+            overlap = OverlappedUpdates(device, cfg.seed)
+        update_rng = overlap.generator if overlap is not None else None
 
         q_params = list(qnet.parameters())
         q_tgt_params = list(qnet_target.parameters())
@@ -417,10 +414,6 @@ def train_td3(cfg: TD3Config) -> dict[str, Any]:
                 with torch.no_grad():
                     torch._foreach_lerp_(q_tgt_params, q_params, cfg.tau)
 
-        def run_updates_on_stream() -> None:
-            with torch.cuda.stream(update_stream):
-                run_updates()
-
         for global_step in range(cfg.max_global_steps):
             learn = global_step >= cfg.learning_starts
             with torch.no_grad():
@@ -436,19 +429,13 @@ def train_td3(cfg: TD3Config) -> dict[str, Any]:
                 else:
                     actions = actor.explore(norm_obs, dones=dones)
 
-            pending = None
-            if learn and pool is not None:
+            if learn and overlap is not None:
                 # The step writes nothing the updates read: the normalizer statistics and the
                 # transition are stored after both. The first updates (compilation) run alone.
-                alone = updates < cfg.policy_frequency
-                update_stream.wait_stream(main_stream)
-                pending = pool.submit(run_updates_on_stream)
-                if alone:
-                    pending.result()
+                overlap.start(run_updates, alone=updates < cfg.policy_frequency)
             next_obs, rewards, next_dones, infos = envs.step(actions)
-            if pending is not None:
-                pending.result()
-                main_stream.wait_stream(update_stream)
+            if overlap is not None:
+                overlap.wait()
             if reward_normalizer is not None:
                 reward_normalizer.update_stats(rewards, next_dones)
             rb.extend(
@@ -466,7 +453,7 @@ def train_td3(cfg: TD3Config) -> dict[str, Any]:
             obs = next_obs
             dones = next_dones
 
-            if learn and pool is None:
+            if learn and overlap is None:
                 run_updates()
 
             step_num = global_step + 1
@@ -665,8 +652,8 @@ def train_td3(cfg: TD3Config) -> dict[str, Any]:
         )
         return summary
     finally:
-        if pool is not None:
-            pool.shutdown()
+        if overlap is not None:
+            overlap.close()
         envs.close()
 
 

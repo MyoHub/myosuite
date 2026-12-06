@@ -167,7 +167,7 @@ def test_overlapped_updates_do_not_race_with_the_step(
     from concurrent.futures import Future
     from contextlib import nullcontext
 
-    import myosuite_td3.train as td3_train
+    import myosuite_training.overlap as overlap_mod
 
     class _Inline:
         """Runs each submitted call at once, in the caller's thread."""
@@ -207,7 +207,7 @@ def test_overlapped_updates_do_not_race_with_the_step(
 
     overlapped = weights("overlapped")
     monkeypatch.setattr(torch.cuda, "stream", lambda _stream: nullcontext())
-    monkeypatch.setattr(td3_train, "ThreadPoolExecutor", _Inline)
+    monkeypatch.setattr(overlap_mod, "ThreadPoolExecutor", _Inline)
     one_stream = weights("one_stream")
     for name, value in one_stream.items():
         torch.testing.assert_close(overlapped[name], value, atol=1e-4, rtol=1e-4)
