@@ -257,7 +257,8 @@ def _add_standing_keyframe(spec: mujoco.MjSpec) -> None:
 # substep): 0.9 MiB over seeded flat and random-terrain rollouts with falls,
 # 2.6 MiB buried inside the hfield, 5.3 MiB with every contact candidate and
 # joint limit active (5 m margins). Every body geom at the 50-contact hfield cap
-# at once would need about 26 MiB.
+# at once would need about 26 MiB. That worst case runs in 20 MiB on MuJoCo 4.1.0
+# (4.1 also fills spare arena, so its maxuse_arena grows with the arena size).
 CHASETAG_FB_ARENA_BYTES = 64 * 2**20
 
 # Matches the hfield/geom used by myolegs_chasetag.xml + ChaseTagField.
