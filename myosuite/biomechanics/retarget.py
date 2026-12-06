@@ -30,8 +30,7 @@ from __future__ import annotations
 import dataclasses
 import hashlib
 import json
-import math
-import os
+import tempfile
 from collections.abc import Sequence
 from dataclasses import asdict, dataclass
 from pathlib import Path
@@ -726,8 +725,8 @@ def validate_refit(
         "landmark_max_by_site_mm": {
             lm.source: float(e) for lm, e in zip(lmap.landmarks, err.max(0))
         },
-        "orientation_mean_deg": float(ori_vals.mean()) if ori_vals.size else 0.0,
-        "orientation_max_deg": float(ori_vals.max()) if ori_vals.size else 0.0,
+        "orientation_mean_deg": float(ori_vals.mean()) if ori_vals.size else None,
+        "orientation_max_deg": float(ori_vals.max()) if ori_vals.size else None,
         "coupling_residual": coupling,
         "limit_violations": viol,
         "dependent_limit_violations": dep_viol,
@@ -962,18 +961,22 @@ def _ground_clip(
 ) -> tuple[np.ndarray, ClipTargets, np.ndarray]:
     """Shift free-joint root height and target ``z`` so standing feet touch ``z = 0``."""
     low, _ = _foot_kinematics(m, lmap, qpos)
-    any_c = contact.any(1)
-    dz = np.full(len(qpos), np.nan)
-    dz[any_c] = -np.where(contact, low, np.inf)[any_c].min(1)
-    if any_c.any():
-        t = np.arange(len(qpos))
-        dz = np.interp(t, t[any_c], dz[any_c])
+    if not np.isfinite(low).any():
+        dz = np.zeros(len(qpos))
     else:
-        dz[:] = -low.min()
-    lift = -low.min(1)
-    dz = np.maximum(
-        _smooth(np.maximum(dz, lift), ground_sigma * targets.frequency), lift
-    )
+        valid_c = contact & np.isfinite(low)
+        any_c = valid_c.any(1)
+        dz = np.full(len(qpos), np.nan)
+        dz[any_c] = -np.where(valid_c, low, np.inf)[any_c].min(1)
+        if any_c.any():
+            t = np.arange(len(qpos))
+            dz = np.interp(t, t[any_c], dz[any_c])
+        else:
+            dz[:] = -np.nanmin(low)
+        lift = -np.nanmin(low, axis=1)
+        dz = np.maximum(
+            _smooth(np.maximum(dz, lift), ground_sigma * targets.frequency), lift
+        )
     root_jnt = next(
         j for j in range(m.njnt) if m.jnt_type[j] == mujoco.mjtJoint.mjJNT_FREE
     )
@@ -1484,8 +1487,14 @@ def summary_markdown(summary: dict[str, Any], title: str = "Retarget") -> str:
         "| metric | median | p95 | max |",
         "|---|---|---|---|",
     ]
+
+    def _fmt(val: float | None) -> str:
+        return "-" if val is None else f"{val:.4g}"
+
     for k, v in s["stats"].items():
-        lines.append(f"| {k} | {v['median']:.4g} | {v['p95']:.4g} | {v['max']:.4g} |")
+        lines.append(
+            f"| {k} | {_fmt(v['median'])} | {_fmt(v['p95'])} | {_fmt(v['max'])} |"
+        )
     lines += [
         "",
         "Thresholds: " + ", ".join(f"{k}={v}" for k, v in s["thresholds"].items()),
@@ -1524,9 +1533,11 @@ def write_refit_report(
     report = Path(report_dir)
     report.mkdir(parents=True, exist_ok=True)
     md = summary_markdown(summary, title=title)
-    (report / "retarget_summary.json").write_text(json.dumps(summary, indent=1))
-    (report / "retarget_summary.md").write_text(md)
-    with (report / "retarget_clips.jsonl").open("w") as f:
+    (report / "retarget_summary.json").write_text(
+        json.dumps(summary, indent=1), encoding="utf-8"
+    )
+    (report / "retarget_summary.md").write_text(md, encoding="utf-8")
+    with (report / "retarget_clips.jsonl").open("w", encoding="utf-8") as f:
         for m in sorted(metas, key=lambda m: m["source"]):
             f.write(json.dumps(m) + "\n")
     return md
@@ -1567,9 +1578,28 @@ def stamp_tree(
 def _mem_available_gb() -> float:
     meminfo = Path("/proc/meminfo")
     if meminfo.is_file():
-        for line in meminfo.read_text().splitlines():
+        for line in meminfo.read_text(encoding="utf-8").splitlines():
             if line.startswith("MemAvailable:"):
                 return int(line.split()[1]) / 2**20
+    if sys.platform == "win32":
+        import ctypes  # noqa: PLC0415
+
+        class _MemoryStatusEx(ctypes.Structure):
+            _fields_ = [
+                ("dwLength", ctypes.c_ulong),
+                ("dwMemoryLoad", ctypes.c_ulong),
+                ("ullTotalPhys", ctypes.c_ulonglong),
+                ("ullAvailPhys", ctypes.c_ulonglong),
+                ("ullTotalPageFile", ctypes.c_ulonglong),
+                ("ullAvailPageFile", ctypes.c_ulonglong),
+                ("ullTotalVirtual", ctypes.c_ulonglong),
+                ("ullAvailVirtual", ctypes.c_ulonglong),
+                ("ullAvailExtendedVirtual", ctypes.c_ulonglong),
+            ]
+
+        stat = _MemoryStatusEx(dwLength=ctypes.sizeof(_MemoryStatusEx))
+        if ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(stat)):
+            return float(stat.ullAvailPhys) / 2**30
     return float("inf")
 
 
@@ -1609,7 +1639,7 @@ def collect_clip_files(
     if src.is_file() and src.suffix == ".txt":
         files = [
             Path(line.split("#", 1)[0].strip())
-            for line in src.read_text().splitlines()
+            for line in src.read_text(encoding="utf-8").splitlines()
             if line.split("#", 1)[0].strip()
         ]
         base = Path(os.path.commonpath([str(f.parent) for f in files]))
@@ -1654,6 +1684,7 @@ __all__ = [
     "RefitThresholds",
     "check_refit_meta",
     "choose_workers",
+    "clip_fits",
     "collect_clip_files",
     "default_cache_root",
     "empty_summary",

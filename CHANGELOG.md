@@ -8,14 +8,7 @@ Changes since **v3.1.0** (2026-11-11).
 
 ### Added
 
-* Native InstantHMR (`MHR70` 70-keypoint, metric camera-space) biomechanical pipeline
-  (`myosuite.biomechanics.retarget_instanthmr`, `myosuite.viz.muscle_meshes`) for
-  `myofullbody` and `myolegs`: subject anthropometric scaling
-  (`estimate_instanthmr_scales`, `scale_model_from_instanthmr`), metric/nominal
-  `LandmarkIK` (`InstantHMRSource`, `solve_instanthmr_ik`), 3D deformed muscle mesh and
-  activation reconstruction (`reconstruct_muscle_meshes`, `reconstruct_from_instanthmr`,
-  glTF 2.0 `.glb` export), `scripts/mimic/retarget_instanthmr.py`, and standalone
-  monocular video extractor `tools/instanthmr` ([#749]).
+* **Inverse kinematics and marker retargeting:** `myosuite.physics.inverse_kinematics.solve_ik(model, targets)` (implemented in `myosuite.biomechanics.inverse_kinematics`) returns the `qpos` that places one or more sites at target positions and/or `wxyz` orientations on any `MjModel`. It iterates the differential IK of [mink](https://github.com/kevinzakka/mink), now a core dependency: each step is a quadratic program on MuJoCo's analytic Jacobians, applied with `mj_integratePos` (ball and free joints included). Hinge and slide joints stay within `jnt_range` and equality-coupled joints stay tied; a joint that follows another through a joint equality is set by its coupling, not its range, since MyoLeg's knee couplings leave their followers' ranges. `joints=` restricts which joints move, and unreachable targets raise `IKError` (`strict=False` returns the closest pose). It replaces `qpos_from_site_pose`, which still works but emits a `DeprecationWarning`. `myosuite.core.retargeting.retarget(model, markers)` fits a `.trc` or `.c3d` file (`.c3d` needs the new `capture` extra, `ezc3d`) or marker arrays frame by frame and returns a `MotionClip`; its new `metadata` field holds the per-frame marker error and sole height. Markers named like sites need no map, NaN samples are skipped, and a free-root clip is shifted so its sole touches the ground. Tutorial 3.2 uses `solve_ik` and shows mink's realtime IK, using mink's `daqp` QP backend alongside the MyoChallenge 2025 IK demos. New tutorial 3.7 retargets a two-link arm.
 * Configurable preprocessing workers and an opt-in validated NumPy disk cache for
   `myoMimic-v0` reference motions (`motion.workers`, `motion.cache_dir`), shared by
   CPU and mjlab. Cache keys track source contents, compiled models and preprocessing
@@ -412,8 +405,11 @@ Changes since **v3.1.0** (2026-11-11).
 [#644]: https://github.com/MyoHub/myosuite/pull/644
 [#672]: https://github.com/MyoHub/myosuite/pull/672
 [#736]: https://github.com/MyoHub/myosuite/pull/736
-[#749]: https://github.com/MyoHub/myosuite/pull/749
-
+[#803]: https://github.com/MyoHub/myosuite/pull/803
+[#805]: https://github.com/MyoHub/myosuite/pull/805
+[#808]: https://github.com/MyoHub/myosuite/pull/808
+[#810]: https://github.com/MyoHub/myosuite/pull/810
+[#923]: https://github.com/MyoHub/myosuite/pull/923
 ## [3.1.0] - 2026-11-11
 
 Changes since **v3.0.0** (2026-10-07). `git log v3.0.0..v3.1.0` has the full commit list.
