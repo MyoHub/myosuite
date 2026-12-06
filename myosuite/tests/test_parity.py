@@ -84,8 +84,8 @@ RELAXED_RWD_ATOL: dict[str, float] = {
 }
 
 
-# Replays that leave their tolerance on MuJoCo 4.0 (docs/baseline_checkpoints.md,
-# "Baselines on MuJoCo 4.0"); the frozen baselines stay the MuJoCo 3 reference.
+# Replays that leave their tolerance on MuJoCo 4 (docs/baseline_checkpoints.md,
+# "Baselines on MuJoCo 4"); the frozen baselines stay the MuJoCo 3 reference.
 MUJOCO3_REFERENCE_ENVS = frozenset(
     {
         "myoChallengeBaodingP2-v1",

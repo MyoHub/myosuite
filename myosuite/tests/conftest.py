@@ -90,8 +90,8 @@ _DARWIN_SKIP_ORIGINAL_NAMES: frozenset[str] = frozenset(
 
 
 _MUJOCO4_REFERENCE_SKIP_REASON = (
-    "frozen MuJoCo 3 reference; MuJoCo 4.0 moves some muscle paths and contacts, see "
-    "'Baselines on MuJoCo 4.0' in docs/baseline_checkpoints.md"
+    "frozen MuJoCo 3 reference; MuJoCo 4 moves some muscle paths and contacts, see "
+    "'Baselines on MuJoCo 4' in docs/baseline_checkpoints.md"
 )
 
 
