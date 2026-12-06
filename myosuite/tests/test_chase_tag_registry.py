@@ -108,8 +108,10 @@ class TestFullBodyChaseTagRegistry:
         non-FLAT position) with 10 rad joint margins (both sides of every joint
         limit active) leaves >= 10x arena headroom (~2.8 MiB used). Inflating
         contact margins to 5 m so every body geom also touches the floor and
-        hits MuJoCo's 50-contact hfield cap simultaneously (~5.3 MiB on MuJoCo
-        <= 3.14, ~26.4 MiB on MuJoCo >= 3.15) still fits with >= 2x headroom.
+        hits MuJoCo's 50-contact hfield cap simultaneously still fits with >= 2x
+        headroom: it runs in half the arena (it needs ~5 MiB on MuJoCo 3.11 and
+        ~20 MiB on 4.1). MuJoCo 4.1 also fills spare arena, so ``maxuse_arena``
+        grows with the arena size there and cannot measure the need.
         """
         import mujoco
 
@@ -158,11 +160,13 @@ class TestFullBodyChaseTagRegistry:
         hinges = worst.jnt_type != mujoco.mjtJoint.mjJNT_FREE
         n_limits = int(worst.jnt_limited[hinges].sum())
         data = mujoco.MjData(worst)
+        starts, sizes = [], []
         for _ in range(3):
             mujoco.mj_resetData(worst, data)
             quat = rng.normal(size=4)
             data.qpos[3:7] = quat / np.linalg.norm(quat)
             data.qpos[2] = 0.45
+            starts.append(data.qpos.copy())
             # mj_forward: mj_step would auto-reset (and zero maxuse) on a bad qacc.
             mujoco.mj_forward(worst, data)
             touching = {
@@ -177,7 +181,25 @@ class TestFullBodyChaseTagRegistry:
                 mujoco.mjtWarning.mjWARN_CNSTRFULL,
             ):
                 assert data.warning[warning].number == 0
-            assert 2 * data.maxuse_arena <= worst.narena
+            sizes.append((data.ncon, data.nefc))
+
+        # 2x headroom: the same worst case runs in half the arena, with the same contacts
+        # and constraint rows and without overflow.
+        spec.memory = CHASETAG_FB_ARENA_BYTES // 2
+        half = spec.compile()
+        half.geom_pos[half.geom("terrain").id] = 0.0
+        half.hfield_data[:] = worst.hfield_data
+        half_data = mujoco.MjData(half)
+        for qpos, size in zip(starts, sizes, strict=True):
+            mujoco.mj_resetData(half, half_data)
+            half_data.qpos[:] = qpos
+            mujoco.mj_forward(half, half_data)
+            for warning in (
+                mujoco.mjtWarning.mjWARN_CONTACTFULL,
+                mujoco.mjtWarning.mjWARN_CNSTRFULL,
+            ):
+                assert half_data.warning[warning].number == 0
+            assert (half_data.ncon, half_data.nefc) == size
 
 
 class TestChaseTagVsRegistry:
@@ -506,6 +528,7 @@ class TestChaseTagFullbodyBody:
                     muscle.gainprm, native.actuator(muscle_id).gainprm
                 )
 
+    @pytest.mark.mujoco3_reference
     def test_baseline_policy_tags_an_idle_player(self) -> None:
         ort = pytest.importorskip("onnxruntime")
 

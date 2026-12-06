@@ -47,6 +47,14 @@ Changes since **v3.1.0** (2026-11-11).
   `pipy_release.yml`), Read the Docs and `uv` setup examples now pin to Python 3.11 instead of 3.10. Package metadata
   keeps `requires-python = ">=3.10"` (tested on Linux CI) until the MuJoCo 4 transition, and the full CI matrix adds
   Python 3.15 on Linux for the ONNX-free native CPU path.
+* **MuJoCo 4.0 and 4.1 are allowed for the CPU backend ([#972]).** The core dependency is `mujoco<4.2` (Intel Macs
+  keep `<4`: MuJoCo 4 has no Intel macOS wheels), and `myo-sim>=0.2.5,<0.3` accepts patch releases. `myo-sim` 0.2.5
+  still declares `mujoco<4`, so MuJoCo 4 needs an install override for now (*MuJoCo 4* in the install guide); CI
+  tests 4.0.1 and 4.1.0 that way (`mujoco4.yml`). Python 3.10 and the `mjx` extra stay on MuJoCo 3, and so does
+  mjlab (installed below Python 3.14), since released mjlab (1.4-1.6) pins MuJoCo 3. On MuJoCo 4, the new side-site
+  rule changes some muscle paths of the current `myo_sim` models, and contact-rich episodes (heightfield terrain,
+  hand-object) drift, so several registered envs do not replay their MuJoCo 3 trajectories; see *Compatibility notes
+  for MuJoCo 4* in `docs/baseline_checkpoints.md`.
 
 ### Fixed
 
@@ -426,6 +434,7 @@ Changes since **v3.1.0** (2026-11-11).
 [#808]: https://github.com/MyoHub/myosuite/pull/808
 [#810]: https://github.com/MyoHub/myosuite/pull/810
 [#923]: https://github.com/MyoHub/myosuite/pull/923
+[#972]: https://github.com/MyoHub/myosuite/pull/972
 ## [3.1.0] - 2026-11-11
 
 Changes since **v3.0.0** (2026-10-07). `git log v3.0.0..v3.1.0` has the full commit list.
