@@ -33,6 +33,7 @@ from typing import ClassVar
 
 import torch
 
+from myosuite.envs.myo.tasks.mimic.tracking.models import MIRROR_SIDES
 from supermimic.kinematics import (
     SkeletonKinematics,
 )
@@ -40,21 +41,13 @@ from supermimic.muscle_geometry import (
     MuscleGeometry,
 )
 
-_SIDES = (
-    ("_r", "_l"),
-    ("_l", "_r"),
-    ("_R", "_L"),
-    ("_L", "_R"),
-    ("_right", "_left"),
-    ("_left", "_right"),
-)
 _BARE_TWINS = ("_left", "_L", "_l", "_right", "_R", "_r")
 
 
 def _sides_of(pairs: Sequence[tuple[str, str]] | None) -> tuple:
-    """Both directions of left / right suffix pairs (``None``: the default ones)."""
+    """Both directions of left / right suffix pairs (``None``: the task's ``MIRROR_SIDES``)."""
     if pairs is None:
-        return _SIDES
+        pairs = MIRROR_SIDES
     return tuple(x for a, b in pairs for x in ((a, b), (b, a)))
 
 
