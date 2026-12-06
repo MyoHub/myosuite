@@ -27,7 +27,11 @@ from mjlab.sim import SimulationCfg
 
 from myosuite.core.config import TaskConfig
 from myosuite.envs.myo.backends.mjlab.mjlab_env_base import normalize_mjlab_env_ids
-from myosuite.terms.base_action import sigmoid_muscle_activation
+from myosuite.terms.base_action import (
+    ActionTransform,
+    action_transform_range,
+    resolve_action_transform,
+)
 
 if TYPE_CHECKING:  # pragma: no cover
     import torch
@@ -66,10 +70,12 @@ class MyoMuscleActivationActionCfg(ActionTermCfg):
             vector preserves MuJoCo actuator order even when local actuator and
             tendon indices differ.
         action_mode: How raw policy actions are mapped to muscle excitations.
-            ``"sigmoid"`` applies the canonical MyoSuite sigmoid for training.
-            ``"direct"`` clamps to ``[-1, 1]`` for checkpoint playback.
+            ``"sigmoid"`` (default) applies the canonical MyoSuite sigmoid
+            for training. ``"direct"`` clamps to ``[-1, 1]`` for checkpoint playback.
             ``"excitation"`` clamps to ``[0, 1]`` when the policy already
-            outputs muscle excitations directly.
+            outputs muscle excitations directly. Any other action transform
+            (``"buchanan"``, ``"linear"`` or a callable, see
+            :mod:`myosuite.terms.base_action`) takes the action in ``[0, 1]``.
         pre_physics_fn: Optional zero-argument callable ``fn(env)`` invoked at
             the end of :meth:`process_actions`, before the physics step.  Use
             this to run task-specific pre-physics logic (e.g. advancing a
@@ -82,16 +88,20 @@ class MyoMuscleActivationActionCfg(ActionTermCfg):
         entity_name: str,
         actuator_names: tuple[str, ...],
         tendon_names: tuple[str, ...] | None = None,
-        action_mode: str = "sigmoid",
+        action_mode: str | ActionTransform = "sigmoid",
         muscle_fatigue: bool = False,
         ctrl_dt: float = 0.01,
         pre_physics_fn: Callable[..., None] | None = None,
     ) -> None:
-        if action_mode not in ("sigmoid", "direct", "excitation"):
-            raise ValueError(
-                "MyoMuscleActivationActionCfg.action_mode must be "
-                f"'sigmoid', 'direct', or 'excitation', got {action_mode!r}."
-            )
+        self.transform: ActionTransform | None = None
+        if action_mode not in ("direct", "excitation"):
+            try:
+                self.transform = resolve_action_transform(action_mode)
+            except (TypeError, ValueError) as e:
+                raise type(e)(
+                    "MyoMuscleActivationActionCfg.action_mode must be 'direct', "
+                    f"'excitation' or an action transform: {e}"
+                ) from e
         super().__init__(entity_name=entity_name)
         self.actuator_names = actuator_names
         self.tendon_names = tendon_names
@@ -108,11 +118,11 @@ class MyoMuscleActivationAction(ActionTerm):
     """Map policy actions to muscle control targets.
 
     The default ``sigmoid`` mode uses the normalisation of the pose and reach envs
-    on CPU: ``ctrl = sigmoid(5 * (a - 0.5))``. The leg walk envs do not use it:
-    their actions are ``[0, 1]`` activations used as controls directly.  ``direct`` mode clamps actions to
-    ``[-1, 1]`` for checkpoint inference paths that already emit MuJoCo controls.
-    Both modes write directly to tendon effort targets after resolving the
-    actuator-to-tendon mapping from the entity.
+    on CPU: ``ctrl = sigmoid(5 * (a - 0.5))``; ``excitation`` clamps ``[0, 1]``
+    linearly; and ``direct`` clamps actions to ``[-1, 1]`` for checkpoint inference
+    paths that already emit MuJoCo controls. Other action transforms apply
+    to the action clamped to ``[0, 1]``. All modes write directly to tendon effort
+    targets after resolving the actuator-to-tendon mapping from the entity.
     """
 
     cfg: MyoMuscleActivationActionCfg
@@ -241,9 +251,11 @@ class MyoMuscleActivationAction(ActionTerm):
         elif self.cfg.action_mode == "excitation":
             self._processed_actions[:] = torch.clamp(self._raw_actions, 0.0, 1.0)
         else:
-            self._processed_actions[:] = sigmoid_muscle_activation(
-                self._raw_actions, torch
-            )
+            action = self._raw_actions
+            lo, hi = action_transform_range(self.cfg.action_mode)
+            if (lo, hi) != (-1.0, 1.0):
+                action = torch.clamp(action, lo, hi)
+            self._processed_actions[:] = self.cfg.transform(action, torch)
         if self._fatigue is not None:
             step_dt = float(getattr(self._env, "step_dt", self.cfg.ctrl_dt))
             self._processed_actions[:] = self._fatigue.step(

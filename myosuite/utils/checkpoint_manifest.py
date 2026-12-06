@@ -15,7 +15,9 @@ it, so plain loaders can refuse such checkpoints without importing any method.
 
 from __future__ import annotations
 
+import functools
 import hashlib
+import inspect
 import json
 import os
 import subprocess
@@ -61,11 +63,15 @@ def _shape(space: Any) -> list[int] | dict[str, Any]:
     return list(space.shape)
 
 
-def env_contract(env_id: str) -> dict[str, Any]:
+def env_contract(
+    env_id: str, env_kwargs: Mapping[str, Any] | None = None
+) -> dict[str, Any]:
     """Describe what a policy sees and does on the CPU env of *env_id*.
 
     Args:
         env_id: Registered env id.
+        env_kwargs: Constructor kwargs the env is built with, such as
+            ``{"action_transform": "buchanan"}``.
 
     Returns:
         ``obs_shape``, ``action_shape``, ``ctrl_dt`` and, where the env has them, the
@@ -73,11 +79,78 @@ def env_contract(env_id: str) -> dict[str, Any]:
     """
     from myosuite import make_env  # noqa: PLC0415
 
-    env = make_env(env_id)
+    env = make_env(env_id, **dict(env_kwargs or {}))
     try:
         return contract_from_env(env)
     finally:
         env.close()
+
+
+def describe_action_transform(transform: Any) -> dict[str, Any]:
+    """JSON-serialisable, stable description of an action transform.
+
+    ``"buchanan"``, ``buchanan_excitation`` and ``partial(buchanan_excitation,
+    shape_A=-2.0)`` give the same description: the registry name (else
+    ``module:qualname``) and the effective keyword arguments.
+
+    Raises:
+        ValueError: If the transform cannot be recorded: a lambda, a local function,
+            a partial with positional arguments, or arguments that are not JSON.
+    """
+    from myosuite.terms.base_action import (  # noqa: PLC0415
+        ACTION_TRANSFORMS,
+        resolve_action_transform,
+    )
+
+    fn = resolve_action_transform(transform)
+    keywords: dict[str, Any] = {}
+    if isinstance(fn, functools.partial):
+        if fn.args:
+            raise ValueError(
+                "An action transform with positional arguments cannot be recorded "
+                "in a contract; pass them as keywords."
+            )
+        fn, keywords = fn.func, dict(fn.keywords)
+    name = next((n for n, f in ACTION_TRANSFORMS.items() if f is fn), None)
+    if name is None:
+        module, qualname = (
+            getattr(fn, "__module__", None),
+            getattr(fn, "__qualname__", ""),
+        )
+        if not module or "<" in qualname:
+            raise ValueError(
+                f"{fn!r} cannot be recorded in a contract: use a module-level "
+                "function (a lambda or local function has no stable name)."
+            )
+        name = f"{module}:{qualname}"
+    # Parameters after (action, xp) with their effective values.
+    params = list(inspect.signature(fn).parameters.values())[2:]
+    effective = {
+        p.name: keywords.pop(p.name, p.default)
+        for p in params
+        if p.default is not inspect.Parameter.empty or p.name in keywords
+    }
+    description = {"transform": name, **effective, **keywords}
+    try:
+        json.dumps(description)
+    except TypeError as e:
+        raise ValueError(f"Action transform arguments are not JSON: {e}") from e
+    return description
+
+
+def action_mapping_of(unwrapped: Any) -> dict[str, Any] | None:
+    """The action transform of *unwrapped* if it differs from the env's default.
+
+    ``None`` for the default transform, so contract hashes and manifests of
+    existing checkpoints stay unchanged.
+    """
+    transform = getattr(unwrapped, "action_transform", None)
+    if transform is None or not getattr(unwrapped, "normalize_act", False):
+        return None
+    description = describe_action_transform(transform)
+    if description == describe_action_transform(type(unwrapped).action_transform):
+        return None
+    return description
 
 
 def contract_from_env(env: Any) -> dict[str, Any]:
@@ -94,6 +167,9 @@ def contract_from_env(env: Any) -> dict[str, Any]:
     }
     if hasattr(unwrapped, "obs_keys"):
         contract["obs_keys"] = list(unwrapped.obs_keys)
+    action_mapping = action_mapping_of(unwrapped)
+    if action_mapping is not None:
+        contract["action_mapping"] = action_mapping
     return contract
 
 
@@ -278,6 +354,7 @@ def check_contract(
     *,
     scales: Mapping[str, Any] | str | os.PathLike[str] | None = None,
     total_mass: float | None = None,
+    env_kwargs: Mapping[str, Any] | None = None,
     strict: bool = False,
 ) -> bool:
     """Warn when a checkpoint's recorded contract or subject differs from the current env.
@@ -287,6 +364,10 @@ def check_contract(
         checkpoint_dir: Folder with the checkpoint and its manifest.
         scales: The ``scales`` of the env the checkpoint is used on, if a subject.
         total_mass: The ``total_mass`` of that env, if any.
+        env_kwargs: Constructor kwargs of that env that change its contract, such as
+            ``action_transform="buchanan"`` for a checkpoint trained with that transform.
+            A checkpoint with a recorded ``action_mapping`` is only matched by an env
+            built with it.
         strict: Raise instead of warning when the subjects differ.
 
     Returns:
@@ -315,14 +396,20 @@ def check_contract(
         return False
     if manifest is None or not manifest.get("contract"):
         return True
-    current = contract_hash(env_contract(env_id))
+    current_contract = (
+        env_contract(env_id, env_kwargs) if env_kwargs else env_contract(env_id)
+    )
+    current = contract_hash(current_contract)
     if current == manifest["contract_hash"]:
         return True
     warnings.warn(
         f"The checkpoint for {env_id} was trained on contract {manifest['contract_hash']} "
         f"(MyoSuite {manifest.get('myosuite_version')}), but the env now has {current}: "
         "observations, actions or control step changed, so the policy may not work. "
-        "Retrain it or use the checkpoint release that matches your MyoSuite version.",
+        f"(action transform: checkpoint {manifest['contract'].get('action_mapping') or 'default'}, "
+        f"env {current_contract.get('action_mapping') or 'default'}). "
+        "Retrain it, pass the matching env_kwargs, or use the checkpoint release that "
+        "matches your MyoSuite version.",
         stacklevel=2,
     )
     return False

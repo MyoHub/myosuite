@@ -10,9 +10,6 @@ import mujoco
 import numpy as np
 
 from myosuite.envs.muscle_stages import CtrlStageHost
-from myosuite.terms.base_action import (
-    sigmoid_muscle_activation,
-)
 
 
 def solved_step_count(path: dict) -> float:
@@ -51,6 +48,8 @@ class MuscleActionMixin(CtrlStageHost):
     after the map (:mod:`myosuite.envs.muscle_stages`).
     """
 
+    supports_action_transform = True
+
     model: any
     data: any
     normalize_act: bool
@@ -64,8 +63,8 @@ class MuscleActionMixin(CtrlStageHost):
             np.float64
         )
         if self.model.na > 0 and self.normalize_act:
-            ctrl[self._muscle_act_ind] = sigmoid_muscle_activation(
-                ctrl[self._muscle_act_ind], np
+            ctrl[self._muscle_act_ind] = self._apply_action_transform(
+                ctrl[self._muscle_act_ind]
             )
         elif self.normalize_act and self.model.nu > 0:
             cr = self.model.actuator_ctrlrange

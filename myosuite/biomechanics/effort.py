@@ -25,6 +25,7 @@ from __future__ import annotations
 
 import math
 import sys
+from collections.abc import Callable
 from typing import Any
 
 import numpy as np
@@ -102,7 +103,8 @@ def cocontraction_index(moment_arms: Any, forces: Any) -> Any:
 
 def muscle_saturation_bounds(
     *,
-    sigmoid: bool,
+    sigmoid: bool | None = None,
+    action_transform: str | Callable[[Any, Any], Any] | None = None,
     clip: tuple[float, float] | None = None,
     margin: float = MUSCLE_SATURATION_MARGIN,
 ) -> tuple[float, float]:
@@ -113,8 +115,13 @@ def muscle_saturation_bounds(
     identity map (``sigmoid=False``) saturates at its bounds too.
 
     Args:
-        sigmoid: The map is ``sigmoid_muscle_activation``
-            (``1 / (1 + exp(-5 (a - 0.5)))``); otherwise the excitation is the action.
+        sigmoid: ``True`` selects the sigmoid action transform
+            (``1 / (1 + exp(-5 (a - 0.5)))``), ``False`` the identity map
+            ``"linear"``; used when *action_transform* is omitted.
+        action_transform: Name or callable of the action transform (see
+            :mod:`myosuite.terms.base_action`; default ``"sigmoid"``). The bounds of
+            any transform besides the sigmoid and the linear one are found by
+            bisection, so it must be increasing.
         clip: Clamp applied to the action before the map, if any.
         margin: Excitation distance from 0 or 1, in ``(0, 0.5)``.
 
@@ -122,15 +129,36 @@ def muscle_saturation_bounds(
         ``(lo, hi)``: actions ``<= lo`` or ``>= hi`` are saturated.
 
     Raises:
-        ValueError: If *margin* is outside ``(0, 0.5)``.
+        ValueError: If *margin* is outside ``(0, 0.5)``, both *sigmoid* and
+            *action_transform* are given, or the transform is invalid.
     """
+    from myosuite.terms.base_action import (  # noqa: PLC0415
+        action_transform_range,
+        linear_excitation,
+        resolve_action_transform,
+        sigmoid_muscle_activation,
+    )
+
     if not 0.0 < margin < 0.5:
         raise ValueError(f"margin must be in (0, 0.5), got {margin}.")
-    if sigmoid:
+    if action_transform is not None and sigmoid is not None:
+        raise ValueError("Pass either action_transform or sigmoid, not both.")
+    if action_transform is None:
+        action_transform = "sigmoid" if sigmoid is None or sigmoid else "linear"
+    fn = resolve_action_transform(action_transform)
+    if fn is sigmoid_muscle_activation:
         half = math.log((1.0 - margin) / margin) / 5.0
         lo, hi = 0.5 - half, 0.5 + half
-    else:
+    elif fn is linear_excitation:
         lo, hi = margin, 1.0 - margin
+    else:
+        targets = np.array([margin, 1.0 - margin])
+        low, high = (np.full(2, v) for v in action_transform_range(fn))
+        for _ in range(60):
+            mid = 0.5 * (low + high)
+            below = np.asarray(fn(mid, np)) < targets
+            low, high = np.where(below, mid, low), np.where(below, high, mid)
+        lo, hi = (float(v) for v in 0.5 * (low + high))
     if clip is not None:
         lo, hi = max(lo, clip[0]), min(hi, clip[1])
     return lo, hi

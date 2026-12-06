@@ -1624,7 +1624,7 @@ def _make_mimic_env_cfg(
     use_deepmimic_reward: bool = True,
     use_lookahead: bool = True,
     use_early_termination: bool = True,
-    action_mode: str = "sigmoid",
+    action_mode: str | Callable[[Any, Any], Any] = "sigmoid",
     mj_model: Any = None,
     enable_clip_state_terms: bool = True,
     reward_mode: str = _MIMIC_REWARD_MODE_MIMIC,
@@ -1655,10 +1655,11 @@ def _make_mimic_env_cfg(
             match the model but ``site_xpos`` remains usable.
         reward_mode: Reward composition mode.  Only ``"mimic"`` (the
             clip-tracking objective) is implemented.
-        action_mode: Muscle action interpretation. ``"sigmoid"`` keeps the
-            training path's canonical action normalisation; ``"direct"``
-            preserves checkpoint playback by clipping incoming values to
-            ``[-1, 1]`` before writing them as muscle controls.
+        action_mode: Muscle action interpretation. ``"sigmoid"`` (default) keeps
+            the legacy ``[-1, 1]`` sigmoid; ``"direct"`` preserves
+            checkpoint playback by clipping incoming values to ``[-1, 1]`` before
+            writing them as muscle controls; any other action transform (name or
+            callable, such as ``"buchanan"``) takes the action in ``[0, 1]``.
 
     Returns:
         A configured :class:`~mjlab.envs.ManagerBasedRlEnvCfg` instance.
@@ -1876,7 +1877,7 @@ def register_mimic_mjlab_tasks_with_clip(
     use_deepmimic_reward: bool = True,
     use_lookahead: bool = True,
     use_early_termination: bool = True,
-    action_mode: str = "sigmoid",
+    action_mode: str | Callable[[Any, Any], Any] = "sigmoid",
     reward_mode: str = _MIMIC_REWARD_MODE_MIMIC,
     mimic_reward_weight: float = 5.0,
     env_reward_weight: float = 1.0,
@@ -1900,7 +1901,8 @@ def register_mimic_mjlab_tasks_with_clip(
               ``site_xpos`` populated, or a tuple/list of such clips: every env
               then draws its clip and start frame on each reset.
         action_mode: Muscle action interpretation. Leave as ``"sigmoid"`` for
-            training; use ``"direct"`` for fullbody checkpoint inference.
+            training; use ``"direct"`` for fullbody checkpoint inference, or any
+            other action transform (name or callable, such as ``"buchanan"``).
         reward_mode: Reward composition for the mimic task.  Only ``"mimic"``
             (clip tracking) is implemented: the Mimic tasks have no native
             task reward for ``"env"`` or ``"augmented"`` to use.
@@ -1953,7 +1955,7 @@ def _register_mimic_tasks(
     use_deepmimic_reward: bool = True,
     use_lookahead: bool = True,
     use_early_termination: bool = True,
-    action_mode: str = "sigmoid",
+    action_mode: str | Callable[[Any, Any], Any] = "sigmoid",
     reward_mode: str = _MIMIC_REWARD_MODE_MIMIC,
     mimic_reward_weight: float = 1.0,
 ) -> None:
