@@ -111,7 +111,7 @@ def _build_reference_cfg() -> ManagerBasedRlEnvCfg:
     return ManagerBasedRlEnvCfg(
         scene=scene_cfg,
         decimation=10,
-        episode_length_s=20.0,
+        episode_length_s=(1000 - 0.5) * 10 * 0.002,
         observations=kw["observations"],
         actions=kw["actions"],
         terminations=terminations,
@@ -139,7 +139,6 @@ def _build_factory_cfg() -> ManagerBasedRlEnvCfg:
         num_envs=1,
         decimation=10,
         sim_cfg=SimulationCfg(mujoco=MujocoCfg(timestep=0.002, ccd_iterations=500)),
-        episode_length_s=20.0,
     )
 
 
@@ -188,9 +187,9 @@ def test_reward_keys(configs: tuple) -> None:
 def test_reward_weights(configs: tuple) -> None:
     old_cfg, new_cfg = configs
     for k in old_cfg.rewards:
-        assert (
-            new_cfg.rewards[k].weight == old_cfg.rewards[k].weight
-        ), f"reward '{k}' weight mismatch: {new_cfg.rewards[k].weight} != {old_cfg.rewards[k].weight}"
+        assert new_cfg.rewards[k].weight == old_cfg.rewards[k].weight, (
+            f"reward '{k}' weight mismatch: {new_cfg.rewards[k].weight} != {old_cfg.rewards[k].weight}"
+        )
 
 
 def test_elbow_obs_keys_match_cpu() -> None:
@@ -243,4 +242,4 @@ def test_episode_length_uses_sim_timestep() -> None:
         decimation=5,
         sim_cfg=SimulationCfg(mujoco=MujocoCfg(timestep=non_default_dt)),
     )
-    assert result.episode_length_s == pytest.approx(500 * 5 * non_default_dt)
+    assert result.episode_length_s == pytest.approx((500 - 0.5) * 5 * non_default_dt)

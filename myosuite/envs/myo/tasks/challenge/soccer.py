@@ -113,6 +113,7 @@ class GoalKeeper:
             if rand_num < cum:
                 self.goalkeeper_policy = policy
                 return
+        self.goalkeeper_policy = "stationary"
 
     def update_goalkeeper_state(self) -> None:
         """Execute one goalkeeper step using the active policy."""
@@ -464,10 +465,10 @@ class SoccerEnv(MuscleActionMixin, MyoGymnasiumEnv, EzPickle):
             else 0
         )
         goal_scored = self._goal_scored_condition()
-        time_limit_exceeded = float(np.atleast_1d(obs_dict["time"])[0]) >= self.max_time
         fallen = self._get_fallen_condition()
         pain = self._get_jnt_limit_violation()
-        done = bool(goal_scored or time_limit_exceeded or fallen)
+        # The time limit truncates in step(); it does not end the task.
+        done = bool(goal_scored or fallen)
 
         rwd_dict = collections.OrderedDict(
             (
@@ -476,7 +477,7 @@ class SoccerEnv(MuscleActionMixin, MyoGymnasiumEnv, EzPickle):
                 ("act_reg", act_mag),
                 ("pain", pain),
                 ("alive", 0.0 if done else 1.0),
-                ("sparse", float(done)),
+                ("sparse", float(goal_scored)),
                 ("solved", float(goal_scored)),
                 ("done", done),
             )
@@ -499,7 +500,10 @@ class SoccerEnv(MuscleActionMixin, MyoGymnasiumEnv, EzPickle):
         self._accessor = CpuEnvAccessor(self.model, self.data, self._ctrl_dt)
         obs_dict = self._get_obs_dict(self._accessor)
         rwd_dict = self.get_reward_dict(obs_dict)
-        return self._finalize_step(obs_dict, rwd_dict)
+        obs, reward, terminated, _, info = self._finalize_step(obs_dict, rwd_dict)
+        # Count control steps: the summed data.time is 9.99999999999989 after 1000.
+        truncated = round(self.data.time / self.dt) >= round(self.max_time / self.dt)
+        return obs, reward, terminated, truncated, info
 
     def reset(
         self,
@@ -514,6 +518,7 @@ class SoccerEnv(MuscleActionMixin, MyoGymnasiumEnv, EzPickle):
         mujoco.mj_resetData(self.model, self.data)
         self.data.qpos[:] = qpos
         self.data.qvel[:] = qvel
+        self._project_joint_couplings()
         mujoco.mj_forward(self.model, self.data)
 
         self.goalkeeper.reset_goalkeeper(rng=self.np_random)
@@ -568,10 +573,25 @@ class SoccerEnv(MuscleActionMixin, MyoGymnasiumEnv, EzPickle):
 
     # ── Reset state helpers ───────────────────────────────────────────────────
 
+    def _enforce_min_spawn_distance(self, qpos: np.ndarray) -> np.ndarray:
+        if self.min_agent_spawn_distance <= 0:
+            return qpos
+        root_adr = int(self.model.joint("root").qposadr[0])
+        ball_jnt = int(self.model.body_jntadr[self.soccer_ball_id])
+        ball_adr = int(self.model.jnt_qposadr[ball_jnt])
+        ball_x, ball_y = float(qpos[ball_adr]), float(qpos[ball_adr + 1])
+        dy = float(qpos[root_adr + 1]) - ball_y
+        dist = float(np.hypot(float(qpos[root_adr]) - ball_x, dy))
+        if dist < self.min_agent_spawn_distance:
+            dx_req = float(np.sqrt(max(self.min_agent_spawn_distance**2 - dy**2, 0.0)))
+            qpos[root_adr] = ball_x - dx_req
+        return qpos
+
     def _get_reset_state(self) -> tuple[np.ndarray, np.ndarray]:
         if self.reset_type == "random":
             return self._get_randomized_initial_state()
-        return self.model.key_qpos[0].copy(), self.model.key_qvel[0].copy()
+        qpos = self._enforce_min_spawn_distance(self.model.key_qpos[0].copy())
+        return qpos, self.model.key_qvel[0].copy()
 
     def _get_randomized_initial_state(self) -> tuple[np.ndarray, np.ndarray]:
         self.data.qpos[:] = self.model.key_qpos[0].copy()
@@ -586,7 +606,8 @@ class SoccerEnv(MuscleActionMixin, MyoGymnasiumEnv, EzPickle):
         self.data.joint("root").qpos[1] += self.np_random.uniform(
             -abs(self.rnd_pos_noise), abs(self.rnd_pos_noise)
         )
-        return self.data.qpos.copy(), self.data.qvel.copy()
+        qpos = self._enforce_min_spawn_distance(self.data.qpos.copy())
+        return qpos, self.data.qvel.copy()
 
     # ── Metrics ───────────────────────────────────────────────────────────────
 
@@ -615,12 +636,12 @@ class SoccerEnv(MuscleActionMixin, MyoGymnasiumEnv, EzPickle):
     def _assert_settings(self) -> None:
         for prob in self.goalkeeper.goalkeeper_probabilities:
             assert 0 <= prob <= 1, f"Goalkeeper probability out of [0, 1]: {prob}"
-        assert np.isclose(
-            np.sum(self.goalkeeper.goalkeeper_probabilities), 1.0
-        ), "Goalkeeper probabilities must sum to 1.0"
-        assert (
-            self.goalkeeper.random_vel_range[0] >= 0
-        ), "Goalkeeper block_vel_range min must be >= 0"
+        assert np.isclose(np.sum(self.goalkeeper.goalkeeper_probabilities), 1.0), (
+            "Goalkeeper probabilities must sum to 1.0"
+        )
+        assert self.goalkeeper.random_vel_range[0] >= 0, (
+            "Goalkeeper block_vel_range min must be >= 0"
+        )
         assert (
             self.goalkeeper.random_vel_range[0] <= self.goalkeeper.random_vel_range[1]
         ), "Goalkeeper block_vel_range min must be <= max"
