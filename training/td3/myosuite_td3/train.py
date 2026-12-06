@@ -95,8 +95,9 @@ class TD3Config:
     compile: bool = False
     """Compile the critic and actor losses with ``torch.compile``: faster updates after a
     start-up cost, so it pays off for long GPU runs with large batches."""
-    overlap: bool = False
-    """Step the environments while the updates run in a second thread, on a second CUDA stream.
+    overlap: bool = True
+    """Step the environments while the updates run in a second thread, on a second CUDA stream
+    (on by default; CUDA only, other devices step and update in turn).
     The updates then sample the buffer as it was before the step, so a transition is first used
     one step later."""
     obs_store_dtype: Literal["float32", "float16"] = "float32"
@@ -119,8 +120,6 @@ def _validate(cfg: TD3Config) -> None:
         "num_atoms >= 2": cfg.num_atoms >= 2,
         "v_min < 0 < v_max": cfg.v_min < 0.0 < cfg.v_max,
         "0 <= std_min <= std_max": 0.0 <= cfg.std_min <= cfg.std_max,
-        "learning_starts >= 1 with overlap": not cfg.overlap
-        or cfg.learning_starts >= 1,
     }
     failed = [name for name, ok in checks.items() if not ok]
     if failed:
@@ -176,6 +175,19 @@ def evaluate_actor(
             actor.train()
 
 
+def use_overlap(cfg: TD3Config, device: torch.device) -> bool:
+    """Whether the updates run while the environments step (``cfg.overlap``, CUDA only).
+
+    Raises:
+        ValueError: If overlap would run with ``learning_starts < 1``.
+    """
+    if not cfg.overlap or device.type != "cuda":
+        return False
+    if cfg.learning_starts < 1:
+        raise ValueError("overlap needs learning_starts >= 1 (or --no-overlap)")
+    return True
+
+
 def train_td3(cfg: TD3Config) -> dict[str, Any]:
     """Train TD3 and write ``model_final.pt``, ``summary.json``, manifests and an ONNX bundle.
 
@@ -202,8 +214,7 @@ def train_td3(cfg: TD3Config) -> dict[str, Any]:
     if cfg.export_onnx:
         check_onnx_export_deps("pip install 'myosuite-td3[onnx]'")
     device = resolve_device(cfg.device, cfg.backend)
-    if cfg.overlap and device.type != "cuda":
-        raise ValueError(f"overlap needs a CUDA device, got {device}")
+    overlapped = use_overlap(cfg, device)
     if device.type == "cuda":
         torch.empty(0, device=device)  # initialise the CUDA context first
         torch.cuda.reset_peak_memory_stats(device)
@@ -295,7 +306,7 @@ def train_td3(cfg: TD3Config) -> dict[str, Any]:
         )
 
         # With overlap the updates draw from their own random state, the step from the global one.
-        if cfg.overlap:
+        if overlapped:
             overlap = OverlappedUpdates(device, cfg.seed)
         update_rng = overlap.generator if overlap is not None else None
 
@@ -574,6 +585,7 @@ def train_td3(cfg: TD3Config) -> dict[str, Any]:
             "updates": updates,
             "train_wall_s": train_wall_s,
             "steps_per_sec": total_env_steps / max(train_wall_s, 1e-8),
+            "overlap": overlapped,
             "peak_torch_cuda_mb": peak_cuda_mb,
             "peak_rss_mb": peak_rss_mb(),
             "eval_episodes": cfg.eval_episodes if has_cpu_env else 0,

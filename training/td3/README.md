@@ -89,7 +89,8 @@ Most of a step is physics, so it only pays off for long runs with large batches.
 run needs additional time to compile.
 
 `--overlap` steps the environments while the updates of the same step run in a second thread,
-on a second CUDA stream (CUDA only, off by default). What changes in the learning: the updates
+on a second CUDA stream (on by default on CUDA, `--no-overlap` turns it off; CPU runs step
+and update in turn). What changes in the learning: the updates
 sample the buffer and read the observation and reward statistics as they were before the step,
 so a new transition is first used one step later, and they draw their random numbers from their
 own generator (seeded with `--seed`). The policy that acts is the same. The first updates, which
@@ -234,7 +235,8 @@ training time in seconds.
 | GPU | `myoMimic-v0` | TD3 | 5.0 ± 0.4 (114 s) | 6.7 ± 0.8 (227 s) | 7.1 ± 1.1 (340 s) | 8.0 ± 1.0 (453 s) |
 | GPU | `myoMimic-v0` | PPO | 3.6 ± 0.4 (96 s) | 4.6 ± 0.7 (190 s) | 5.1 ± 0.2 (286 s) | 5.2 ± 0.1 (382 s) |
 
-Reproduce one arm, for example:
+Reproduce one arm, for example (the GPU rows were measured before `--overlap` became the default;
+add `--no-overlap` to TD3's GPU commands to reproduce them exactly):
 
 ```bash
 python training/td3/scripts/benchmark_ppo.py --method td3 --backend cpu \

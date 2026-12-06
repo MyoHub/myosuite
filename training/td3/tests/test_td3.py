@@ -79,10 +79,19 @@ def test_config_validation() -> None:
         train_td3(TD3Config(v_min=1.0, export_onnx=False))
     with pytest.raises(ValueError, match="policy_frequency"):
         train_td3(TD3Config(policy_frequency=0, export_onnx=False))
-    with pytest.raises(ValueError, match="learning_starts >= 1 with overlap"):
-        train_td3(TD3Config(overlap=True, learning_starts=0, export_onnx=False))
-    with pytest.raises(ValueError, match="overlap needs a CUDA device"):
-        train_td3(TD3Config(overlap=True, device="cpu", export_onnx=False))
+
+
+@pytest.mark.tier1
+def test_overlap_is_the_default_on_cuda_only() -> None:
+    from myosuite_td3.train import use_overlap
+
+    assert TD3Config().overlap
+    assert use_overlap(TD3Config(), torch.device("cuda"))
+    assert not use_overlap(TD3Config(), torch.device("cpu"))
+    assert not use_overlap(TD3Config(overlap=False), torch.device("cuda"))
+    with pytest.raises(ValueError, match="learning_starts >= 1"):
+        use_overlap(TD3Config(learning_starts=0), torch.device("cuda"))
+    assert not use_overlap(TD3Config(learning_starts=0), torch.device("cpu"))
 
 
 @pytest.mark.tier2
