@@ -109,6 +109,7 @@ Choose your path
    developer/cross-backend-contract
    developer/deployment-manifests
    developer/training-guidelines
+   developer/paired-push-evaluation
    developer/agent-workflow
    developer/log
 
