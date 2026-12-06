@@ -53,10 +53,8 @@ the nominal diagnostics are on ``bands.nominal``.
 .. automodule:: myosuite.biomechanics.uncertainty
    :members:
 
-Camera
-------
+Muscle effort
+-------------
 
-Calibrated metric camera reconstruction with depth lifting, triangulation and rejection diagnostics.
-
-.. automodule:: myosuite.biomechanics.camera
+.. automodule:: myosuite.biomechanics.effort
    :members:
