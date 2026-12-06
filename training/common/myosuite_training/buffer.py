@@ -182,8 +182,15 @@ class SimpleReplayBuffer(nn.Module):
         self.ptr += 1
 
     @torch.no_grad()
-    def sample(self, batch_per_env: int) -> dict[str, Any]:
-        """Sample ``n_env * batch_per_env`` transitions with n-step discounted returns."""
+    def sample(
+        self, batch_per_env: int, generator: torch.Generator | None = None
+    ) -> dict[str, Any]:
+        """Sample ``n_env * batch_per_env`` transitions with n-step discounted returns.
+
+        Args:
+            batch_per_env: Transitions drawn per environment.
+            generator: Random state of the draw (``None``: the global one).
+        """
         if self.ptr <= 0:
             raise RuntimeError("Cannot sample from an empty replay buffer (ptr=0)")
         n_steps_cur = min(self.n_steps, self.ptr)
@@ -193,6 +200,7 @@ class SimpleReplayBuffer(nn.Module):
                 min(self.buffer_size, self.ptr),
                 (self.n_env, batch_per_env),
                 device=self.device,
+                generator=generator,
             )
             obs_indices = indices.unsqueeze(-1).expand(-1, -1, self.n_obs)
             act_indices = indices.unsqueeze(-1).expand(-1, -1, self.n_act)
@@ -234,6 +242,7 @@ class SimpleReplayBuffer(nn.Module):
                     self.buffer_size,
                     (self.n_env, batch_per_env),
                     device=self.device,
+                    generator=generator,
                 )
             else:
                 max_start_idx = max(1, self.ptr - n_steps_cur + 1)
@@ -242,6 +251,7 @@ class SimpleReplayBuffer(nn.Module):
                     max_start_idx,
                     (self.n_env, batch_per_env),
                     device=self.device,
+                    generator=generator,
                 )
 
             obs_indices = indices.unsqueeze(-1).expand(-1, -1, self.n_obs)
