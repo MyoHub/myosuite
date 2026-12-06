@@ -41,19 +41,19 @@ Changes since **v3.1.0** (2026-11-11).
   tracked bodies in a frame body's reference frame, now and over the lookahead, with that body's own future motion
   and no clip phase (e.g. fingertip targets in a palm frame, which a higher-level controller can supply).
 
-* **myoSuperMimic on submodels ([#SMTR]).** It trains on the bodies `myoMimic-v0` accepts since [#711]: a fixed-root
+* **myoSuperMimic on submodels ([#1001]).** It trains on the bodies `myoMimic-v0` accepts since [#711]: a fixed-root
   world model, one analytic drive per actuator (muscle activation, or a direct or first-order motor), touch and
   mirror augmentation only where the model has them, and the effector metric in evaluation (`TaskEnvCfg.model`,
   `TaskEnvCfg.task`). The full body's results are bit-identical. Checkpoints store the model and `ctrl_dt`; the
   task contract adds the root kind, the motors and the effectors, and a contract from before loads as a free-root
   body of muscles only, so the released full-body checkpoints still load.
-* **myoSuperMimic `noise_free_frac` and `budget_schedules`** (opt-in, [#SMTR]): a share of the training envs
+* **myoSuperMimic `noise_free_frac` and `budget_schedules`** (opt-in, [#1001]): a share of the training envs
   collects with the noise-free policy, and the learning-rate decay (and an action-noise annealing) runs over the
   time budget.
 
 ### Fixed
 
-* **myoSuperMimic on MuJoCo 3.17** ([#SMTR]): the world model's joint-type check rejected hinge joints, because a
+* **myoSuperMimic on MuJoCo 3.17** ([#1001]): the world model's joint-type check rejected hinge joints, because a
   NumPy scalar no longer compares equal to a MuJoCo enum member. Types are compared as Python ints.
 * `myoMimic-v0` clips from `$MYOSUITE_MIMIC_DATASET` fall back like the local cache: without a
   `<model>/<myo_sim version>` folder, the dataset's first `<model>/*` folder whose clips carry the installed body's
@@ -67,13 +67,13 @@ Changes since **v3.1.0** (2026-11-11).
 
 ### Changed
 
-* **myoSuperMimic's `soft_width` is relative to each failure threshold** ([#SMTR]). The full body's thresholds are
+* **myoSuperMimic's `soft_width` is relative to each failure threshold** ([#1001]). The full body's thresholds are
   1 m and 1 rad, so its results are unchanged; on a submodel with small thresholds the softened failure rule no
   longer turns into a constant per-step death rate.
 * **myoSuperMimic compiles the muscle-observation precompute on RTX 50xx (sm_120)** with every Triton but 3.8
   (torch 2.14), whose LLVM assertion on the tendon-wrap kernels kept it eager on all sm_120 GPUs. With
   `muscle_obs=True` the collection takes about 9 ms (about 4 %) less per iteration on an RTX 5090 with torch 2.13
-  or 2.15 ([#SMTR]).
+  or 2.15 ([#1001]).
 * **Python 3.11 default across CI, docs and install guides ([#808]).** Workflows (`python-app.yml`, `docs.yml`,
   `pipy_release.yml`), Read the Docs and `uv` setup examples now pin to Python 3.11 instead of 3.10. Package metadata
   keeps `requires-python = ">=3.10"` (tested on Linux CI) until the MuJoCo 4 transition, and the full CI matrix adds
@@ -458,6 +458,7 @@ Changes since **v3.1.0** (2026-11-11).
 [#808]: https://github.com/MyoHub/myosuite/pull/808
 [#810]: https://github.com/MyoHub/myosuite/pull/810
 [#923]: https://github.com/MyoHub/myosuite/pull/923
+[#1001]: https://github.com/MyoHub/myosuite/pull/1001
 ## [3.1.0] - 2026-11-11
 
 Changes since **v3.0.0** (2026-10-07). `git log v3.0.0..v3.1.0` has the full commit list.
