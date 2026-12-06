@@ -516,3 +516,82 @@ def test_failed_rerun_leaves_no_stale_summary(
     with pytest.raises(RuntimeError, match="env setup failed"):
         sac_train.train_sac(sac_train.SACConfig(run_dir=tmp_path, export_onnx=False))
     assert not (tmp_path / "summary.json").exists()
+
+
+@pytest.mark.tier2
+def test_overlap_config_validation(tmp_path: Path) -> None:
+    from myosuite_sac.train import SACConfig, train_sac
+
+    with pytest.raises(ValueError, match="learning_starts >= 1"):
+        train_sac(
+            SACConfig(
+                run_dir=tmp_path, overlap=True, learning_starts=0, export_onnx=False
+            )
+        )
+    with pytest.raises(ValueError, match="overlap needs a CUDA device"):
+        train_sac(
+            SACConfig(run_dir=tmp_path, overlap=True, device="cpu", export_onnx=False)
+        )
+
+
+@pytest.mark.tier2
+@pytest.mark.skipif(not torch.cuda.is_available(), reason="needs a GPU")
+def test_overlapped_updates_do_not_race_with_the_step(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Updates in a second thread and stream train to the weights they reach in the same order
+    run one after the other in one thread and one stream."""
+    from collections.abc import Callable
+    from concurrent.futures import Future
+    from contextlib import nullcontext
+
+    import myosuite_training.overlap as overlap_mod
+    from myosuite_sac.train import SACConfig, train_sac
+
+    class _Inline:
+        """Runs each submitted call at once, in the caller's thread."""
+
+        def __init__(self, max_workers: int) -> None:
+            del max_workers
+
+        def submit(self, fn: Callable[[], None]) -> Future:
+            done: Future = Future()
+            done.set_result(fn())
+            return done
+
+        def shutdown(self) -> None:
+            pass
+
+    def weights(name: str) -> dict[str, torch.Tensor]:
+        run_dir = tmp_path / name
+        summary = train_sac(
+            SACConfig(
+                env_id="myoElbowPose1D6MRandom-v0",
+                backend="cpu",
+                device="cuda:0",
+                run_dir=run_dir,
+                seed=3,
+                num_envs=2,
+                max_global_steps=30,
+                learning_starts=10,
+                buffer_size=16,
+                batch_size=32,
+                num_updates=2,
+                actor_hidden_dim=64,
+                critic_hidden_dim=64,
+                eval_episodes=0,
+                log_every=0,
+                export_onnx=False,
+                overlap=True,
+            )
+        )
+        assert summary["updates"] == 2 * 20
+        ckpt = torch.load(run_dir / "model_final.pt", weights_only=False)
+        return {**ckpt["actor"], **{f"q.{k}": v for k, v in ckpt["qnet"].items()}}
+
+    overlapped = weights("overlapped")
+    monkeypatch.setattr(torch.cuda, "stream", lambda _stream: nullcontext())
+    monkeypatch.setattr(overlap_mod, "ThreadPoolExecutor", _Inline)
+    one_stream = weights("one_stream")
+    for name, value in one_stream.items():
+        torch.testing.assert_close(overlapped[name], value, atol=1e-4, rtol=1e-4)

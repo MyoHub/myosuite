@@ -242,10 +242,19 @@ class SACActor(nn.Module):
                 mean = self.fc_out(h.float())[..., : self.n_act]
         return torch.tanh(mean)
 
-    def forward(self, obs: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
-        """Sample reparameterised ``[-1, 1]`` actions and ``float32`` log-probabilities."""
+    def forward(
+        self, obs: torch.Tensor, noise: torch.Tensor | None = None
+    ) -> tuple[torch.Tensor, torch.Tensor]:
+        """Sample reparameterised ``[-1, 1]`` actions and ``float32`` log-probabilities.
+
+        Args:
+            obs: Observations.
+            noise: Standard normal noise of the sample (``None``: drawn here from the global
+                random state).
+        """
         mean, std = self.get_mean_and_std(obs)
-        raw_action = mean + std * torch.randn_like(mean)
+        eps = torch.randn_like(mean) if noise is None else noise.to(mean.dtype)
+        raw_action = mean + std * eps
         action = torch.tanh(raw_action)
         var = std * std
         norm_log_prob = -0.5 * (

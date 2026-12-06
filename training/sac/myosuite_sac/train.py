@@ -24,6 +24,7 @@ from torch.amp import GradScaler, autocast
 
 from myosuite_sac.networks import GaussianDistCritic, SACActor, ZetaNoiseSampler
 from myosuite_training.adapters import VecEnvAdapter, resolve_device, scale_unit_actions
+from myosuite_training.overlap import OverlappedUpdates
 from myosuite_training.artifacts import (
     DeterministicPolicy,
     check_onnx_export_deps,
@@ -85,6 +86,10 @@ class SACConfig:
     amp: bool = True
     amp_dtype: Literal["bfloat16", "float16"] = "bfloat16"
     compile: bool = False
+    overlap: bool = False
+    """Step the environments while the updates run in a second thread, on a second CUDA stream
+    (CUDA only). The updates then sample the buffer as it was before the step, so a transition
+    is first used one step later, and draw from their own seeded generator."""
     obs_store_dtype: Literal["float32", "float16"] = "float32"
     eval_episodes: int = 4
     eval_every: int = 0
@@ -166,6 +171,8 @@ def train_sac(cfg: SACConfig) -> dict[str, Any]:
         raise ValueError(f"Expected policy_frequency >= 1, got {cfg.policy_frequency}")
     if not (0.0 < cfg.lr_end_factor <= 1.0):
         raise ValueError(f"Expected 0 < lr_end_factor <= 1.0, got {cfg.lr_end_factor}")
+    if cfg.overlap and cfg.learning_starts < 1:
+        raise ValueError("overlap needs learning_starts >= 1")
 
     run_dir = (
         Path(cfg.run_dir)
@@ -183,6 +190,8 @@ def train_sac(cfg: SACConfig) -> dict[str, Any]:
     if cfg.export_onnx:
         check_onnx_export_deps("pip install 'myosuite-sac[onnx]'")
     device = resolve_device(cfg.device, cfg.backend)
+    if cfg.overlap and device.type != "cuda":
+        raise ValueError(f"overlap needs a CUDA device, got {device}")
     if device.type == "cuda":
         torch.empty(0, device=device)
         torch.cuda.reset_peak_memory_stats(device)
@@ -211,6 +220,7 @@ def train_sac(cfg: SACConfig) -> dict[str, Any]:
         enabled=(use_amp and amp_dtype == torch.float16),
     )
 
+    overlap: OverlappedUpdates | None = None
     envs = VecEnvAdapter(
         cfg.env_id,
         backend=cfg.backend,
@@ -389,6 +399,26 @@ def train_sac(cfg: SACConfig) -> dict[str, Any]:
                 torch.cuda.synchronize(device)
         critic_step = 0
 
+        # With overlap the updates draw from their own random state, the step from the global one.
+        if cfg.overlap:
+            overlap = OverlappedUpdates(device, cfg.seed)
+        update_rng = overlap.generator if overlap is not None else None
+
+        def _randn_like(x: torch.Tensor) -> torch.Tensor:
+            if update_rng is None:
+                return torch.randn_like(x)
+            return torch.randn(
+                x.shape, dtype=x.dtype, device=x.device, generator=update_rng
+            )
+
+        def _sample_policy(o: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
+            if update_rng is None:
+                return actor_fwd(o)
+            noise = torch.randn(
+                (*o.shape[:-1], n_act), device=o.device, generator=update_rng
+            )
+            return actor_fwd(o, noise)
+
         def _update_critic(data: dict[str, Any]) -> tuple[torch.Tensor, torch.Tensor]:
             nonlocal critic_step
             if cfg.lr_end_factor < 1.0:
@@ -418,9 +448,9 @@ def train_sac(cfg: SACConfig) -> dict[str, Any]:
                     mean_std.copy_(updated_std)
                     mean_std_init.fill_(True)
 
-                    next_act, next_log_pi = actor_fwd(next_obs_b)
+                    next_act, next_log_pi = _sample_policy(next_obs_b)
                     next_means, next_stds = qnet_tgt_stacked_fn(next_obs_b, next_act)
-                    z = torch.randn_like(next_means).clamp(-3.0, 3.0)
+                    z = _randn_like(next_means).clamp(-3.0, 3.0)
                     next_samples = next_means + z * next_stds
                     q_next = torch.minimum(next_means[0], next_means[1])
                     q_next_sample = torch.where(
@@ -484,7 +514,7 @@ def train_sac(cfg: SACConfig) -> dict[str, Any]:
             obs_b = data["observations"]
 
             with autocast(device_type=amp_dev, dtype=amp_dtype, enabled=use_amp):
-                pi_act, log_pi = actor_fwd(obs_b)
+                pi_act, log_pi = _sample_policy(obs_b)
                 q_means, _ = qnet_stacked_fn(obs_b, pi_act)
                 q_min = torch.minimum(q_means[0], q_means[1])
                 alpha_detached = log_alpha.exp().detach()
@@ -516,6 +546,24 @@ def train_sac(cfg: SACConfig) -> dict[str, Any]:
         learning_curve: list[dict[str, Any]] = []
         has_cpu_env = has_cpu_registration(cfg.env_id)
 
+        def run_updates() -> None:
+            nonlocal updates, last_qf_loss, last_q_mean, last_actor_loss, last_alpha
+            for _upd_idx in range(resolved_num_updates):
+                raw_batch = rb.sample(batch_per_env, generator=update_rng)
+                if obs_normalizer is not None:
+                    with torch.no_grad():
+                        raw_batch["observations"] = obs_normalizer(
+                            raw_batch["observations"], update=False
+                        )
+                        raw_batch["next"]["observations"] = obs_normalizer(
+                            raw_batch["next"]["observations"], update=False
+                        )
+                last_qf_loss, last_q_mean = _update_critic(raw_batch)
+                updates += 1
+                if (updates % cfg.policy_frequency) == 0:
+                    last_actor_loss, alpha_t = _update_actor_and_alpha(raw_batch)
+                    last_alpha = alpha_t.squeeze(0)
+
         train_wall_s = 0.0
         t_seg = time.perf_counter()
 
@@ -535,7 +583,14 @@ def train_sac(cfg: SACConfig) -> dict[str, Any]:
                         norm_obs, noise_sampler=noise_sampler, dones=dones
                     )
 
+            learn = global_step >= cfg.learning_starts
+            if learn and overlap is not None:
+                # The step writes nothing the updates read: the normalizer statistics and the
+                # transition are stored after both. The first updates (compilation) run alone.
+                overlap.start(run_updates, alone=updates < cfg.policy_frequency)
             next_obs, rewards, next_dones, infos = envs.step(actions)
+            if overlap is not None:
+                overlap.wait()
             truncations = infos["time_outs"]
             true_next_obs = infos["terminal_obs"]
 
@@ -554,22 +609,8 @@ def train_sac(cfg: SACConfig) -> dict[str, Any]:
             obs = next_obs
             dones = next_dones
 
-            if global_step >= cfg.learning_starts:
-                for _upd_idx in range(resolved_num_updates):
-                    raw_batch = rb.sample(batch_per_env)
-                    if obs_normalizer is not None:
-                        with torch.no_grad():
-                            raw_batch["observations"] = obs_normalizer(
-                                raw_batch["observations"], update=False
-                            )
-                            raw_batch["next"]["observations"] = obs_normalizer(
-                                raw_batch["next"]["observations"], update=False
-                            )
-                    last_qf_loss, last_q_mean = _update_critic(raw_batch)
-                    updates += 1
-                    if (updates % cfg.policy_frequency) == 0:
-                        last_actor_loss, alpha_t = _update_actor_and_alpha(raw_batch)
-                        last_alpha = alpha_t.squeeze(0)
+            if learn and overlap is None:
+                run_updates()
 
             step_num = global_step + 1
             if cfg.log_every > 0 and step_num % cfg.log_every == 0:
@@ -779,6 +820,8 @@ def train_sac(cfg: SACConfig) -> dict[str, Any]:
         summary_path.write_text(json.dumps(summary, indent=2) + "\n", encoding="utf-8")
         return summary
     finally:
+        if overlap is not None:
+            overlap.close()
         envs.close()
 
 
