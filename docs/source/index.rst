@@ -84,7 +84,6 @@ Choose your path
    architecture
    environments
    model_builder
-   body_scaling
    backend_parity
    fatigue_validation
    landmark_observability
@@ -105,7 +104,6 @@ Choose your path
    developer/repository-map
    developer/engineering-standards
    developer/library-usage
-   developer/scaling-migration
    developer/adding-a-new-task
    developer/writing-term-functions
    developer/mjlab-design-guide
