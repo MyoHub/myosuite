@@ -14,6 +14,7 @@ Technical reference for building tasks, observation/reward/action terms, GPU bac
 | [Repository Map](repository-map.md) | Package layout, subpackage boundaries, and where each class of change belongs |
 | [Engineering Standards](engineering-standards.md) | Architectural invariants, quality gates, parity baselines, and new-environment checklist |
 | [Library Usage](library-usage.md) | Approved runtime primitives and helpers — check before writing any wrapper or utility |
+| [Canonical Model Scaling](scaling-migration.md) | Subject geometry and mass scaling facade over `myo_sim.scaling` (`make_env(..., scales=...)`) |
 
 ---
 
