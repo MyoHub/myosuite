@@ -74,7 +74,7 @@ body-scaling guide.
 | myoLegRoughTerrainWalk-v0    | `model_4176.pt`  | 91.0%¹ ⁵                      |
 | myoLegStairTerrainWalk-v0    | -                  | -                             |
 | myoLegStandRandom-v0         | `model_3500.pt`  | 34.1%                         |
-| myoLegWalk-v0                | `model_3000.pt`  | 100.0%⁴ (**incompatible with 3.1.0**: 0% from its reset) |
+| myoLegWalk-v0                | `model_1360.pt`  | 100.0%⁴                       |
 | myoTorsoExoPoseFixed-v0      | `model_188.pt`   | 100.0%                        |
 | myoTorsoPoseFixed-v0         | `model_103.pt`   | 100.0%                        |
 
@@ -86,7 +86,7 @@ name walks in the opposite direction of the new one.
 
 ³ The registered env is deterministic: `variant="fixed"` (hill height 0.63) and a fixed start, so the mean-action policy plays a single trajectory, which falls at step 673 (CPU, 3.1 start). With `task_kwargs={"variant": "random"}` (hill height drawn from U(0.53, 0.73) at every reset), 256 CPU episodes give 20.7% (95% Wilson interval 16.2-26.1%) from the 3.1 start and 9.4% (128 episodes) from the old start; sampled actions on the registered env give 43.0% (128 episodes). The earlier 26.6% (one draw of 64 episodes) and 15.3% (mean of seeds 1-3) were measured on the mjlab twin, whose variation between seeds is not explained yet; the released 3.0.0 code gives 18.4, 19.9 and 14.1% on the same seeds, so 3.1 did not regress.
 
-⁴ **Incompatible with MyoSuite 3.1.0.** Measured before 3.1 from the old start. From 3.1 the leg tasks reset with the coupled knee joints on their polynomials (#630), and this checkpoint falls from that start (0% success, *Coupled knee joints at reset (leg tasks)* below). A checkpoint trained from the new start follows in 3.2. It was also trained with the earlier `com_vel` (footnote ⁵).
+⁴ Trained on MyoSuite 3.1.0 from the coupled-knee reset (#630): 4096 envs, seed 42, stopped on success at iteration 1360. Mean-action success 100% (1000 of 1000 steps) on seeds 0-4, 64 mjlab episodes each and the CPU env. It replaces `model_3000.pt`, which was trained from the pre-3.1 start, falls from the 3.1 start (*Coupled knee joints at reset (leg tasks)* below) and stays under the `v3.0` tag for MyoSuite 3.0. Like that checkpoint, it was trained with the earlier `com_vel`: after the `com_vel` fix it falls at step 161 (CPU env, seed 0; *Centre-of-mass velocity of the walk tasks* below), so a checkpoint trained after the fix follows in 3.2.
 
 ⁵ Trained and measured before the `com_vel` fix (*Centre-of-mass velocity of the walk tasks* below) and not re-evaluated since.
 
@@ -132,8 +132,9 @@ What changes for checkpoints between MyoSuite 3.0.x and 3.1.0. The notes below t
   changed (potential-based proximity, no per-step survival reward for the chaser); observations, actions and the
   score did not, so the baseline still plays, but it was trained on the old reward.
 - **Leg resets on the knee couplings (#630).** `myoLegWalk-v0`, the terrain walks, `myoLegStandRandom-v0` and the
-  directional walks start with the coupled knee joints on their polynomials. The published `myoLegWalk-v0` checkpoint
-  was trained from the old start and falls from the new one; the rough-terrain checkpoint is unaffected (*Coupled knee
+  directional walks start with the coupled knee joints on their polynomials. The 3.0 `myoLegWalk-v0` checkpoint
+  (`model_3000.pt`) was trained from the old start and falls from the new one; the 3.1 baselines hold `model_1360.pt`,
+  trained from the new start (footnote ⁴); the rough-terrain checkpoint is unaffected (*Coupled knee
   joints at reset (leg tasks)* below). The MuscleMimic full-body envs reset the same way.
 - **`myoMimic-v0`** is new. Its clips are matched to the body by a kinematic fingerprint, so clips keep
   loading under `myo_sim` releases that leave the body's kinematics unchanged; on a mismatch the error names the
@@ -251,7 +252,7 @@ old start. Re-evaluated on the mjlab twin (CPU device, 64 mean-action episodes, 
 
 | Env | Success | Mean episode length |
 | --- | --- | --- |
-| `myoLegWalk-v0` | 100% -> 0% | 1000 -> 233 |
+| `myoLegWalk-v0` (`model_3000.pt`) | 100% -> 0% | 1000 -> 233 |
 | `myoLegRoughTerrainWalk-v0` | 100% -> 100% | 1000 -> 1000 |
 | `myoLegHillyTerrainWalk-v0` | 0% -> 93.8% | 295 -> 957 |
 | `myoLegStandRandom-v0` | 35.9% -> 32.8% | 136.9 -> 136.9 |
@@ -260,8 +261,8 @@ The walk policies were trained from one deterministic start. The walk policy dep
 exact state: with N(0, σ) noise on every joint (CPU env, 24 starts each) it solves 16, 13 and 4 of 24 runs from the old
 keyframe at σ = 0.005, 0.01 and 0.02 rad, and 0, 4 and 3 of 24 from the new start (without noise it falls at step 232
 there). The rough-terrain policy, from the same keyframe, is unaffected, and the hilly policy goes the other way on this
-seed (on the CPU with random hill heights it goes from 9.4% to 20.7%, footnote ³). Retrain or fine-tune the `myoLegWalk-v0` checkpoint before using it
-with this version. The directional walks, whose start moved by 3.5e-5, were not re-evaluated.
+seed (on the CPU with random hill heights it goes from 9.4% to 20.7%, footnote ³). The 3.1 baselines replace this walk checkpoint
+with `model_1360.pt`, trained from the new start (footnote ⁴). The directional walks, whose start moved by 3.5e-5, were not re-evaluated.
 
 **Coupled joints at reset (MyoChallenge tasks, after 3.1.0).** The CPU envs `myoChallengeChaseTagP1/P2/P2eval-v0`,
 `myoChallengeChaseTagFBP2-v0` (and its mjlab twin), `myoChallengeOslRunFixed/Random-v0`,
@@ -275,7 +276,7 @@ env contract hash does not warn. No checkpoint of these ids is published in `myo
 above has none for `myoChallengeChaseTagFBP2-v0`), so none was re-evaluated. Policies trained on these ids with
 MyoSuite 3.1.0 or earlier, or with the PyPI 2.x MyoChallenge envs, were trained from the old starts: re-evaluate them
 before comparing, in particular ChaseTag P1/P2 policies, which share the keyframe from whose projected start the
-`myoLegWalk-v0` checkpoint falls. `myoChallengeTableTennisP{0,1,2}-v0` (and their mjlab twins) start from a
+3.0 `myoLegWalk-v0` checkpoint (`model_3000.pt`) falls. `myoChallengeTableTennisP{0,1,2}-v0` (and their mjlab twins) start from a
 re-solved right-arm pose on the couplings: the seven arm joints move by up to 0.42 rad and the shoulder rhythm by up to
 0.59 rad, while the hand keeps its grasp on the paddle (grasp site within 5e-6 m and 2e-4 rad, same contacts); no
 table-tennis checkpoint is published, but policies trained on the old keyframe start from a different arm pose.
@@ -288,10 +289,10 @@ rotation of the segments: 0.20 to 0.27 m/s off on average and up to 1.06 m/s alo
 random-action rollouts, and 1.30 instead of 1.76 m/s at the reset keyframe. Two of the 403 observation values, the
 velocity reward and the `solved` flag change; shapes, keys, actions, control step and dynamics do not, so the env
 contract hash in `manifest.json` does not warn and the checkpoints still load. Affected published checkpoints:
-`myoLegWalk-v0` `model_3000.pt` (already incompatible with 3.1.0), `myoLegRoughTerrainWalk-v0` `model_4176.pt` and
+`myoLegWalk-v0` `model_1360.pt` (falls at step 161 after the fix, footnote ⁴), `myoLegRoughTerrainWalk-v0` `model_4176.pt` and
 `myoLegHillyTerrainWalk-v0` `model_4999.pt`; the stairs walk has no checkpoint and the `myoSarc`/`myoFati` variants use
 the checkpoint of their base env. They were trained on the earlier value, as an input and as the quantity the
-1.2 m/s target applies to, and were not re-evaluated after the fix: re-evaluate them, and retrain before comparing
+1.2 m/s target applies to, and apart from the walk checkpoint (footnote ⁴) were not re-evaluated after the fix: re-evaluate them, and retrain before comparing
 walking speeds or success rates with new runs.
 
 **Bounded action std in the PPO defaults (#566).** The mjlab PPO configs of the muscle tasks and of `motorFinger*`

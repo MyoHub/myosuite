@@ -47,7 +47,7 @@ tools/             # standalone data/perception CLIs with isolated dependencies 
 | `physics/` | Model-level runtime math — quaternions, running stats, colored noise, fatigue, joint couplings. No backend imports. |
 | `motion/` | Model-coordinate `MotionClip` & trajectory I/O, yaw transforms, playback contracts, HF dataset cache, reference motions, and composable `KinematicTrial` / `EMGTrial` |
 | `biomechanics/` | Musculoskeletal analysis and fitting solvers (IK, ID, static optimization, CMC, EMG, external loads (`external_loads.py`), effort). NumPy / SciPy / MuJoCo only. |
-| `integrations/` | Lightweight source readers/adapters (`capture/markers`, `marker_retarget`, `smplh`, `retarget_smplh`, `mano`, `gvhmr`, `opensim_motion`, `opensim_grf`) and third-party runtime bridges (`musclemimic`) |
+| `integrations/` | Lightweight source readers/adapters (`capture/markers`, `marker_retarget`, `smplh`, `retarget_smplh`, `mano`, `gvhmr`, `opensim_motion`, `opensim_grf`) and third-party runtime bridges (`musclemimic`); task-specific scenes, controllers and observations live with their task |
 | `envs/` | `gymnasium_env.py` (CPU base), `modular_env.py` and `multi_agent_modular_env.py` (data-driven envs), `wrappers.py` and `muscle_stages.py` (muscle noise / fatigue / reafferentation / sarcopenia as wrappers) |
 | `envs/tasks/` | Co-located task definitions organized by anatomical/functional domain (`arm/`, `hand/`, `leg/`, `torso/`, `fullbody/`, `games/`, `mimic/`, plus registration `suites/{basic,challenge,edits}.py`) |
 | `envs/backends/` | Shared `mjlab/` (Warp) and `_experimental_mjx/` (JAX) execution backends |
@@ -84,9 +84,11 @@ envs/backends/           # Shared GPU backend infrastructure
 └── _experimental_mjx/    # JAX/brax env classes (experimental; not guaranteed long-term)
 ```
 
-A task's **CPU** env (`envs/tasks/<domain>/<family>/env.py`) and its supported **GPU** twin
-(`mjlab_cfg.py` + `mjlab_register.py` co-located in the same task folder, backed by shared helpers in `envs/backends/mjlab/`) share one `env_id` and the cross-backend contract — see
-[engineering-standards.md](engineering-standards.md). Tasks hand-write the CPU `MyoGymnasiumEnv`; the mjlab
+A task family has **one home** (`envs/tasks/<domain>/<family>/`): its **CPU** env (`env.py`) and its supported **GPU** twin
+(`mjlab_cfg.py` + `mjlab_register.py`, backed by shared helpers in `envs/backends/mjlab/`) share one `env_id` and the cross-backend contract — see
+[engineering-standards.md](engineering-standards.md). Do not add new task domains, new `register_mjlab_*.py`
+files, or a separate mjlab task list alongside `mjlab.tasks.registry` (`list_mjlab_tasks()` reads the registry
+directly, and registration failures must raise rather than warn). Tasks hand-write the CPU `MyoGymnasiumEnv`; the mjlab
 twin of the basic envs is built from the CPU registration (`envs/backends/mjlab/tasks/cpu_reference.py`), so
 parameters live in one place. (An experimental `TaskConfig` route can instead generate a data-driven CPU env
 plus an MJX backend from one dataclass — the elbow pose and leg directional references; MJX is not

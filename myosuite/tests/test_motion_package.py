@@ -151,9 +151,9 @@ def test_motion_and_integrations_shims_preserve_identity() -> None:
         ("myosuite.biomechanics.opensim_grf", "myosuite.integrations.opensim_grf"),
     )
     for legacy, canonical in aliases:
-        assert importlib.import_module(legacy) is importlib.import_module(
-            canonical
-        ), f"{legacy} does not alias {canonical}"
+        assert importlib.import_module(legacy) is importlib.import_module(canonical), (
+            f"{legacy} does not alias {canonical}"
+        )
 
     try:
         legacy_jax = importlib.import_module("myosuite.logger.reference_motion_jax")

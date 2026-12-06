@@ -421,9 +421,9 @@ def test_joint_limit_violation_with_margin():
     # the nominal range only, so the margin decides.
     acc._qpos = np.array([1.5, 0.0, 0.0, 0.0])
     assert joint_limit_violation(acc, {})
-    assert not joint_limit_violation(
-        acc, {}, margin=1.1
-    ), "qpos=1.5 should not violate limits with large margin"
+    assert not joint_limit_violation(acc, {}, margin=1.1), (
+        "qpos=1.5 should not violate limits with large margin"
+    )
 
 
 def test_joint_limit_violation_tight_margin():

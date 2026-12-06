@@ -181,9 +181,9 @@ def test_every_env_resets_on_its_joint_couplings(env_id: str) -> None:
             u = env.unwrapped  # read after reset: a scene swap replaces model and data
             pos, vel = joint_equality_residuals(u.model, u.data.qpos, u.data.qvel)
             worst = (np.max(np.abs(pos), initial=0.0), np.max(np.abs(vel), initial=0.0))
-            assert (
-                max(worst) < _RESET_ATOL
-            ), f"seed {seed}: |efc_pos|, |efc_vel| {worst}"
+            assert max(worst) < _RESET_ATOL, (
+                f"seed {seed}: |efc_pos|, |efc_vel| {worst}"
+            )
     except Exception as exc:
         skip_if_hf_gated(env_id, exc)
         raise
