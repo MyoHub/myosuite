@@ -157,3 +157,33 @@ def test_cpu_reset_steps_to_the_terminal_target(
         assert np.isfinite(obs).all() and np.isfinite(reward)
     finally:
         env.close()
+
+
+def test_seeded_reset_starts_like_a_fresh_env(tmp_path: Path) -> None:
+    """``reset(seed)`` forgets the adaptive start statistics; unseeded resets keep them."""
+    path = tmp_path / "synthetic.npz"
+    write_synthetic_clip(path, compiled_body("myofullbody"), 3.0, 1.0, 0.1, 0)
+    cfg = EnvConfig(
+        "myoMimic-v0",
+        ctrl_dt=0.01,
+        task_kwargs={"overrides": {"motion.clips": str(path)}},
+    )
+    fresh, used = make_env(cfg), make_env(cfg)
+    try:
+        used.reset(seed=0)
+        sampler = used.unwrapped._sampler
+        # Statistics of a used env: most returns in the first bins, failures at the end.
+        nb = used.unwrapped.motion.num_bins
+        sampler.bin_G[:] = np.linspace(5.0, 0.0, nb) * sampler.G_max
+        sampler.bin_fail[-1] = 1.0
+        used.reset()
+        assert sampler.bin_fail[-1] > 0  # an unseeded reset keeps adapting
+        for seed in range(8):
+            fresh_obs, _ = fresh.reset(seed=seed)
+            used_obs, _ = used.reset(seed=seed)
+            assert used.unwrapped.frame == fresh.unwrapped.frame
+            np.testing.assert_array_equal(used_obs, fresh_obs)
+            assert not sampler.bin_fail.any() and not sampler.bin_G.any()
+    finally:
+        fresh.close()
+        used.close()
