@@ -506,7 +506,7 @@ def main(argv: list[str] | None = None) -> int:
     manifest.write_text(json.dumps(rows, indent=2) + "\n")
     index = _write_index(out_dir, rows)
     print(
-        f"Done. ok={n_ok} error={n_err} " f"manifest={manifest} index={index}",
+        f"Done. ok={n_ok} error={n_err} manifest={manifest} index={index}",
         flush=True,
     )
     return 0 if n_err == 0 else 1
