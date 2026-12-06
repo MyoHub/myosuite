@@ -14,6 +14,7 @@ and scores every checkpoint with :func:`evaluate_policy_cpu`.
 from __future__ import annotations
 
 import argparse
+import contextlib
 import dataclasses
 import importlib.util
 import json
@@ -23,6 +24,7 @@ import sys
 import time
 from pathlib import Path
 from types import ModuleType
+from collections.abc import Iterator
 from typing import Any
 
 from myosuite_training.evaluation import evaluate_policy_cpu
@@ -252,6 +254,47 @@ def _run_ppo_cpu(
     )
 
 
+def _ppo_eval_iterations(total_iters: int, eval_iters: int) -> list[int]:
+    """RSL-RL iterations whose checkpoint the mjlab PPO arm evaluates.
+
+    ``model_{it}.pt`` holds the policy after ``it + 1`` updates, so iteration ``it`` is
+    evaluated when ``(it + 1) * steps_per_iter`` reaches a multiple of the evaluation
+    interval, and the last iteration always is.
+    """
+    return [
+        it
+        for it in range(total_iters)
+        if (it + 1) % eval_iters == 0 or it == total_iters - 1
+    ]
+
+
+@contextlib.contextmanager
+def _save_only(runner_cls: type, names: set[str]) -> Iterator[None]:
+    """Let ``runner_cls.save`` write only the checkpoint files named in ``names``.
+
+    RSL-RL saves at ``it % save_interval == 0``, one iteration off the evaluated
+    ``(it + 1) % eval_iters == 0``, so the arm keeps ``save_interval = 1`` and skips the
+    other saves here instead of writing every iteration's checkpoint (about 15 GB for a
+    2M-step ``myoMimic-v0`` run) and deleting them afterwards. The class is restored on exit.
+    """
+    own = runner_cls.__dict__.get("save")
+    inherited = runner_cls.save
+
+    def save(self: Any, path: str, *args: Any, **kwargs: Any) -> Any:
+        if Path(path).name in names:
+            return inherited(self, path, *args, **kwargs)
+        return None
+
+    runner_cls.save = save  # type: ignore[attr-defined]
+    try:
+        yield
+    finally:
+        if own is None:
+            del runner_cls.save  # type: ignore[attr-defined]
+        else:
+            runner_cls.save = own  # type: ignore[attr-defined]
+
+
 def _run_ppo_mjlab(
     env_id: str,
     seed: int,
@@ -315,10 +358,18 @@ def _run_ppo_mjlab(
     cfg.agent.save_interval = 1
     cfg.agent.logger = "tensorboard"
     cfg = dataclasses.replace(cfg, stop_on_success=False)
+    eval_its = _ppo_eval_iterations(total_iters, eval_iters)
+
+    # The runner class train_mjlab.run_train builds for this task.
+    from mjlab.rl import MjlabOnPolicyRunner
+    from mjlab.tasks.registry import load_runner_cls
+
+    runner_cls = load_runner_cls(env_id) or MjlabOnPolicyRunner
 
     torch.cuda.synchronize()
     t0 = time.perf_counter()
-    train_mjlab.run_train(env_id, cfg, run_dir)
+    with _save_only(runner_cls, {f"model_{it}.pt" for it in eval_its}):
+        train_mjlab.run_train(env_id, cfg, run_dir)
     torch.cuda.synchronize()
     run_train_total_wall_s = time.perf_counter() - t0
     peak_cuda_mb = round(torch.cuda.max_memory_allocated(device) / (1024.0 * 1024.0), 2)
@@ -342,11 +393,7 @@ def _run_ppo_mjlab(
     act_dim = int(probe.action_space.shape[0])
     probe.close()
 
-    eval_its = [
-        it
-        for it in range(total_iters)
-        if (it + 1) % eval_iters == 0 or it == total_iters - 1
-    ]
+    # Nothing else is saved now; this only matters if run_train builds another runner class.
     keep = set(eval_its)
     for ckpt in run_dir.glob("model_*.pt"):
         suffix = ckpt.stem.split("_")[1]

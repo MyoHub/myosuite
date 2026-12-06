@@ -203,3 +203,49 @@ def test_mimic_eval_starts_do_not_depend_on_the_policy() -> None:
         assert env.unwrapped.task.reset.fail_reset == 0.0
     finally:
         env.close()
+
+
+@pytest.mark.tier1
+def test_ppo_eval_iterations_are_the_evaluated_checkpoints() -> None:
+    from myosuite_training.benchmark import _ppo_eval_iterations
+
+    # 2M-step myoMimic-v0 arm: 256 envs x 24 steps, evaluated every 491,520 steps.
+    assert _ppo_eval_iterations(320, 80) == [79, 159, 239, 319]
+    # The last iteration is evaluated even off the interval.
+    assert _ppo_eval_iterations(10, 4) == [3, 7, 9]
+
+
+@pytest.mark.tier1
+def test_save_only_writes_the_named_checkpoints(tmp_path: Path) -> None:
+    from myosuite_training.benchmark import _save_only
+
+    class Base:
+        def save(self, path: str, infos: dict | None = None) -> None:
+            Path(path).write_text("ckpt")
+
+    class Runner(Base):
+        pass
+
+    class OwnSave(Base):
+        def save(self, path: str, infos: dict | None = None) -> None:
+            Path(path).write_text("own")
+
+    with _save_only(Runner, {"model_3.pt", "model_9.pt"}):
+        for it in range(10):
+            Runner().save(str(tmp_path / f"model_{it}.pt"))
+    assert sorted(p.name for p in tmp_path.glob("model_*.pt")) == [
+        "model_3.pt",
+        "model_9.pt",
+    ]
+    # The class is restored: no own save left on the subclass, the base saves again.
+    assert "save" not in Runner.__dict__
+    Runner().save(str(tmp_path / "model_0.pt"))
+    assert (tmp_path / "model_0.pt").read_text() == "ckpt"
+
+    own = OwnSave.__dict__["save"]
+    with _save_only(OwnSave, {"model_1.pt"}):
+        OwnSave().save(str(tmp_path / "model_1.pt"))
+        OwnSave().save(str(tmp_path / "model_2.pt"))
+    assert (tmp_path / "model_1.pt").read_text() == "own"
+    assert not (tmp_path / "model_2.pt").exists()
+    assert OwnSave.__dict__["save"] is own
