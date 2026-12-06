@@ -111,7 +111,6 @@ Choose your path
    developer/deployment-manifests
    developer/training-guidelines
    developer/performance-cards
-   developer/paired-push-evaluation
    developer/agent-workflow
    developer/log
 

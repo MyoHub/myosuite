@@ -36,6 +36,5 @@ Technical reference for building tasks, observation/reward/action terms, GPU bac
 | [Training Guidelines](training-guidelines.md) | Isolating `training/<method>/` packages, dependency boundaries, licensing, and the 4-task PPO benchmark |
 | [myoSuperMimic Guide](https://github.com/MyoHub/myosuite/blob/dev/training/supermimic/README.md) | Training, evaluating, and fine-tuning full-body imitation policies with `myoSuperMimic` |
 | [Performance Cards](performance-cards.md) | Reporting timing, memory, and multi-seed evaluation metrics in reproducible performance cards |
-| [Paired Push Evaluation](paired-push-evaluation.md) | Deterministic and velocity-jittered paired perturbation recovery protocol (`scripts/eval_push_recovery.py`) |
 | [Agent Workflow](agent-workflow.md) | Step-by-step contributor and coding-agent workflow |
 | [Maintenance Log](log.md) | Chronological log of architectural additions and contract changes on `dev` |
