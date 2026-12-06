@@ -233,8 +233,18 @@ class MimicEnv(CtrlStageHost, MyoGymnasiumEnv, EzPickle):
     def reset(
         self, seed: int | None = None, options: dict | None = None
     ) -> tuple[np.ndarray, dict[str, Any]]:
-        """Start an episode; ``options={"clip": c}`` plays clip ``c`` from its start."""
+        """Start an episode; ``options={"clip": c}`` plays clip ``c`` from its start.
+
+        A seeded reset starts like a fresh instance: it forgets the adaptive reset
+        statistics, so ``reset(seed=s)`` fully determines the episode. Unseeded resets keep
+        adapting the start distribution, so pass a seed only on the first reset, as vector
+        envs do.
+        """
         self._reset_clip = None if options is None else options.get("clip")
+        if seed is not None:
+            if self._sampler is not None:
+                self._sampler.clear()
+            self._steps = 0  # no finished episode to fold into the cleared statistics
         return super().reset(seed=seed, options=options)
 
     def reset_task(self, np_random: np.random.Generator) -> dict[str, Any]:
