@@ -5,7 +5,8 @@
 """The CUDA graphs of the SuperMimic runner: the capture wrapper replays what it captured, a tiny run
 captures both updates and the collection step, keeps its learning-rate tensors on the schedule, advances the policy
 EMA inside the replays, round-trips a checkpoint, overlaps the collection with the updates and stops on its
-wall-clock budget. Skipped without a CUDA device.
+wall-clock budget; the collector's compiled observation precompute matches the eager one. Skipped without a CUDA
+device.
 
 Ported from muscle-supermimic's ``tests/test_cuda_graph.py`` (github.com/kaibohex/muscle-supermimic @ 8a6244b,
 Apache-2.0), on synthetic clips (``tests/conftest.py``).
@@ -136,3 +137,39 @@ def test_the_recipe_collects_as_a_cuda_graph_concurrently(
     runner.cfg.max_hours = 1e-9
     runner.learn(num_learning_iterations=100)
     assert runner.it == 13 and (tmp_path / "model_000013.pt").exists()
+
+
+def test_collected_observation_precompute_matches_eager(clips: Path) -> None:
+    """The collector's observation precompute with muscle geometry (compiled unless Triton cannot compile it on this
+    GPU) gives the eager precompute's muscle lengths, velocities and forces."""
+    from supermimic.env import TaskEnvCfg, make_task_env
+    from supermimic.task import TaskView
+
+    # the training batch: Triton 3.8's sm_120 failure shows at 1024 envs, not at 64
+    n, dev = 1024, "cuda:0"
+    env = make_task_env(
+        TaskEnvCfg(motion_file=str(clips / "clip1.npz"), num_envs=n, muscle_obs=True),
+        dev,
+        seed=0,
+    )
+    try:
+        u = env.unwrapped
+        view = TaskView(u)
+        torch.manual_seed(0)
+        env.reset()
+        d = u.sim.data  # the clips' poses with random velocities and activations
+        d.qvel[:] += torch.randn_like(d.qvel)
+        d.act[:] = torch.rand_like(d.act)
+        u.sim.forward()
+        S = view.read_state(fresh_touch=True)
+        with torch.no_grad():
+            got = view._shared_obs(S)["muscles"]
+            want = view.heads.precompute(S, muscles=True)["muscles"]
+        for g, w in zip(got, want, strict=True):
+            assert bool(torch.isfinite(g).all())
+            # float32 round-off; a few entries may take the other side of a wrap at a near-tie (a one-ulp change of
+            # the eager input flips about as many), a wrong kernel misses everywhere
+            close = (g - w).abs() <= 1e-4 * w.abs() + 1e-5 * w.abs().max()
+            assert float(close.float().mean()) > 0.999
+    finally:
+        env.close()
