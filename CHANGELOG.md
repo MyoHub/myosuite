@@ -36,7 +36,7 @@ Changes since **v3.1.0** (2026-11-11).
   used env's seeded reset started elsewhere than a fresh env's. A seeded reset now forgets those statistics
   and starts like a fresh instance; unseeded resets keep adapting. Training loops that pass a seed only on
   the first reset (Gymnasium and SB3 vector envs) are unchanged; evaluations that reuse one env with
-  `reset(seed=...)` now draw their starts as a fresh env would ([#NNN]).
+  `reset(seed=...)` now draw their starts as a fresh env would ([#1000]).
 * `myoMimic-v0` clips from `$MYOSUITE_MIMIC_DATASET` fall back like the local cache: without a
   `<model>/<myo_sim version>` folder, the dataset's first `<model>/*` folder whose clips carry the installed body's
   kinematic fingerprint is downloaded (`download_retargeted_clips(..., fingerprint, probe)`), so a myo_sim release
@@ -432,6 +432,7 @@ Changes since **v3.1.0** (2026-11-11).
 [#808]: https://github.com/MyoHub/myosuite/pull/808
 [#810]: https://github.com/MyoHub/myosuite/pull/810
 [#923]: https://github.com/MyoHub/myosuite/pull/923
+[#1000]: https://github.com/MyoHub/myosuite/pull/1000
 ## [3.1.0] - 2026-11-11
 
 Changes since **v3.0.0** (2026-10-07). `git log v3.0.0..v3.1.0` has the full commit list.
