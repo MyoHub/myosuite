@@ -24,7 +24,6 @@ Changes since **v3.1.0** (2026-11-11).
   activation reconstruction (`reconstruct_muscle_meshes`, `reconstruct_from_instanthmr`,
   glTF 2.0 `.glb` export), `scripts/mimic/retarget_instanthmr.py`, and standalone
   monocular video extractor `tools/instanthmr` ([#749]).
-* **Subject body scaling (`make_env(scales=...)` and `scale_model` facade over `myo_sim`):** `myosuite.core.body_scaling.scale_spec` and `scale_model(spec, scales, *, total_mass=None)` delegate OpenSim Scale Tool geometry, muscle-length, and mass scaling to `myo_sim.scaling` (`MyoHub/myo_sim#149`), accepting body factors, OpenSim ScaleSet / `.osim` files, or per-body point correspondences. `make_env("myoLegWalk-v0", scales=..., total_mass=...)` (or `EnvConfig.task_kwargs`) builds the identical subject model on the CPU and on mjlab; other tasks raise `NotImplementedError`, and nominal envs without `scales` do not import `myo_sim.scaling`. `write_manifest` and `check_contract` record `scales`, `total_mass`, deployment model provenance, and a path-free model digest (`strict=True` rejects checkpoints for another body). Skin influences (`myosuite.viz.skin`, `skin_glb`) support segment-local anisotropic scaling, and SMPL retargeting with `gmr_plus` is documented ([#166], [#525]).
 
 * **Tutorial 1.3 runs a trained policy in the browser with [mjswan](https://github.com/ttktjmt/mjswan):** it exports the `myoLegDirectionalForward-v0` baseline to ONNX from a pinned Hugging Face revision, checks ONNX/PyTorch action parity on CPU rollouts, maps the plain muscle-excitation action term to mjswan, builds a static MuJoCo WASM + ONNX Runtime Web site and records a deployment manifest with file hashes ([#736]).
 
@@ -412,8 +411,6 @@ Changes since **v3.1.0** (2026-11-11).
   both; `info["mj_unstable"]` is on every step so evaluators can record diverged bouts as void/draw, and
   `env.unwrapped.mj_instability_termination = False` switches it off.
 
-[#166]: https://github.com/MyoHub/myosuite/issues/166
-[#525]: https://github.com/MyoHub/myosuite/pull/525
 [#630]: https://github.com/MyoHub/myosuite/pull/630
 [#644]: https://github.com/MyoHub/myosuite/pull/644
 [#672]: https://github.com/MyoHub/myosuite/pull/672
