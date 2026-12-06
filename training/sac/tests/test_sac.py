@@ -519,19 +519,17 @@ def test_failed_rerun_leaves_no_stale_summary(
 
 
 @pytest.mark.tier2
-def test_overlap_config_validation(tmp_path: Path) -> None:
-    from myosuite_sac.train import SACConfig, train_sac
+def test_overlap_is_the_default_on_cuda_only(tmp_path: Path) -> None:
+    from myosuite_sac.train import SACConfig, use_overlap
 
+    cfg = SACConfig(run_dir=tmp_path, export_onnx=False)
+    assert cfg.overlap
+    assert use_overlap(cfg, torch.device("cuda"))
+    assert not use_overlap(cfg, torch.device("cpu"))
+    assert not use_overlap(SACConfig(overlap=False), torch.device("cuda"))
     with pytest.raises(ValueError, match="learning_starts >= 1"):
-        train_sac(
-            SACConfig(
-                run_dir=tmp_path, overlap=True, learning_starts=0, export_onnx=False
-            )
-        )
-    with pytest.raises(ValueError, match="overlap needs a CUDA device"):
-        train_sac(
-            SACConfig(run_dir=tmp_path, overlap=True, device="cpu", export_onnx=False)
-        )
+        use_overlap(SACConfig(learning_starts=0), torch.device("cuda"))
+    assert not use_overlap(SACConfig(learning_starts=0), torch.device("cpu"))
 
 
 @pytest.mark.tier2

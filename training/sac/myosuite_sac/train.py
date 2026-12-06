@@ -86,9 +86,9 @@ class SACConfig:
     amp: bool = True
     amp_dtype: Literal["bfloat16", "float16"] = "bfloat16"
     compile: bool = False
-    overlap: bool = False
+    overlap: bool = True
     """Step the environments while the updates run in a second thread, on a second CUDA stream
-    (CUDA only). The updates then sample the buffer as it was before the step, so a transition
+    (on by default; CUDA only, other devices step and update in turn). The updates then sample the buffer as it was before the step, so a transition
     is first used one step later, and draw from their own seeded generator."""
     obs_store_dtype: Literal["float32", "float16"] = "float32"
     eval_episodes: int = 4
@@ -154,6 +154,19 @@ def evaluate_actor(
             actor.train()
 
 
+def use_overlap(cfg: SACConfig, device: torch.device) -> bool:
+    """Whether the updates run while the environments step (``cfg.overlap``, CUDA only).
+
+    Raises:
+        ValueError: If overlap would run with ``learning_starts < 1``.
+    """
+    if not cfg.overlap or device.type != "cuda":
+        return False
+    if cfg.learning_starts < 1:
+        raise ValueError("overlap needs learning_starts >= 1 (or --no-overlap)")
+    return True
+
+
 def train_sac(cfg: SACConfig) -> dict[str, Any]:
     """Run SAC training and save native ``.pt`` (and optional ``.onnx``) artifacts."""
     max_tanh_sigma = 2.0 / math.sqrt(2.0 * math.pi * math.e)
@@ -171,8 +184,6 @@ def train_sac(cfg: SACConfig) -> dict[str, Any]:
         raise ValueError(f"Expected policy_frequency >= 1, got {cfg.policy_frequency}")
     if not (0.0 < cfg.lr_end_factor <= 1.0):
         raise ValueError(f"Expected 0 < lr_end_factor <= 1.0, got {cfg.lr_end_factor}")
-    if cfg.overlap and cfg.learning_starts < 1:
-        raise ValueError("overlap needs learning_starts >= 1")
 
     run_dir = (
         Path(cfg.run_dir)
@@ -190,8 +201,7 @@ def train_sac(cfg: SACConfig) -> dict[str, Any]:
     if cfg.export_onnx:
         check_onnx_export_deps("pip install 'myosuite-sac[onnx]'")
     device = resolve_device(cfg.device, cfg.backend)
-    if cfg.overlap and device.type != "cuda":
-        raise ValueError(f"overlap needs a CUDA device, got {device}")
+    overlapped = use_overlap(cfg, device)
     if device.type == "cuda":
         torch.empty(0, device=device)
         torch.cuda.reset_peak_memory_stats(device)
@@ -400,7 +410,7 @@ def train_sac(cfg: SACConfig) -> dict[str, Any]:
         critic_step = 0
 
         # With overlap the updates draw from their own random state, the step from the global one.
-        if cfg.overlap:
+        if overlapped:
             overlap = OverlappedUpdates(device, cfg.seed)
         update_rng = overlap.generator if overlap is not None else None
 
@@ -735,6 +745,7 @@ def train_sac(cfg: SACConfig) -> dict[str, Any]:
             "updates": updates,
             "train_wall_s": train_wall_s,
             "steps_per_sec": total_env_steps / max(train_wall_s, 1e-8),
+            "overlap": overlapped,
             "peak_torch_cuda_mb": peak_torch_cuda_mb,
             "peak_rss_mb": peak_rss,
             "eval_episodes": cfg.eval_episodes if has_cpu_env else 0,

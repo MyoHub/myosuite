@@ -198,7 +198,7 @@ The flags of section 2, with the budgets of `training/td3`'s benchmark (CPU: `19
 
 ### Stepping while updating (`--overlap`)
 
-`--overlap` steps the environments while the updates of the same step run in a second thread, on a second CUDA stream (`training/common`'s `OverlappedUpdates`, shared with `training/td3`; CUDA only, off by default). What changes in the learning: the updates sample the buffer as it was before the step, so a new transition is first used one step later, and they draw their random numbers (batch indices and policy noise) from their own generator, seeded with `--seed`. The policy that acts is the same. The first updates, which compile, run alone. Milliseconds per vector step with `--compile`, RTX 5090, `mjlab` (steady state, from runs of 100 and 300 steps):
+`--overlap` steps the environments while the updates of the same step run in a second thread, on a second CUDA stream (`training/common`'s `OverlappedUpdates`, shared with `training/td3`; on by default on CUDA, `--no-overlap` turns it off; CPU runs step and update in turn). What changes in the learning: the updates sample the buffer as it was before the step, so a new transition is first used one step later, and they draw their random numbers (batch indices and policy noise) from their own generator, seeded with `--seed`. The policy that acts is the same. The first updates, which compile, run alone. Milliseconds per vector step with `--compile`, RTX 5090, `mjlab` (steady state, from runs of 100 and 300 steps):
 
 | Task | Environments, batch, updates per step | Without | With `--overlap` |
 | :--- | :--- | ---: | ---: |
@@ -221,6 +221,8 @@ With 4096 `myoMimic-v0` environments the default replay buffer (`--buffer-size 4
 All Elbow runs end 100 % solved. Seeded runs with and without `--overlap` are not comparable draw by draw, because the updates use their own generator.
 
 ### Reproducing All Benchmark Rows
+
+The tables above were measured before `--overlap` became the default; add `--no-overlap` to the SAC commands to reproduce them exactly.
 
 ```bash
 for seed in 1 2 3; do

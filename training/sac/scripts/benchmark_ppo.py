@@ -71,6 +71,12 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--buffer-size", type=int, default=4_096)
     p.add_argument("--num-updates", type=int, default=None)
     p.add_argument("--compile", action="store_true")
+    p.add_argument(
+        "--overlap",
+        action=argparse.BooleanOptionalAction,
+        default=True,
+        help="SAC: step while updating (CUDA only; the README tables used --no-overlap)",
+    )
     p.add_argument("--eval-episodes", type=int, default=20)
     p.add_argument("--eval-mimic-clips", type=int, default=10)
     p.add_argument("--out-dir", type=Path, default=Path("logs/sac_bench"))
@@ -115,6 +121,7 @@ def main(argv: list[str] | None = None) -> int:
                 learning_starts=min(16, max(2, gsteps // 4)),
                 amp=(args.backend == "mjlab"),
                 compile=args.compile,
+                overlap=args.overlap,
                 eval_episodes=args.eval_episodes,
                 eval_every=eval_g,
                 eval_mimic_clips=args.eval_mimic_clips,
