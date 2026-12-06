@@ -30,13 +30,11 @@ from mjlab.managers.reward_manager import RewardTermCfg
 from mjlab.managers.scene_entity_config import SceneEntityCfg
 from mjlab.managers.termination_manager import TerminationTermCfg
 from mjlab.rl import (
-    RslRlModelCfg,
     RslRlOnPolicyRunnerCfg,
-    RslRlPpoAlgorithmCfg,
 )
 from mjlab.scene import SceneCfg
 from mjlab.sim import SimulationCfg
-from mjlab.tasks.registry import register_mjlab_task
+from mjlab.tasks.registry import list_tasks
 from scipy.spatial.transform import Rotation as R
 
 from myosuite.core.model_builder import build_from_recipe, cached_spec
@@ -51,10 +49,12 @@ from myosuite.envs.backends.mjlab.tasks.cpu_reference import (
     episode_length_s as _cpu_episode_length_s,
     mujoco_cfg_from_model,
 )
+from myosuite.envs.backends.mjlab.tasks.registration import (
+    register_myosuite_mjlab_task,
+)
 from myosuite.physics.joint_coupling import JointCouplings, project_joint_couplings
 from myosuite.envs.backends.mjlab.tasks.rl import (
-    MUSCLE_ENTROPY_COEF,
-    muscle_gaussian_distribution_cfg,
+    myo_ppo_runner_cfg,
 )
 from myosuite.envs.tasks.games.tabletennis.env import (
     ContactTrajIssue,
@@ -793,43 +793,18 @@ def _tt_relaunch_ball(
 
 
 def _table_tennis_ppo_runner_cfg() -> RslRlOnPolicyRunnerCfg:
-    # Match register_mjlab_tasks: env observation group is ``policy`` (flat 417-d).
-    _policy_obs_groups: dict[str, tuple[str, ...]] = {
-        "actor": ("policy",),
-        "critic": ("policy",),
-    }
-    return RslRlOnPolicyRunnerCfg(
-        actor=RslRlModelCfg(
-            hidden_dims=(256, 128, 64),
-            activation="elu",
-            obs_normalization=True,
-            distribution_cfg=muscle_gaussian_distribution_cfg(),
-        ),
-        critic=RslRlModelCfg(
-            hidden_dims=(256, 128, 64),
-            activation="elu",
-            obs_normalization=True,
-            distribution_cfg=None,
-        ),
-        algorithm=RslRlPpoAlgorithmCfg(
-            value_loss_coef=1.0,
-            use_clipped_value_loss=True,
-            clip_param=0.2,
-            entropy_coef=MUSCLE_ENTROPY_COEF,
-            num_learning_epochs=4,
-            num_mini_batches=4,
-            learning_rate=3e-4,
-            schedule="adaptive",
-            gamma=0.99,
-            lam=0.95,
-            desired_kl=0.01,
-            max_grad_norm=1.0,
-        ),
-        experiment_name="myo_table_tennis",
-        save_interval=100,
-        num_steps_per_env=48,
+    """PPO runner config for the table-tennis GPU env (flat 417-d ``policy`` group)."""
+    return myo_ppo_runner_cfg(
+        "myo_table_tennis",
+        hidden_dims=(256, 128, 64),
+        critic_hidden_dims=(256, 128, 64),
         max_iterations=500,
-        obs_groups=dict(_policy_obs_groups),
+        num_steps_per_env=48,
+        num_learning_epochs=4,
+        num_mini_batches=4,
+        clip_param=0.2,
+        gamma=0.99,
+        obs_groups={"actor": ("policy",), "critic": ("policy",)},
     )
 
 
@@ -975,41 +950,27 @@ def make_table_tennis_mjlab_env_cfg(tt_cfg: TableTennisCfg) -> ManagerBasedRlEnv
 
 def register_table_tennis_mjlab_tasks() -> None:
     """Register ``myoChallengeTableTennisP{0,1,2}-v0`` with mjlab (idempotent)."""
-    try:
-        _reference_model()
-    except Exception as exc:
-        logger = logging.getLogger(__name__)
-        if isinstance(exc, FileNotFoundError) or "Error opening file" in str(exc):
-            logger.info("mjlab: skipping optional table tennis registration: %s", exc)
-        else:
-            logger.warning(
-                "mjlab: skipping optional table tennis registration: %s", exc
-            )
-        return
-
-    rl_cfg = _table_tennis_ppo_runner_cfg()
+    existing = set(list_tasks())
     tasks: tuple[tuple[str, TableTennisCfg], ...] = (
         ("myoChallengeTableTennisP0-v0", TableTennisCfg.p0()),
         ("myoChallengeTableTennisP1-v0", TableTennisCfg.p1()),
         ("myoChallengeTableTennisP2-v0", TableTennisCfg.p2()),
     )
-    for task_id, cfg in tasks:
-        try:
-            env_cfg = make_table_tennis_mjlab_env_cfg(cfg)
-            play_cfg = make_table_tennis_mjlab_env_cfg(cfg)
-            register_mjlab_task(
-                task_id=task_id,
-                env_cfg=env_cfg,
-                play_env_cfg=play_cfg,
-                rl_cfg=rl_cfg,
-                runner_cls=None,
-            )
-        except ValueError:
-            pass
-        except Exception as exc:
-            logging.getLogger(__name__).warning(
-                "Table tennis mjlab: skip %s: %s", task_id, exc
-            )
+    pending = [(task_id, cfg) for task_id, cfg in tasks if task_id not in existing]
+    if not pending:
+        return
+    _reference_model()
+    rl_cfg = _table_tennis_ppo_runner_cfg()
+    for task_id, cfg in pending:
+        env_cfg = make_table_tennis_mjlab_env_cfg(cfg)
+        play_cfg = make_table_tennis_mjlab_env_cfg(cfg)
+        register_myosuite_mjlab_task(
+            task_id=task_id,
+            env_cfg=env_cfg,
+            play_env_cfg=play_cfg,
+            rl_cfg=rl_cfg,
+            runner_cls=None,
+        )
 
 
 from myosuite.envs.backends.mjlab.bootstrap import (  # noqa: E402

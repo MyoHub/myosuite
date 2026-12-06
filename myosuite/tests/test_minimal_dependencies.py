@@ -178,9 +178,11 @@ def test_pyproject_declares_minimal_core_dependencies_and_complete_extras() -> N
                 )
             )
         ]
-        assert (
-            len(pillow_reqs) == 1 and not pillow_reqs[0].specifier.contains("12.3.0")
-        ), f"Extra [{extra_with_pillow}] missing Pillow>=13.0.0 floor on Python 3.11 Linux"
+        assert len(pillow_reqs) == 1 and not pillow_reqs[0].specifier.contains(
+            "12.3.0"
+        ), (
+            f"Extra [{extra_with_pillow}] missing Pillow>=13.0.0 floor on Python 3.11 Linux"
+        )
 
 
 def test_core_suites_run_when_all_optional_extras_are_absent() -> None:

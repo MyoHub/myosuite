@@ -50,9 +50,9 @@ def test_no_reset_starts_beyond_far_threshold(env_id: str) -> None:
     env.reset(seed=0)
     start_tip = u.data.site_xpos[u.tip_sids].copy()
     farthest = _farthest_target(u, start_tip)
-    assert (
-        farthest < far
-    ), f"{env_id}: targets up to {farthest:.3f} m from the start tips, far threshold {far:.3f} m"
+    assert farthest < far, (
+        f"{env_id}: targets up to {farthest:.3f} m from the start tips, far threshold {far:.3f} m"
+    )
     for seed in range(_N_SEEDS):
         env.reset(seed=seed)
         tip = u.data.site_xpos[u.tip_sids]

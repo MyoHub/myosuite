@@ -68,9 +68,9 @@ def test_falling_is_not_a_success(env_id: str) -> None:
             if terminated:
                 break
         assert terminated, "the rollout was expected to fall"
-        assert not any(
-            solved
-        ), f"{sum(solved)} solved steps in a {len(solved)}-step fall"
+        assert not any(solved), (
+            f"{sum(solved)} solved steps in a {len(solved)}-step fall"
+        )
         # The instantaneous flag: upright and within the velocity tolerance.
         assert on_target == expected
         paths.append({"env_infos": {"solved": np.array(solved)}})

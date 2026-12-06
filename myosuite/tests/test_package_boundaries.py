@@ -1229,12 +1229,12 @@ def test_compatibility_shims_are_pure_aliases() -> None:
             if missing_top in _OPTIONAL_TOP_LEVEL_DEPS:
                 continue
             raise
-        assert "TYPE_CHECKING" in shim_file.read_text(
-            encoding="utf-8"
-        ), f"Leaf shim {shim_file} must expose TYPE_CHECKING star-imports"
-        assert (
-            legacy is canonical
-        ), f"{legacy_mod} ({legacy!r}) is not identical to {canonical_mod} ({canonical!r})"
+        assert "TYPE_CHECKING" in shim_file.read_text(encoding="utf-8"), (
+            f"Leaf shim {shim_file} must expose TYPE_CHECKING star-imports"
+        )
+        assert legacy is canonical, (
+            f"{legacy_mod} ({legacy!r}) is not identical to {canonical_mod} ({canonical!r})"
+        )
 
     for legacy_pkg_name, canonical_mod_name in _COMPATIBILITY_PACKAGE_FACADES:
         pkg_init = _REPO / f"{legacy_pkg_name.replace('.', '/')}/__init__.py"
@@ -1269,9 +1269,9 @@ def test_compatibility_shims_are_pure_aliases() -> None:
             for p in (_PACKAGE / closed_dir).rglob("*.py")
         }
         unlisted = sorted(on_disk - _COMPATIBILITY_FACADE_FILES)
-        assert (
-            not unlisted
-        ), f"Closed namespace myosuite/{closed_dir}/ has non-facade files: {unlisted}"
+        assert not unlisted, (
+            f"Closed namespace myosuite/{closed_dir}/ has non-facade files: {unlisted}"
+        )
 
     utils_on_disk = {
         p.relative_to(_PACKAGE).as_posix() for p in (_PACKAGE / "utils").rglob("*.py")
@@ -1281,9 +1281,9 @@ def test_compatibility_shims_are_pure_aliases() -> None:
         "utils/sb3_sweep.py",
     }
     utils_unlisted = sorted(utils_on_disk - utils_allowed)
-    assert (
-        not utils_unlisted
-    ), f"Closed namespace myosuite/utils/ has unexpected files: {utils_unlisted}"
+    assert not utils_unlisted, (
+        f"Closed namespace myosuite/utils/ has unexpected files: {utils_unlisted}"
+    )
 
     for rel_facade in sorted(_COMPATIBILITY_FACADE_FILES):
         facade_file = _PACKAGE / rel_facade
@@ -1297,9 +1297,9 @@ def test_compatibility_shims_are_pure_aliases() -> None:
             if isinstance(node, (ast.AsyncFunctionDef, ast.ClassDef))
             or (isinstance(node, ast.FunctionDef) and node.name != "__getattr__")
         ]
-        assert (
-            not defs
-        ), f"Compatibility facade {facade_file} must not define new logic: {defs}"
+        assert not defs, (
+            f"Compatibility facade {facade_file} must not define new logic: {defs}"
+        )
 
     for runnable_legacy in (
         "myosuite.envs.myo.backends.mjx.train_jax_ppo",

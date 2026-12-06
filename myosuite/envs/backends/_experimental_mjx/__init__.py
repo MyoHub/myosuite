@@ -118,7 +118,15 @@ ppo_config = config_dict.create(
 # Per-environment base model paths
 # ---------------------------------------------------------------------------
 
-_MYOSUITE = epath.Path(epath.resource_path("myosuite"))
+
+def _resolve_myosuite_root() -> epath.Path:
+    try:
+        return epath.Path(epath.resource_path("myosuite"))
+    except TypeError:
+        return epath.Path(Path(__file__).resolve().parents[3])
+
+
+_MYOSUITE = _resolve_myosuite_root()
 
 _ELBOW_MODEL = _resolve_elbow_xml("myoelbow_1dof6muscles.xml")
 _FINGER_MODEL = _resolve_finger_xml("myofinger_v0.xml")

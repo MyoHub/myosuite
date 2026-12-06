@@ -84,9 +84,9 @@ class SkeletonKinematics:
             # fold the joint-less bodies between b and its nearest kept ancestor into b's offset
             chain, pb = [b], int(m.body_parentid[b])
             while pb not in local:
-                assert (
-                    m.body_jntnum[pb] == 0
-                ), f"{m.body(pb).name} has joints but was folded"
+                assert m.body_jntnum[pb] == 0, (
+                    f"{m.body(pb).name} has joints but was folded"
+                )
                 chain.append(pb)
                 pb = int(m.body_parentid[pb])
             p, R = np.zeros(3), np.eye(3)

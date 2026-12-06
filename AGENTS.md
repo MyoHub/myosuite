@@ -86,12 +86,13 @@ The Verification list below does not cover these. `test_obs_contract.py`, `test_
 
 ### Ownership and minimum-change review
 
-The ownership (`myo_sim` vs MyoSuite) and minimum-change rules live in [REVIEW.md](REVIEW.md). Apply them when writing code, not only when reviewing it.
+The ownership (`myo_sim` vs MyoSuite) and minimum-change rules live in [REVIEW.md](REVIEW.md). Apply them when writing code, not only when reviewing it. Decide repository ownership before choosing an internal module: anatomical assembly and model mechanics belong in `myo_sim`; `ModelBuilder`/scene recipes assemble tasks by consuming its public APIs. Record cross-repo reuse and prerequisite release evidence before approval.
 
 ### Code Quality
 
 - **Search before writing.** Follow the ownership and minimum-change rules in REVIEW.md: search both repositories and compare existing behavior and constraints before extending or importing a primitive.
 - **Don't duplicate across task variants.** When writing multiple variants of the same task (e.g. different host models, difficulty tiers, or agent counts), factor shared model-builder/config logic into one parameterized function or base class before duplicating a file — don't write near-identical sibling files side by side in the same change. (Flagged in PR #101 review: `chase_tag_vs_fullbody_model.py` / `chase_tag_vs_model.py` duplicated their model builders and `ModelMeta` classes wholesale instead of parameterizing one implementation.)
+- **One home per task family.** Co-locate a task family's CPU env and its mjlab twin under `myosuite/envs/tasks/<domain>/<family>/` (`env.py`, `mjlab_cfg.py`, `mjlab_register.py`; do not add new task domains), built on the shared helpers in `myosuite/envs/backends/mjlab/` (do not add new `register_mjlab_*.py` files or duplicate `mjlab.tasks.registry` in a separate task list). Keep task-specific scenes, controllers and observations with their task rather than in `myosuite/integrations/`, and let registration errors raise instead of catching and warning.
 - **Use the library.** Check `docs/source/developer/library-usage.md` before writing any helper.
 - No commented-out dead code, unused imports, or silent `except: pass`.
 - Type hints on all signatures. Google-style docstrings on all public APIs.

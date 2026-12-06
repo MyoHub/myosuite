@@ -11,11 +11,14 @@ to import ``mjlab`` (so ``mjlab``'s entry-point loader enters this module while
 that task module is still mid-import), registration is deferred until the
 outermost initializing ``myosuite.envs`` module finishes its definitions and
 calls :func:`finish_deferred_mjlab_bootstrap`.
+
+Registration runs only when a real ``mjlab`` distribution is installed; any
+registration failure raises instead of dropping tasks silently.
 """
 
 from __future__ import annotations
 
-import logging
+import importlib.util
 import sys
 
 _DEFERRED_BOOTSTRAP = False
@@ -38,9 +41,18 @@ def _any_other_envs_module_initializing(*, exclude: str) -> bool:
     return False
 
 
+def _is_mjlab_installed() -> bool:
+    """Return True when a real ``mjlab`` distribution (not a test stub) is installed."""
+    existing = sys.modules.get("mjlab")
+    if existing is not None:
+        return getattr(existing, "__spec__", None) is not None
+    return importlib.util.find_spec("mjlab") is not None
+
+
 def _run_bootstrap() -> None:
     global _BOOTSTRAP_RUNNING
-    if _BOOTSTRAP_RUNNING:
+    # CPU-only installs (no mjlab) have nothing to register.
+    if _BOOTSTRAP_RUNNING or not _is_mjlab_installed():
         return
     _BOOTSTRAP_RUNNING = True
     try:
@@ -54,14 +66,6 @@ def _run_bootstrap() -> None:
         )
 
         bootstrap_myosuite_mjlab_registry()
-    except ImportError:
-        # Package import must succeed on CPU-only installs without torch / mjlab.
-        pass
-    except Exception:
-        logging.getLogger(__name__).warning(
-            "myosuite mjlab backend: error during task registration",
-            exc_info=True,
-        )
     finally:
         _BOOTSTRAP_RUNNING = False
 

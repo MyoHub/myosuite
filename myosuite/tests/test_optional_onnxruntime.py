@@ -28,9 +28,9 @@ pytestmark = pytest.mark.tier1
 def test_default_runtime_markers_preserve_supported_versions(version: str) -> None:
     config = tomllib.loads((Path(__file__).parents[2] / "pyproject.toml").read_text())
     dependencies = [Requirement(value) for value in config["project"]["dependencies"]]
-    assert not any(
-        dependency.name == "onnxruntime" for dependency in dependencies
-    ), "onnxruntime must live in myosuite[onnx], not base dependencies"
+    assert not any(dependency.name == "onnxruntime" for dependency in dependencies), (
+        "onnxruntime must live in myosuite[onnx], not base dependencies"
+    )
     extra = [
         Requirement(value)
         for value in config["project"]["optional-dependencies"]["onnx"]

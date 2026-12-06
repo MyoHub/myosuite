@@ -78,9 +78,9 @@ def test_legacy_cli_module_shims_forward_help(
         text=True,
         check=False,
     )
-    assert (
-        proc.returncode == 0
-    ), f"{module_name}: rc={proc.returncode}, stderr={proc.stderr}"
+    assert proc.returncode == 0, (
+        f"{module_name}: rc={proc.returncode}, stderr={proc.stderr}"
+    )
     assert expected_snippet in proc.stdout
 
 
