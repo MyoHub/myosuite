@@ -254,9 +254,9 @@ class SuperMimicRunner:
             fn is _goal and h == 0 for fn, _, h, _ in self.obs_goal.terms
         ), "hoist_goal: the goal group must depend on the reference frame only"
         self.hist = max(h for _, _, h, _ in self.obs_policy.terms)
-        assert all(
-            h in (0, self.hist) for _, _, h, _ in self.obs_policy.terms
-        ), "mixed history lengths"
+        assert all(h in (0, self.hist) for _, _, h, _ in self.obs_policy.terms), (
+            "mixed history lengths"
+        )
         rm, scale = (
             u.reward_manager,
             (u.step_dt if u.reward_manager._scale_by_dt else 1.0),
@@ -363,9 +363,9 @@ class SuperMimicRunner:
             self.critic_targ.norm = (
                 self.critic.norm
             )  # one input normalizer, updated with the online critic
-        assert (
-            not c.no_sync or c.fused_adam
-        ), "no_sync gates the policy step on the device: needs fused_adam"
+        assert not c.no_sync or c.fused_adam, (
+            "no_sync gates the policy step on the device: needs fused_adam"
+        )
         graph = c.cuda_graph
         assert not graph or (
             c.no_sync
@@ -757,9 +757,9 @@ class SuperMimicRunner:
             self.buffer.use_device_ptr()
             self.collector = Collector(self, overlap=c.overlap_collect)
         if c.overlap_collect:
-            assert (
-                c.collect_graph and c.cuda_graph
-            ), "overlap_collect overlaps the collection graph with the update graphs"
+            assert c.collect_graph and c.cuda_graph, (
+                "overlap_collect overlaps the collection graph with the update graphs"
+            )
             self.buffer.use_sample_snapshot(
                 reserve=math.ceil(1.0 / c.utd)
             )  # the most steps one iteration collects
@@ -928,9 +928,9 @@ class SuperMimicRunner:
     def learn(self, num_learning_iterations: int, init_at_random_ep_len: bool = False):
         del init_at_random_ep_len  # episodes already start at sampled reference frames
         c, u = self.cfg, self.uenv
-        assert (
-            not u.cfg.auto_reset
-        ), "SuperMimic records terminal states: the training env needs auto_reset=False"
+        assert not u.cfg.auto_reset, (
+            "SuperMimic records terminal states: the training env needs auto_reset=False"
+        )
         self.init_collection()
         logger = self._make_logger()
         stats = {k: [] for k in STATS}
@@ -943,7 +943,9 @@ class SuperMimicRunner:
                 self.buffer.use_device_ptr()
             wm_update, policy_update = self.make_graphs()
         else:
-            assert not c.overlap_wm, "overlap_wm overlaps the world-model and policy update graphs: needs cuda_graph"
+            assert not c.overlap_wm, (
+                "overlap_wm overlaps the world-model and policy update graphs: needs cuda_graph"
+            )
             self.graphs = None
             wm_update, policy_update = self.wm_update, self.policy_update
         if c.gc_freeze:
@@ -1066,7 +1068,7 @@ class SuperMimicRunner:
         map_location=None,
     ):
         ck = torch.load(
-            path, map_location=map_location or self.device, weights_only=False
+            path, map_location=map_location or self.device, weights_only=True
         )
         # the policy's action map (identity; checkpoints from before action maps have none): another map would need
         # another policy head, so a mismatch is an error rather than a silent reinterpretation of the outputs

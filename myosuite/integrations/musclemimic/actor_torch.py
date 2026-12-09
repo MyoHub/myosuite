@@ -49,6 +49,13 @@ import torch
 import torch.nn as nn
 import torch.nn.functional as F
 
+from myosuite.integrations.musclemimic.actor_tree import (
+    residual_block_indices as _residual_block_indices,
+)
+from myosuite.integrations.musclemimic.actor_tree import (
+    sorted_prefix_indices as _sorted_prefix_indices,
+)
+
 if TYPE_CHECKING:
     from myosuite.integrations.musclemimic.fullbody_local_policy import (
         LocalPolicyArtifacts,
@@ -106,31 +113,6 @@ def _read_res_block(actor: dict[str, Any], idx: int) -> _ResBlockWeights:
         ),
         gate_raw=float(np.asarray(gate, dtype=np.float32).reshape(())),
     )
-
-
-def _residual_block_indices(actor: dict[str, Any]) -> list[int]:
-    """Return sorted residual block indices present in an actor tree."""
-    indices: list[int] = []
-    suffix = "_layer0_dense"
-    for key in actor:
-        if not key.startswith("block") or not key.endswith(suffix):
-            continue
-        idx = key[len("block") : -len(suffix)]
-        if idx.isdigit():
-            indices.append(int(idx))
-    return sorted(indices)
-
-
-def _sorted_prefix_indices(tree: dict[str, Any], prefix: str) -> list[int]:
-    """Return sorted integer suffixes for keys like ``f"{prefix}{i}"``."""
-    indices: list[int] = []
-    for key in tree:
-        if not key.startswith(prefix):
-            continue
-        suffix = key[len(prefix) :]
-        if suffix.isdigit():
-            indices.append(int(suffix))
-    return sorted(indices)
 
 
 def _linear_from_jax(kernel: np.ndarray, bias: np.ndarray) -> nn.Linear:
@@ -454,7 +436,9 @@ class BCActorNet(nn.Module):
         Returns:
             Action array, shape ``(action_dim,)``, dtype float32, in ``[-1, 1]``.
         """
-        t = torch.as_tensor(obs, dtype=torch.float32).unsqueeze(0)
+        t = torch.as_tensor(
+            obs, dtype=torch.float32, device=self.obs_mean.device
+        ).unsqueeze(0)
         return self.forward(t).squeeze(0).clamp(-1.0, 1.0).cpu().numpy()
 
 
@@ -465,6 +449,7 @@ class BCActorNet(nn.Module):
 
 try:
     from collections.abc import Sequence as _Sequence
+
     from rsl_rl.models.mlp_model import MLPModel as _MLPModel
     from rsl_rl.modules.distribution import Distribution as _Distribution
     from rsl_rl.utils import resolve_callable as _resolve_callable
@@ -528,12 +513,13 @@ class CheckpointNormalization(nn.Module):
             "_var", torch.ones(shape, dtype=torch.float32).unsqueeze(0)
         )
         self.register_buffer(
-            "_std", torch.ones(shape, dtype=torch.float32).unsqueeze(0)
+            "_std",
+            torch.sqrt(torch.ones(shape, dtype=torch.float32).unsqueeze(0) + self.eps),
         )
         self.register_buffer("count", torch.tensor(0.0, dtype=torch.float32))
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
-        return (x - self._mean) / (self._std + self.eps)
+        return (x - self._mean) / self._std.clamp_min(self.eps)
 
     @torch.jit.unused
     def update(self, x: torch.Tensor) -> None:
@@ -645,9 +631,10 @@ def _load_dense_checkpoint_into_model(
         def _t(a: np.ndarray) -> torch.Tensor:
             return torch.as_tensor(_writable_float32_array(a), device=dev)
 
+        eps = float(getattr(model.obs_normalizer, "eps", 1e-8))
         model.obs_normalizer._mean.copy_(_t(obs_mean).unsqueeze(0))
         model.obs_normalizer._var.copy_(_t(obs_var).unsqueeze(0))
-        model.obs_normalizer._std.copy_(torch.sqrt(_t(obs_var).unsqueeze(0) + 1e-8))
+        model.obs_normalizer._std.copy_(torch.sqrt(_t(obs_var).unsqueeze(0) + eps))
         model.obs_normalizer.count.copy_(_t(obs_count))
         for dense_idx, linear, norm in zip(
             hidden_indices, linear_layers[:-1], norm_layers, strict=True

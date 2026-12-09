@@ -108,6 +108,10 @@ _WARP_WRAP_DIFF_REW_ATOL = 5e-2
 # Foot-contact events: one step can differ by ~5e-3 in velocities although the muscle
 # lengths agree to 1e-5 (constraint-solver ordering; the other steps match to ~1e-6).
 _CONTACT_OBS_ATOL, _CONTACT_REW_ATOL = 1e-2, 1e-2
+# Flat walks: such a step moves the reward by up to 0.018 (worst of 20 action seeds:
+# myoLegWalk 0.018, myoSarcLegWalk 0.016, myoFatiLegWalk 0.011; median 1e-6). A twin
+# that keeps the full passive force of a myoSarc id is 0.050 or more off on every seed.
+_WALK_REW_ATOL = 3e-2
 # Height-field terrain: MuJoCo Warp generates at most one capsule-hfield contact where
 # C MuJoCo can create several, so a step that lands a foot gets other contact impulses.
 # One tolerance per actor obs term, about twice the worst gaps over 750 synced random
@@ -163,7 +167,7 @@ def _tolerances(env_id: str) -> tuple[float | dict[str, float], float]:
     if "LegDirectional" in env_id:
         return _DIRECTIONAL_OBS_TERM_ATOL, _CONTACT_REW_ATOL
     if "LegWalk" in env_id:
-        return _CONTACT_OBS_ATOL, _CONTACT_REW_ATOL
+        return _CONTACT_OBS_ATOL, _WALK_REW_ATOL
     return 5e-4, 5e-3
 
 
@@ -298,6 +302,29 @@ def test_one_step_parity(env_id: str) -> None:
         assert bool(values["success"][0]) == bool(cpu_info["solved"])
 
 
+@pytest.mark.parametrize("env_id", ["myoLegWalk-v0", "myoLegRoughTerrainWalk-v0"])
+def test_walk_twin_com_vel_is_the_com_velocity(env_id: str) -> None:
+    """The twin's ``com_vel`` is the whole-body COM velocity of the synced CPU state.
+
+    The oracle is ``mj_subtreeVel`` on the CPU model, not the CPU env's observation.
+    """
+    cpu, mj = _make_pair(env_id)
+    om = mj.observation_manager
+    terms, dims = om.active_terms["actor"], om.group_obs_term_dim["actor"]
+    start = sum(int(np.prod(d)) for d in dims[: terms.index("com_vel")])
+    rng = np.random.default_rng(0)
+    for _ in range(10):
+        action = rng.uniform(0.0, 1.0, cpu.action_space.shape).astype(np.float32)
+        cpu.step(action)
+        _sync(cpu, mj)
+        mujoco.mj_subtreeVel(cpu.model, cpu.data)
+        np.testing.assert_allclose(
+            om.compute_group("actor")[0].numpy()[start : start + 2],
+            -cpu.data.subtree_linvel[0, :2],
+            atol=1e-4,
+        )
+
+
 def _move_target_near(
     cpu: gym.Env, multiple: float, rng: np.random.Generator
 ) -> np.ndarray:
@@ -358,6 +385,74 @@ def test_success_parity_near_target(env_id: str) -> None:
         assert bool(values["success"][0]) == bool(cpu_rwd["solved"])
         solved_steps += bool(cpu_rwd["solved"])
     assert solved_steps > 0, "the solved flag was never exercised"
+
+
+@pytest.mark.parametrize("env_id", ["myoLegWalk-v0", "myoLegRoughTerrainWalk-v0"])
+def test_walk_sustained_success_parity(env_id: str) -> None:
+    """The twin's success turns true on the CPU env's step: one second on target.
+
+    Random actions fall before that, so the CPU body is put back on its reset pose
+    before every step, translating rigidly at the target velocity, and synced.
+    """
+    cpu, mj = _make_pair(env_id)
+    qpos = cpu.data.qpos.copy()
+    action = np.zeros(cpu.action_space.shape, dtype=np.float32)
+    window = round(1.0 / cpu.dt)
+    solved, on_target = [], []
+    for _ in range(window + 3):
+        cpu.data.qpos[:] = qpos
+        cpu.data.qvel[:] = 0.0
+        cpu.data.qvel[:2] = -cpu.target_x_vel, -cpu.target_y_vel  # the model faces -y
+        _sync(cpu, mj)
+        _, _, cpu_term, _, cpu_info = cpu.step(action)
+        _, _, mj_term, _, _ = mj.step(torch.as_tensor(action[None]))
+        assert not cpu_term and not bool(mj_term[0])
+        values = dict(mj.metrics_manager.get_active_iterable_terms(0))
+        assert bool(values["success"][0]) == cpu_info["solved"]
+        solved.append(cpu_info["solved"])
+        on_target.append((values.get("on_target"), cpu_info.get("on_target")))
+    assert solved == [False] * (window - 1) + [True] * 4
+    assert on_target == [([1.0], True)] * len(solved)
+
+    # A reset clears the twin's count.
+    mj.reset()
+    _sync(cpu, mj)
+    mj.step(torch.as_tensor(action[None]))
+    values = dict(mj.metrics_manager.get_active_iterable_terms(0))
+    assert values["on_target"][0] and not values["success"][0]
+
+
+@pytest.mark.parametrize(
+    "env_id", ["myoLegDirectionalForward-v0", "myoLegDirectionalRandom-v0"]
+)
+def test_directional_sustained_success_parity(env_id: str) -> None:
+    """The directional twin's success turns true on the CPU env's step (one second).
+
+    As :func:`test_walk_sustained_success_parity`, with the root moving at the
+    episode's commanded velocity (``target_speed * heading_dir``).
+    """
+    cpu, mj = _make_pair(env_id)
+    qpos = cpu.data.qpos.copy()
+    extra = cpu._task_config.reward.extra
+    heading = cpu._task_state.get("heading_dir", extra["heading_dir"])
+    command = float(extra["target_speed"]) * np.asarray(heading)
+    action = np.zeros(cpu.action_space.shape, dtype=np.float32)
+    window = round(1.0 / cpu._ctrl_dt)
+    solved, on_target = [], []
+    for _ in range(window + 3):
+        cpu.data.qpos[:] = qpos
+        cpu.data.qvel[:] = 0.0
+        cpu.data.qvel[:2] = command
+        _sync(cpu, mj)
+        _, _, cpu_term, _, cpu_info = cpu.step(action)
+        _, _, mj_term, _, _ = mj.step(torch.as_tensor(action[None]))
+        assert not cpu_term and not bool(mj_term[0])
+        values = dict(mj.metrics_manager.get_active_iterable_terms(0))
+        assert bool(values["success"][0]) == cpu_info["solved"]
+        solved.append(cpu_info["solved"])
+        on_target.append((values.get("on_target"), cpu_info.get("on_target")))
+    assert solved == [False] * (window - 1) + [True] * 4
+    assert on_target == [([1.0], True)] * len(solved)
 
 
 def test_fatigue_torch_matches_numpy() -> None:
@@ -589,6 +684,10 @@ def test_torso_exo_observation_matches_cpu(env_id: str) -> None:
 COUPLED_TWIN_IDS = (
     "myoArmReachFixed-v0",
     "myoArmReachRandom-v0",
+    "myoChallengeChaseTagFBP2-v0",
+    "myoChallengeTableTennisP0-v0",
+    "myoChallengeTableTennisP1-v0",
+    "myoChallengeTableTennisP2-v0",
     "myoFullBodyWaypoint-v0",
     "myoLegDirectionalBackward-v0",
     "myoLegDirectionalForward-v0",
@@ -601,14 +700,6 @@ COUPLED_TWIN_IDS = (
     "myoMimic-v0",
     "myoTorsoExoPoseFixed-v0",
     "myoTorsoPoseFixed-v0",
-)
-# MyoChallenge twins: their CPU envs do not project at reset yet (a competition
-# contract, pinned by the PyPI baselines), so neither do the twins.
-_PENDING_COUPLED_TWINS = (
-    "myoChallengeChaseTagFBP2-v0",
-    "myoChallengeTableTennisP0-v0",
-    "myoChallengeTableTennisP1-v0",
-    "myoChallengeTableTennisP2-v0",
 )
 # float32 states: rounding leaves ~1e-7 (positions) and ~1e-6 (velocities up to 5 rad/s).
 _TWIN_COUPLING_ATOL = 1e-5
@@ -652,7 +743,8 @@ def test_twin_resets_on_the_joint_couplings(env_id: str) -> None:
         cpu.reset(seed=0)
         cpu_qpos = cpu.data.qpos.copy()
         cpu.reset(seed=1)
-        joints = mj.scene["robot"].data.joint_pos.cpu().numpy()
+        robot = next(iter(mj.scene.entities.values()))
+        joints = robot.data.joint_pos.cpu().numpy()
         root = 7 if cpu.model.jnt_type[0] == mujoco.mjtJoint.mjJNT_FREE else 0
         # A deterministic reset is replayed (an exo twin's chains have their own layout).
         if np.array_equal(cpu_qpos, cpu.data.qpos) and joints.shape[1] == (
@@ -664,6 +756,35 @@ def test_twin_resets_on_the_joint_couplings(env_id: str) -> None:
     finally:
         mj.close()
         cpu.close()
+
+
+def test_tabletennis_twin_projects_its_joint_noise() -> None:
+    """The table-tennis twin puts its noisy reset on the couplings, as the CPU env.
+
+    The registered phases draw no joint noise, so ``qpos_noise_range`` is set here.
+    """
+    import dataclasses  # noqa: PLC0415
+
+    import myosuite.envs.myo.backends.mjlab  # noqa: F401, PLC0415 (registers twins)
+
+    cfg = load_env_cfg("myoChallengeTableTennisP0-v0")
+    cfg.scene.num_envs = 4
+    params = cfg.events["tt_reset"].params
+    params["tt_cfg"] = dataclasses.replace(
+        params["tt_cfg"], qpos_noise_range={"low": -0.02, "high": 0.02}
+    )
+    mj = ManagerBasedRlEnv(cfg=cfg, device="cpu")
+    try:
+        mj.reset()
+        qpos = mj.sim.data.qpos[:].cpu().numpy().astype(np.float64)
+        for i in range(cfg.scene.num_envs):
+            pos, _ = joint_equality_residuals(mj.sim.mj_model, qpos[i])
+            assert np.abs(pos).max() < _TWIN_COUPLING_ATOL, f"env {i}: {pos}"
+        athlete = mj.scene.entities["table_tennis_robot"].data
+        noise = athlete.joint_pos - athlete.default_joint_pos
+        assert noise.abs().max() > 1e-3  # the noise was drawn
+    finally:
+        mj.close()
 
 
 def test_every_coupled_twin_is_listed() -> None:
@@ -680,7 +801,7 @@ def test_every_coupled_twin_is_listed() -> None:
         if _joint_equality_count(env.unwrapped.model):
             unlisted.append(env_id)
         env.close()
-    assert sorted(unlisted) == sorted(_PENDING_COUPLED_TWINS), unlisted
+    assert not unlisted, unlisted
 
 
 def test_every_twin_logs_a_success_metric() -> None:
