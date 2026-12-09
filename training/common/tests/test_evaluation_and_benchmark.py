@@ -1,0 +1,251 @@
+# Copyright (c) MyoSuite Authors. All rights reserved.
+#
+# This source code is licensed under the Apache 2 license found in the
+# LICENSE file in the root directory of this source tree.
+"""Evaluation, export and result-table contracts."""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+import numpy as np
+import pytest
+
+from myosuite_training.benchmark import results_table
+from myosuite_training.evaluation import evaluate_policy_cpu, has_cpu_registration
+
+ELBOW = "myoElbowPose1D6MRandom-v0"
+
+
+@pytest.mark.tier2
+def test_evaluate_policy_cpu_is_seeded_and_reports_both_success_rates() -> None:
+    assert has_cpu_registration(ELBOW)
+    assert not has_cpu_registration("NotAnEnv-v0")
+    zero = lambda obs: np.zeros(6, dtype=np.float32)  # noqa: E731
+    first = evaluate_policy_cpu(ELBOW, zero, episodes=2, seed=5)
+    again = evaluate_policy_cpu(ELBOW, zero, episodes=2, seed=5)
+    assert first == again
+    assert first["mean_episode_length"] == 100.0
+    assert 0.0 <= first["final_solved_rate"] <= first["any_step_solved_rate"] <= 1.0
+
+
+@pytest.mark.tier2
+def test_deterministic_policy_onnx_bundle_matches_torch(tmp_path: Path) -> None:
+    torch = pytest.importorskip("torch")
+    pytest.importorskip("onnx")
+    ort = pytest.importorskip("onnxruntime")
+    from myosuite_training.artifacts import DeterministicPolicy, export_onnx_bundle
+    from myosuite_training.buffer import EmpiricalNormalization
+
+    norm = EmpiricalNormalization(shape=3)
+    norm.update(torch.randn(64, 3) * 2.0 + 1.0)
+    actor = torch.nn.Sequential(torch.nn.Linear(3, 2), torch.nn.Tanh())
+    policy = DeterministicPolicy(
+        actor, norm, torch.tensor([0.0, -1.0]), torch.tensor([1.0, 1.0])
+    )
+    ckpt = tmp_path / "model.pt"
+    torch.save({"actor": actor.state_dict()}, ckpt)
+    out = export_onnx_bundle(
+        policy=policy,
+        obs_dim=3,
+        act_dim=2,
+        checkpoint_path=ckpt,
+        output_path=tmp_path / "model.onnx",
+        framework="test",
+        task_id=ELBOW,
+        global_step=1,
+    )
+    obs = np.random.default_rng(0).normal(size=(5, 3)).astype(np.float32)
+    got = ort.InferenceSession(str(out)).run(None, {"obs": obs})[0]
+    with torch.no_grad():
+        want = policy(torch.from_numpy(obs)).numpy()
+    np.testing.assert_allclose(got, want, atol=1e-5)
+    assert not list(tmp_path.glob(".test-onnx-*"))  # staging removed
+
+
+@pytest.mark.tier1
+def test_results_table_aggregates_seeds(tmp_path: Path) -> None:
+    for method, seed, ret in [("td3", 1, 10.0), ("td3", 2, 20.0), ("ppo", 1, 5.0)]:
+        run = tmp_path / "cpu" / ELBOW / f"{method}_s{seed}"
+        run.mkdir(parents=True)
+        (run / "summary.json").write_text(
+            json.dumps(
+                {
+                    "env_steps": 1000,
+                    "eval_return": ret,
+                    "eval_solved_rate": 0.5,
+                    "eval_any_step_solved_rate": 1.0,
+                    "train_wall_s": 2.0,
+                    "steps_per_sec": 500.0,
+                    "peak_rss_mb": 100.0,
+                    "peak_torch_cuda_mb": 0.0,
+                }
+            )
+        )
+    table = results_table(tmp_path)
+    assert f"| cpu | `{ELBOW}` | td3 | 2 | 1,000 | 15.00 ± 7.07 | 50.00 ± 0.00" in table
+    assert f"| cpu | `{ELBOW}` | ppo | 1 | 1,000 | 5.00 |" in table
+
+
+@pytest.mark.tier1
+@pytest.mark.parametrize(
+    ("other", "field"),
+    [("td3_s2", "env_steps"), ("ppo_s1", "env_steps")],
+)
+def test_results_table_refuses_mismatched_budgets(
+    tmp_path: Path, other: str, field: str
+) -> None:
+    """A smoke run left in the output folder must not be averaged into a row."""
+    for name, steps in [("td3_s1", 196_608), (other, 1_000)]:
+        run = tmp_path / "cpu" / ELBOW / name
+        run.mkdir(parents=True)
+        (run / "summary.json").write_text(
+            json.dumps({"env_steps": steps, "num_envs": 4, "eval_return": 1.0})
+        )
+    with pytest.raises(ValueError, match=field):
+        results_table(tmp_path)
+
+
+@pytest.mark.tier1
+@pytest.mark.parametrize(
+    ("second", "match"),
+    [
+        ({"seed": 1, "eval_return": 2.0}, "repeated seeds"),
+        ({"seed": 2, "eval_return": None}, "only 1 of 2 seeds"),
+    ],
+)
+def test_results_table_refuses_duplicate_seeds_and_partial_metrics(
+    tmp_path: Path, second: dict, match: str
+) -> None:
+    for name, extra in [
+        ("ppo_s1", {"seed": 1, "eval_return": 1.0}),
+        ("ppo_s1_old", second),
+    ]:
+        run = tmp_path / "cpu" / ELBOW / name
+        run.mkdir(parents=True)
+        (run / "summary.json").write_text(json.dumps({"env_steps": 1000, **extra}))
+    with pytest.raises(ValueError, match=match):
+        results_table(tmp_path)
+
+
+@pytest.mark.tier1
+def test_results_table_refuses_partial_mimic_metrics(tmp_path: Path) -> None:
+    mimic = {"n_clips": 10, "mpjpe_mm": 20.0}
+    for seed, ev in [(1, mimic), (2, None)]:
+        run = tmp_path / "cpu" / "myoMimic-v0" / f"ppo_s{seed}"
+        run.mkdir(parents=True)
+        (run / "summary.json").write_text(
+            json.dumps({"seed": seed, "env_steps": 1000, "mimic_eval": ev})
+        )
+    with pytest.raises(ValueError, match="Mimic clip evaluation"):
+        results_table(tmp_path)
+
+
+@pytest.mark.tier2
+@pytest.mark.parametrize("backend", ["cpu", "mjlab"])
+def test_ppo_arm_never_deletes_another_method_s_summary(
+    tmp_path: Path, backend: str
+) -> None:
+    pytest.importorskip("stable_baselines3" if backend == "cpu" else "mjlab")
+    from myosuite_training.benchmark import run_ppo_baseline
+
+    summary = tmp_path / "summary.json"
+    summary.write_text(json.dumps({"method": "td3", "env_steps": 2048}))
+    with pytest.raises(FileExistsError):
+        run_ppo_baseline(ELBOW, backend, seed=1, env_steps=2048, run_dir=tmp_path)
+    assert summary.is_file()
+    with pytest.raises(ValueError, match="backend"):
+        run_ppo_baseline(ELBOW, "gpu", seed=1, env_steps=2048, run_dir=tmp_path)
+    assert summary.is_file()
+
+
+@pytest.mark.tier1
+def test_gpu_ppo_arm_exposes_a_gpu(monkeypatch: pytest.MonkeyPatch) -> None:
+    """``run_train`` falls back to the CPU without ``CUDA_VISIBLE_DEVICES``."""
+    import os
+
+    from myosuite_training.benchmark import _ensure_cuda_visible
+
+    monkeypatch.setenv("CUDA_VISIBLE_DEVICES", "")
+    _ensure_cuda_visible()
+    assert os.environ["CUDA_VISIBLE_DEVICES"] == "0"
+    monkeypatch.setenv("CUDA_VISIBLE_DEVICES", "1")
+    _ensure_cuda_visible()
+    assert os.environ["CUDA_VISIBLE_DEVICES"] == "1"
+
+
+@pytest.mark.tier2
+def test_ppo_cpu_rejects_budgets_sb3_would_round(tmp_path: Path) -> None:
+    pytest.importorskip("stable_baselines3")
+    from myosuite_training.benchmark import run_ppo_baseline
+
+    with pytest.raises(ValueError, match="multiple of PPO's rollout"):
+        run_ppo_baseline(ELBOW, "cpu", seed=1, env_steps=3000, run_dir=tmp_path)
+
+
+@pytest.mark.tier1
+def test_installed_myosuite_has_the_required_apis() -> None:
+    pytest.importorskip("torch")
+    from myosuite_training.artifacts import require_myosuite_apis
+
+    require_myosuite_apis()
+
+
+@pytest.mark.tier2
+def test_mimic_eval_starts_do_not_depend_on_the_policy() -> None:
+    """Evaluation turns off myoMimic-v0's adaptive, failure-driven start states."""
+    from myosuite_training.evaluation import make_eval_env
+
+    env = make_eval_env("myoMimic-v0")
+    try:
+        assert env.unwrapped.task.reset.mode == "uniform"
+        assert env.unwrapped.task.reset.fail_reset == 0.0
+    finally:
+        env.close()
+
+
+@pytest.mark.tier1
+def test_ppo_eval_iterations_are_the_evaluated_checkpoints() -> None:
+    from myosuite_training.benchmark import _ppo_eval_iterations
+
+    # 2M-step myoMimic-v0 arm: 256 envs x 24 steps, evaluated every 491,520 steps.
+    assert _ppo_eval_iterations(320, 80) == [79, 159, 239, 319]
+    # The last iteration is evaluated even off the interval.
+    assert _ppo_eval_iterations(10, 4) == [3, 7, 9]
+
+
+@pytest.mark.tier1
+def test_save_only_writes_the_named_checkpoints(tmp_path: Path) -> None:
+    from myosuite_training.benchmark import _save_only
+
+    class Base:
+        def save(self, path: str, infos: dict | None = None) -> None:
+            Path(path).write_text("ckpt")
+
+    class Runner(Base):
+        pass
+
+    class OwnSave(Base):
+        def save(self, path: str, infos: dict | None = None) -> None:
+            Path(path).write_text("own")
+
+    with _save_only(Runner, {"model_3.pt", "model_9.pt"}):
+        for it in range(10):
+            Runner().save(str(tmp_path / f"model_{it}.pt"))
+    assert sorted(p.name for p in tmp_path.glob("model_*.pt")) == [
+        "model_3.pt",
+        "model_9.pt",
+    ]
+    # The class is restored: no own save left on the subclass, the base saves again.
+    assert "save" not in Runner.__dict__
+    Runner().save(str(tmp_path / "model_0.pt"))
+    assert (tmp_path / "model_0.pt").read_text() == "ckpt"
+
+    own = OwnSave.__dict__["save"]
+    with _save_only(OwnSave, {"model_1.pt"}):
+        OwnSave().save(str(tmp_path / "model_1.pt"))
+        OwnSave().save(str(tmp_path / "model_2.pt"))
+    assert (tmp_path / "model_1.pt").read_text() == "own"
+    assert not (tmp_path / "model_2.pt").exists()
+    assert OwnSave.__dict__["save"] is own
