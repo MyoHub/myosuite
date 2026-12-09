@@ -327,8 +327,9 @@ alone does not demonstrate their support. Keep MyoSuite-specific support unverif
 **Motion tracking needs an explicit command binding.** MyoSuite's
 `tasks.mimic_tracking.commands.MotionCommandCfg` shares its class name with mjlab's config but describes a
 different command: `task.motion.clips`, its root/model, future goal frames and multi-clip reset/reference timing.
-The pinned mjswan registry matches that name to its built-in `TrackingCommand` and currently emits empty anchor/body
-metadata and default sampling settings for the MyoSuite config. That successful adaptation does not preserve the task.
+The pinned mjswan registry matches that name to its built-in `TrackingCommand`, which refuses the MyoSuite config
+with a `TypeError` ([#219](https://github.com/ttktjmt/mjswan/pull/219)): the config has no `motion_file`,
+`anchor_body_name` or `body_names`.
 Register a MyoSuite-specific binding that implements those semantics and validate its reference state and clock;
 the built-in mapping is unsupported for `myoMimic-v0`. The heading-command pilot below does not test this path.
 
@@ -338,13 +339,13 @@ has no dedicated ONNX export API. A two-input module export does not export obse
 sampling or the browser command binding; it is not an end-to-end SuperMimic browser deployment. The generic RSL-RL
 checkpoint exporter is not a loader for that package's native SuperMimic checkpoint format.
 
-The 2026-11-12 directional-forward pilot pins the combined mjswan fork at
-[`2c76c56c78452fa433663e98b4f905a8acded6a7`](https://github.com/M-Colley/mjswan/commit/2c76c56c78452fa433663e98b4f905a8acded6a7),
-with upstream fixes for [static tracing values (#216)](https://github.com/ttktjmt/mjswan/pull/216),
+The directional-forward pilot (Tutorial 1.3) pins mjswan 0.14.0 from PyPI. That release contains the fixes the
+pilot needed, [static tracing values (#216)](https://github.com/ttktjmt/mjswan/pull/216),
 [readonly event classes (#217)](https://github.com/ttktjmt/mjswan/pull/217) and
-[constant reset graphs/structural validation (#218)](https://github.com/ttktjmt/mjswan/pull/218).
-Event instance history remains unsupported; mutating class state is rejected. Remove the fork pin only after
-these fixes are merged and released, and the same build/parity/playback checks pass against that release.
+[constant reset graphs/structural validation (#218)](https://github.com/ttktjmt/mjswan/pull/218), so the pilot no
+longer uses the combined fork at
+[`2c76c56`](https://github.com/M-Colley/mjswan/commit/2c76c56c78452fa433663e98b4f905a8acded6a7) it first pinned.
+Event instance history remains unsupported; mutating class state is rejected.
 
 That pilot records physics/control steps of 0.001/0.005 s (decimation 5), MuJoCo WASM 3.11,
 ONNX Runtime Web 1.29.0 and three.js 0.181.2. Its build uses mjviser 0.0.14; mjviser 0.0.17 instead pulled
