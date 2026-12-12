@@ -80,6 +80,30 @@ pip install "git+https://github.com/MyoHub/myosuite.git@v3.1.0#subdirectory=trai
 
 Install all three from the same branch.
 
+## Evaluate the published directional walker
+
+Tutorial 5.4 uses one `myofullbody` with 89 position coordinates, 88 velocity coordinates, 354 activation states and 354 controls. For batch size `B`, `directional_obs_torch` takes `qpos (B, 89)`, `qvel (B, 88)`, `act (B, 354)` and a world heading unit vector `(B, 2)`. The walker reads 528 values and outputs 354 excitations. The ChaseTag adapter takes 546 values per player and derives the heading from the role and relative position.
+
+Use the published joint and actuator order. Matching widths alone cannot verify this order. A change in coordinates or actuator order requires an explicit mapping to the training layout or a compatible checkpoint. Padding or truncating the state can assign a value to the wrong joint.
+
+After installation, run the following Python example. It loads the published walker and evaluates eight compass headings from an east facing start. Each heading uses seeds 0 through 9. Each rollout lasts up to 200 control steps at 100 Hz. The output gives the survival fraction, mean steps alive and mean cosine between displacement and commanded heading. A root height below 0.6 m counts as a fall.
+
+```python
+from chasetag_teacher.directional import evaluate, load_walker, torch_policy
+from myosuite.core.hf_io import download_baseline_file
+
+path = download_baseline_file(
+    "directional/walker_myofullbody.pt",
+    revision="7ab693c740a9dd5a812ea5c1d6dcc52e2baa3e9b",
+    fallback_to_main=False,
+)
+if path is None:
+    raise FileNotFoundError("The directional walker checkpoint is unavailable.")
+policy = torch_policy(load_walker(path))
+for heading, result in evaluate(policy, seeds=10, steps=200).items():
+    print(heading, result.survival, result.steps_alive, result.alignment)
+```
+
 ## Use
 
 ```bash
