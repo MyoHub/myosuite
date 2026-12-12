@@ -146,3 +146,41 @@ def test_free_only_model_has_no_scalar_joint_speed_measurement() -> None:
     assert metrics["joint_speed_max_rps"] is None
     assert metrics["flags"] == []
     json.dumps(metrics, allow_nan=False)
+
+
+def test_ball_joint_cone_projection_and_validation() -> None:
+    model = mujoco.MjModel.from_xml_string("""
+      <mujoco><compiler angle="radian"/><worldbody>
+        <body name="arm">
+          <joint type="ball" range="0 1"/><geom size=".1"/>
+          <site name="tip" pos=".2 0 0"/>
+          <body><joint type="ball"/><geom size=".1"/></body>
+        </body>
+      </worldbody></mujoco>
+    """)
+    ik = rt.LandmarkIK(
+        model, rt.LandmarkMap("ball", "1", (rt.Landmark("tip", "arm", "tip"),))
+    )
+    axis = np.ones(3) / np.sqrt(3)
+    # All three components are below the limit, but the rotation angle exceeds it.
+    outside = np.r_[np.cos(0.8), np.sin(0.8) * axis]
+    boundary = np.r_[np.cos(0.5), np.sin(0.5) * axis]
+    inside = np.r_[np.cos(0.2), np.sin(0.2) * axis]
+    poses = np.array([np.r_[q, outside] for q in (outside, -outside, inside)])
+    original = poses.copy()
+    targets = rt.ClipTargets(
+        100.0,
+        np.stack([ik.landmarks(q) for q in poses]),
+        np.empty((3, 0, 4)),
+        poses[0],
+        np.zeros((3, 2), bool),
+    )
+    metrics = rt.validate_refit(ik, targets, poses)
+    assert metrics["limit_violations"] == 2
+    assert "limit_violations" in metrics["flags"]
+    projected = ik.project(poses)
+    np.testing.assert_allclose(projected[:, :4], [boundary, -boundary, inside])
+    np.testing.assert_array_equal(poses, original)
+    np.testing.assert_array_equal(projected[:, 4:], original[:, 4:])
+    np.testing.assert_allclose(ik.project(poses[0]), projected[0])
+    assert rt.validate_refit(ik, targets, projected)["limit_violations"] == 0
