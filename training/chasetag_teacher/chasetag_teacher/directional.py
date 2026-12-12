@@ -41,6 +41,7 @@ from torch import nn
 from myosuite.envs.myo.tasks.mimic.policy import ActorCritic
 
 DIR_OBS_DIM, ACT_DIM, FBVS_OBS_DIM = 528, 354, 546
+_NQ, _NV = 89, 88
 HEADING_SLICE = slice(520, 522)
 """The commanded heading in the directional observation."""
 COMPASS = {
@@ -86,13 +87,24 @@ def directional_obs_torch(qpos: torch.Tensor, qvel: torch.Tensor, act: torch.Ten
     Returns:
         (B, 528) observations.
     """
+    if not torch.jit.is_tracing():
+        for name, tensor, width in (
+            ("qpos", qpos, _NQ),
+            ("qvel", qvel, _NV),
+            ("act", act, ACT_DIM),
+            ("heading", heading, 2),
+        ):
+            if tensor.ndim != 2 or tensor.shape != (qpos.shape[0], width):
+                raise ValueError(
+                    f"{name} must have shape (B, {width}) with the same batch size as qpos, got {tensor.shape}"
+                )
     yaw, roll, pitch = _quat_yaw_roll_pitch(qpos[:, 3:7])
     c, s = torch.cos(yaw), torch.sin(yaw)
     vx, vy = qvel[:, 0], qvel[:, 1]
     hx, hy = heading[:, 0], heading[:, 1]
     tail = torch.stack((c * vx + s * vy, -s * vx + c * vy, c * hx + s * hy, -s * hx + c * hy, roll, pitch,
                         qvel[:, 3], qvel[:, 4], qvel[:, 5], qvel[:, 2]), -1)  # fmt: skip
-    return torch.cat((qpos[:, 7:89], qvel[:, 6:88], act, tail), -1)
+    return torch.cat((qpos[:, 7:], qvel[:, 6:], act, tail), -1)
 
 
 def directional_obs(
@@ -156,6 +168,12 @@ class ChaseTagHeadingAdapter(nn.Module):
     """
 
     def forward(self, obs: torch.Tensor) -> torch.Tensor:
+        if not torch.jit.is_tracing() and (
+            obs.ndim != 2 or obs.shape[1] != FBVS_OBS_DIM
+        ):
+            raise ValueError(
+                f"FBVs observation must have shape (B, {FBVS_OBS_DIM}), got {obs.shape}"
+            )
         heading = role_heading_torch(obs[:, 531:533], obs[:, 537:539], obs[:, 545:546])
         return directional_obs_torch(
             obs[:, 0:89], obs[:, 89:177], obs[:, 177:531], heading
@@ -216,6 +234,12 @@ class DirectionalScene:
 
         self.mj = mujoco
         self.model = compiled_scene("myofullbody")
+        dims = (self.model.nq, self.model.nv, self.model.na, self.model.nu)
+        expected = (_NQ, _NV, ACT_DIM, ACT_DIM)
+        if dims != expected:
+            raise ValueError(
+                f"Directional walker requires (nq, nv, na, nu) = {expected}, got {dims}"
+            )
         self.data = mujoco.MjData(self.model)
         self._couplings = JointCouplings.from_model(self.model)
         self.frame_skip = frame_skip

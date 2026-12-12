@@ -74,6 +74,41 @@ def test_yaw_invariance(scene: DirectionalScene, delta: float) -> None:
     np.testing.assert_allclose(directional_obs(q2, v2, a, theta + delta), o, atol=2e-5)
 
 
+@pytest.mark.parametrize(
+    ("name", "shape"),
+    [
+        ("qpos", (2, 90)),
+        ("qvel", (2, 89)),
+        ("act", (2, 353)),
+        ("heading", (2, 3)),
+        ("heading", (1, 2)),
+        ("qpos", (89,)),
+    ],
+)
+def test_directional_state_shape(name, shape) -> None:
+    widths = {"qpos": 89, "qvel": 88, "act": 354, "heading": 2}
+    state = {key: torch.zeros(2, width) for key, width in widths.items()}
+    state[name] = torch.zeros(shape)
+    with pytest.raises(ValueError, match=name):
+        directional_obs_torch(**state)
+
+
+def test_adapter_rejects_extra_columns() -> None:
+    with pytest.raises(ValueError, match="546"):
+        ChaseTagHeadingAdapter()(torch.zeros(2, 547))
+
+
+def test_scene_rejects_incompatible_body(monkeypatch) -> None:
+    from types import SimpleNamespace
+
+    from myosuite.envs.myo.tasks.mimic.tracking import models
+
+    model = SimpleNamespace(nq=90, nv=88, na=354, nu=354)
+    monkeypatch.setattr(models, "compiled_scene", lambda name: model)
+    with pytest.raises(ValueError, match="nq, nv, na, nu"):
+        DirectionalScene()
+
+
 def test_role_heading_matches_planner() -> None:
     """The batched heading equals the teacher planner's (fence handling included)."""
     rng = np.random.default_rng(2)
@@ -123,5 +158,5 @@ def test_reset_projects_joint_couplings(scene: DirectionalScene) -> None:
 
     rng = np.random.default_rng(11)
     scene.reset(0.5, rng, joint_noise=0.1)
-    expected = projected_joint_couplings(scene._couplings, scene.data.qpos)
+    expected, _ = projected_joint_couplings(scene._couplings, scene.data.qpos)
     np.testing.assert_allclose(scene.data.qpos, expected, atol=1e-12)
