@@ -154,7 +154,9 @@ class RefitThresholds:
             its fixed neck or its shoulder centres, so 1-3 cm are the norm.
         landmark_max_mm: Largest landmark error.
         coupling_residual: Largest distance of a coupled joint from its polynomial.
-        limit_violations: Independent-joint samples outside their range.
+        limit_violations: Independent joints outside their limits, summed over
+            frames. A ball joint contributes once per frame when its shortest
+            rotation angle exceeds the cone limit.
         penetration_mm: Deepest foot penetration of the ground (z = 0).
         sliding_mps: Mean horizontal foot speed over the source's contact frames.
         accel_spike_floor: A velocity spike is a joint acceleration (second difference)
@@ -313,7 +315,11 @@ class LandmarkIK:
 
     # -- helpers
     def project(self, qpos: np.ndarray) -> np.ndarray:
-        """``qpos`` with couplings on their polynomials and limits clamped (copy)."""
+        """Copy poses, clamp scalar and ball joint limits and apply couplings.
+
+        Ball joints use unit quaternions in MuJoCo's wxyz order. Projection
+        preserves the rotation axis and the sign of the quaternion.
+        """
         q = np.array(qpos, np.float64)
         if len(self.bounded):
             a = self.indep_qadr

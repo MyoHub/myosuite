@@ -195,6 +195,42 @@ uniquely determines every target degree of freedom without relying on posture pr
    print("Observable rank:", obs_report.rank, "/", len(obs_report.dofs))
 
 
+Ball joint limits in landmark fits
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+``LandmarkIK.project`` returns a copy of a pose or a batch of poses. For a limited ball joint, it bounds the shortest rotation angle about the joint's local axis. MuJoCo stores this rotation as a unit quaternion in ``wxyz`` order. Both signs of the quaternion represent the same orientation.
+
+For example, a rotation of 1.6 radians about the unit diagonal has three rotation vector components of about 0.924 radians. It exceeds a cone limit of one radian. Projection preserves the rotation axis and reduces the angle to one radian.
+
+.. code-block:: python
+
+   import mujoco
+   import numpy as np
+   from myosuite.biomechanics.retarget import Landmark, LandmarkIK, LandmarkMap
+
+   model = mujoco.MjModel.from_xml_string("""
+       <mujoco>
+         <compiler angle="radian"/>
+         <worldbody>
+           <body name="arm">
+             <joint type="ball" range="0 1"/>
+             <geom size=".1"/>
+             <site name="tip" pos=".2 0 0"/>
+           </body>
+         </worldbody>
+       </mujoco>
+   """)
+   mapping = LandmarkMap("arm", "1", (Landmark("tip", "arm", "tip"),))
+   ik = LandmarkIK(model, mapping)
+   axis = np.ones(3) / np.sqrt(3)
+   pose = np.r_[np.cos(0.8), np.sin(0.8) * axis]
+   projected = ik.project(np.stack([pose, -pose]))
+   np.testing.assert_allclose(projected[0], -projected[1])
+   np.testing.assert_allclose(2 * np.arccos(abs(projected[:, 0])), 1.0)
+
+Use ``validate_refit(ik, targets, qpos)`` on the original trajectory to audit the source poses. The ``limit_violations`` count includes each independent joint outside its range once per frame. The two poses above contribute two violations before projection and zero afterwards. The report lists dependent joint violations separately. Check landmark errors again after projection because the end effector can move.
+
+
 Retargeting Body, Video, and Hand Captures
 ------------------------------------------
 
