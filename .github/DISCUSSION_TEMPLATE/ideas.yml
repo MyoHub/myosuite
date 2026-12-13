@@ -1,0 +1,79 @@
+title: "[Proposal]: "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        New features, integrations, and learning methods start here before opening pull requests (see [`AGENTS.md`](https://github.com/MyoHub/myosuite/blob/dev/AGENTS.md) and [`REVIEW.md`](https://github.com/MyoHub/myosuite/blob/dev/REVIEW.md)).
+        Capture the **complete end-to-end user workflow** and **how we empirically verify that it works**—unit or equation tests of isolated helpers are necessary but not sufficient.
+
+  - type: textarea
+    id: motivation
+    attributes:
+      label: Problem & User Motivation
+      description: What user or scientific problem does this solve, and why can't existing MyoSuite / myo_sim primitives or configs handle it today?
+      placeholder: "e.g., Users with OpenCap/AddBiomechanics subject scales and MVC torque measurements cannot train or evaluate subject-specific walking/mimic policies from the CLI..."
+    validations:
+      required: true
+
+  - type: dropdown
+    id: primary-layer
+    attributes:
+      label: Primary Ownership Layer
+      description: Choose the canonical home for the core logic (see REVIEW.md).
+      options:
+        - "myo_sim (anatomical assembly, scaling, muscle/tendon/fatigue mechanics)"
+        - "myosuite/core, envs, or terms (task contract, CPU + mjlab twins, provenance)"
+        - "myosuite/biomechanics or integrations (fitting, IK/ID/CMC, lightweight source adapters)"
+        - "training/<family>/ (learning algorithm, replay/world-model, benchmarked vs. PPO)"
+        - "tools/ or external repository (heavyweight perception inference or standalone tooling)"
+    validations:
+      required: true
+
+  - type: textarea
+    id: e2e-workflow
+    attributes:
+      label: End-to-End User Workflow
+      description: >
+        Show the exact commands or short Python snippet a user runs from start to finish:
+        (1) raw input / config -> (2) make_env across CPU and mjlab -> (3) policy training (train_mjlab.py / train_sb3.py / training/<family>/) or biomechanical solver -> (4) evaluation, CPU playback, and manifest.json / ONNX provenance.
+      placeholder: |
+        # 1. Train subject policy on GPU (writes subject scales + model_digest to manifest.json)
+        python scripts/train_mjlab.py myoLegWalk-v0 --scales subject.xml --total-mass 72 --strength mass-proportional --env.scene.num-envs 2048
+
+        # 2. Auto-reload subject from manifest.json and play back on CPU MyoGymnasiumEnv
+        python scripts/eval_mjlab_policy.py myoLegWalk-v0 --checkpoint logs/rsl_rl/myo_leg_walk/<run> --backend cpu --video walk.mp4
+    validations:
+      required: true
+
+  - type: textarea
+    id: reuse-and-boundaries
+    attributes:
+      label: Existing Primitives Reused & Compatibility Impact
+      description: List existing symbols searched in myo_sim and myosuite (`myosuite-terms --grep ...`), what is reused vs. new, any prerequisite myo_sim PR/release, and whether registered env contracts or baseline checkpoints are affected.
+    validations:
+      required: true
+
+  - type: textarea
+    id: empirical-proof
+    attributes:
+      label: Empirical Validation ("How do we show that it works?")
+      description: >
+        Define the end-to-end experiment that proves the feature works beyond unit tests:
+        target env_ids or public reference dataset, baseline/ablation without the feature vs. with it, matched seeds/budgets, success metrics, and GPU-to-CPU playback parity.
+      placeholder: |
+        - 3x3 cross-morphology matrix on myoLegWalk-v0 (0.82x/50kg, 1.0x/75kg, 1.18x/110kg + 1 OpenSim subject, 3 seeds):
+          1. Zero-shot nominal policy rollout on scaled bodies (quantify solve-rate / tracking drop, unscaled vs. mass-scaled strength).
+          2. Subject-trained mjlab policies -> >95% deterministic solve rate on both mjlab and CPU playback, with check_contract rejecting mismatched bodies.
+    validations:
+      required: true
+
+  - type: textarea
+    id: pr-plan
+    attributes:
+      label: Minimal PR Sequence
+      description: Start with one working vertical E2E slice (< ~500 changed lines per PR) before secondary adapters or task variants.
+      placeholder: |
+        1. PR 1: Wire --scales / --total-mass / --strength into train_mjlab.py, eval_mjlab_policy.py, and manifest.json + report 3x3 myoLegWalk-v0 results.
+        2. PR 2: Extend supports_scales and scaled clip fingerprint matching to myoMimic-v0.
+    validations:
+      required: true

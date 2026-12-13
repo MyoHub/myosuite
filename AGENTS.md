@@ -22,6 +22,7 @@ The review rules for every reviewer (people, Claude Code Review, Codex, Antigrav
 - Agent reviewers must support blocking bug findings with a reproduction or concrete, verifiable counterexample. Report unsupported concerns as questions.
 - Human review is required for changes to observation/action contracts, rewards, termination, reset distributions, timing, CPU/mjlab parity, published checkpoint compatibility, or scientifically meaningful model behavior. Also require it for public API/support, dependency, licensing, CI/release, design/review policy, baseline, and tolerance changes. Do not update baselines or loosen tolerances just to pass checks.
 - Link human design agreement in feature/policy PRs. Human implementation approval must come from an eligible maintainer other than the author; an agent acting through a human account does not count. New implementation commits require renewed approval; scope changes require renewed design agreement. Revalidate affected checks when the base changes.
+- **Every new feature or integration requires an end-to-end user workflow and empirical proof before opening PRs:** start in a GitHub Discussion (`.github/DISCUSSION_TEMPLATE/ideas.yml`) capturing the full user loop — from raw input/CLI through `make_env` (CPU + mjlab), policy training (`train_mjlab.py` / `train_sb3.py` / `training/<family>/`) or biomechanical solver, to evaluation/playback and `manifest.json` / ONNX provenance — plus an A/B or reference-dataset experiment showing that the full loop works (not unit or equation tests alone).
 - Keep one updated review summary: category, reproduction results, compatibility impact, checks run/not run, and merge decision. Separate defects from optional suggestions.
 
 Read the relevant developer-guide pages in `docs/source/developer/` before making substantial changes.
@@ -126,6 +127,7 @@ Use these boundaries for new code and small, compatible refactors. This PR defin
 - After any user correction: update `tasks/lessons.md`.
   (`tasks/` is git-ignored local scratch space, not part of the repository.)
 - Never mark a task done without proving it works.
+- **Discussion first, vertical E2E slice first.** Propose new features and integrations in a GitHub Discussion (`.github/DISCUSSION_TEMPLATE/ideas.yml`) with the complete user workflow, `myo_sim` vs. MyoSuite ownership, and end-to-end validation plan before opening PRs. Once agreed, land one minimal working vertical slice end-to-end (input → env → train/solve → evaluate) before adding secondary adapters or variants.
 - **Small PRs.** One concern per PR: a fix, a refactor, a task, or a doc change — not several at once.
   - Split unrelated changes into separate PRs, even when found together.
   - **Stack dependent PRs.** Base each PR on the branch of the PR it depends on; a PR's base must be a MyoHub/myosuite branch, so push a fork's prerequisite branch to MyoHub first. When a lower PR is updated or rebased, rebase every PR above it (GitHub's stack rebase); updating only the bottom PR leaves the ones above carrying stale copies of its commits.
