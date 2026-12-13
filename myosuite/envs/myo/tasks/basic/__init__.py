@@ -281,7 +281,7 @@ _reg(
 
 # Hand-Joint posing ==============================
 # Target vectors list the joints of HAND_POSE_JOINTS (matched by name, so the
-# revised hand of myo_sim >= 0.3 keeps its extra joints at neutral, unscored).
+# revised hand with CMC4/CMC5 keeps its extra joints at neutral, unscored).
 
 # Remove this when the ASL envs stablizes
 _reg(
@@ -416,7 +416,7 @@ _reg(
         "model_recipe": "hand_pose",
         "viz_site_targets": ("THtip_r", "IFtip_r", "MFtip_r", "RFtip_r", "LFtip_r"),
         "target_jnt_range": Rpos,
-        # Revised hand (myo_sim >= 0.3): measured active range instead.
+        # Revised hand (CMC4/CMC5): measured active range instead.
         "model_target_jnt_ranges": {
             revised_hand_marker_joint(): revised_hand_active_range()
         },

@@ -44,7 +44,7 @@ Changes since **v3.1.0** (2026-11-11).
 * **`myoHandPose*` targets matched to the hand by joint name.** The fixed and random targets of the 48
   `myoHandPose*` ids (`myo`, `myoSarc`, `myoFati`, `myoReaf`) now name their 23 joints. On the released hand
   (`myo_sim` 0.2.x) nothing changes: the target still covers `qpos[:23]`, and observations and rewards are
-  bit-identical. On the revised MyoHand of `myo_sim` >= 0.3 (MyoHub/myo_sim#147), which adds CMC4/CMC5 and internal
+  bit-identical. On a revised MyoHand (MyoHub/myo_sim#147), which adds CMC4/CMC5 and internal
   `node_*` joints, the ids keep scoring the same 23 joints (the new ones stay at neutral and unscored, `pose_err` has
   23 entries) with the same `pose_thd`. The fixed ASL targets keep their values. `myoHandPoseRandom-v0` draws its
   targets from the measured active range of motion instead of the envelope of the ten ASL poses

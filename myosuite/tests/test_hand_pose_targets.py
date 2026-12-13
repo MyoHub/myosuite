@@ -4,8 +4,8 @@
 # LICENSE file in the root directory of this source tree.
 """myoHandPose* targets are matched to the loaded hand by joint name.
 
-Runs on the released hand (myo_sim 0.2.x) and on the revised hand of
-myo_sim >= 0.3; the revised-hand checks skip on the released one.
+Runs on the released hand (myo_sim 0.2.x) and on the revised hand
+with CMC4/CMC5; the revised-hand checks skip on the released one.
 """
 
 from __future__ import annotations
@@ -46,7 +46,7 @@ def _revised() -> bool:
     return hpt.revised_hand_marker_joint() in names
 
 
-revised_only = pytest.mark.skipif("not _revised()", reason="needs myo_sim >= 0.3")
+revised_only = pytest.mark.skipif("not _revised()", reason="needs the revised hand")
 
 
 def _qposadr(name: str) -> int:
@@ -74,11 +74,15 @@ def test_targets_match_the_hand_joints_by_name(env_id: str) -> None:
 @pytest.mark.parametrize("env_id", BASE_IDS)
 def test_scored_joints_exclude_node_and_cmc45(env_id: str) -> None:
     env = make_env(env_id)
-    adr_to_name = {_qposadr(_model().joint(i).name): _model().joint(i).name
-                   for i in range(_model().njnt)}
+    adr_to_name = {
+        _qposadr(_model().joint(i).name): _model().joint(i).name
+        for i in range(_model().njnt)
+    }
     scored = {adr_to_name[int(a)] for a in env.unwrapped.target_qpos_ids}
     assert scored == set(hpt.HAND_POSE_JOINTS)
-    assert not {n for n in scored if n.startswith("node_") or "cmc4" in n or "cmc5" in n}
+    assert not {
+        n for n in scored if n.startswith("node_") or "cmc4" in n or "cmc5" in n
+    }
     env.close()
 
 
@@ -184,8 +188,13 @@ def test_fit_to_couplings_remaps_into_the_allowed_interval() -> None:
         TargetCoupling(0, 1, -1.0, 0.5, -10.0, 0.5),
     )
     low, high = (-1.0, 0.0), (1.0, 2.0)
-    for t0, t1, expected in [(-1.0, 1.0, 0.0), (1.0, 1.0, 0.0), (0.5, 0.0, 0.25),
-                             (-1.0, 0.0, -0.5), (1.0, -1.0, 1.0)]:
+    for t0, t1, expected in [
+        (-1.0, 1.0, 0.0),
+        (1.0, 1.0, 0.0),
+        (0.5, 0.0, 0.25),
+        (-1.0, 0.0, -0.5),
+        (1.0, -1.0, 1.0),
+    ]:
         out = fit_pose_target_to_couplings(
             _Np(), np.array([t0, t1]), low, high, couplings
         )

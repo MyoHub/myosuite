@@ -5,7 +5,7 @@
 """Targets of the ``myoHandPose*`` tasks, by joint name.
 
 The target vectors list the 23 joints of the released MyoHand (myo_sim 0.2.x).
-The revised hand of myo_sim >= 0.3 adds CMC4/CMC5 and internal ``node_*``
+The revised hand adds CMC4/CMC5 and internal ``node_*``
 joints; matched by name, these stay at neutral and unscored. Random targets
 on the revised hand come from measured active ranges
 (``hand_pose_targets.json``, with sources).
@@ -55,7 +55,7 @@ def _data() -> dict:
 
 
 def revised_hand_marker_joint() -> str:
-    """Joint that only the revised MyoHand (myo_sim >= 0.3) has."""
+    """Joint that only the revised MyoHand has."""
     return _data()["marker_joint"]
 
 

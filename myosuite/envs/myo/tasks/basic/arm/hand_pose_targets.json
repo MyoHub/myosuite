@@ -1,5 +1,5 @@
 {
-  "description": "Random-target range of myoHandPoseRandom-v0 (and its myoSarc/myoFati/myoReaf variants) on the revised MyoHand of myo_sim >= 0.3 (MyoHub/myo_sim#147). Each scored joint is sampled uniformly within the measured active range of motion of healthy adults, intersected with the model's joint limits so every target is inside the model's range. Forearm and wrist stay at neutral, as in the target envelope of the released hand. The internal node_* joints and CMC4/CMC5 are not scored and stay at neutral.",
+  "description": "Random-target range of myoHandPoseRandom-v0 (and its myoSarc/myoFati/myoReaf variants) on the revised MyoHand (MyoHub/myo_sim#147). Each scored joint is sampled uniformly within the measured active range of motion of healthy adults, intersected with the model's joint limits so every target is inside the model's range. Forearm and wrist stay at neutral, as in the target envelope of the released hand. The internal node_* joints and CMC4/CMC5 are not scored and stay at neutral.",
   "marker_joint": "cmc4_flexion_r",
   "unit": "deg",
   "sign_convention": "Model joint angles: + = flexion for MCP/PIP/DIP 2-5 (negative = hyperextension), + = extension for the thumb MP and IP (mp_flexion_r, ip_flexion_r) and for the thumb CMC (cmc_flexion_r), + = abduction for cmc_abduction_r, + = radial deviation for MCP 2-5 abduction.",
