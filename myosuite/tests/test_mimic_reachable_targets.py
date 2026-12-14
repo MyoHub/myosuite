@@ -35,7 +35,6 @@ _RIGID_PAIRS = {
         ("pelvis_mimic", "left_hip_mimic"),
         ("pelvis_mimic", "right_hip_mimic"),
         ("left_hip_mimic", "right_hip_mimic"),
-        ("upper_body_mimic", "head_mimic"),
         ("left_shoulder_mimic", "left_elbow_mimic"),
         ("right_shoulder_mimic", "right_elbow_mimic"),
         ("left_knee_mimic", "left_ankle_mimic"),
@@ -61,11 +60,18 @@ def test_targets_keep_the_skeleton(mimic: gym.Env) -> None:
     names = _names(u)
     mimic.reset(seed=0)
     rest = u.data.site_xpos[u._site_ids].copy()
+    pairs = _RIGID_PAIRS[mimic.spec.id]
+    if mimic.spec.id == "myoMimicFullbody-v0":
+        # The native model can have an articulated spine and neck.
+        trunk = ("upper_body_mimic", "head_mimic")
+        torso, head = (u.model.site(name).bodyid[0] for name in trunk)
+        if u.model.body_weldid[torso] == u.model.body_weldid[head]:
+            pairs += (trunk,)
     moves = np.zeros(len(names), dtype=bool)
     for seed in _SEEDS:
         mimic.reset(seed=seed)
         target = u._target_site_pos.astype(np.float64)
-        for a, b in _RIGID_PAIRS[mimic.spec.id]:
+        for a, b in pairs:
             ia, ib = names.index(a), names.index(b)
             np.testing.assert_allclose(
                 np.linalg.norm(target[ia] - target[ib]),
@@ -86,14 +92,22 @@ def test_a_posture_on_the_couplings_matches_every_target(mimic: gym.Env) -> None
     m = u.model
     limited = np.flatnonzero((m.jnt_limited != 0) & np.isin(m.jnt_type, (2, 3)))
     adr = m.jnt_qposadr[limited]
+    n_couplings = np.count_nonzero(
+        (m.eq_type == mujoco.mjtEq.mjEQ_JOINT) & m.eq_active0
+    )
     for seed in _SEEDS:
         mimic.reset(seed=seed)
         posture = u._target_qpos[u._target_index]
         assert (posture[adr] >= m.jnt_range[limited, 0] - 1e-9).all()
         assert (posture[adr] <= m.jnt_range[limited, 1] + 1e-9).all()
-        assert np.abs(joint_equality_residuals(m, posture)[0]).max() < 1e-9
+        residuals, _ = joint_equality_residuals(m, posture)
+        assert residuals.size == n_couplings
+        assert (np.abs(residuals) < 1e-9).all()
         u.data.qpos[:], u.data.qvel[:] = posture, 0.0
         rwd = u.forward()[4]["rwd_dict"]
+        np.testing.assert_allclose(
+            u.data.site_xpos[u._site_ids], u._target_site_pos, atol=1e-6
+        )
         assert rwd["track_err"] < 1e-6, (seed, rwd["track_err"])
         assert rwd["solved"]
 

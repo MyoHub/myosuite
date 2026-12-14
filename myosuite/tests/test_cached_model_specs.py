@@ -160,10 +160,21 @@ def test_native_fallback_specs_are_kept_per_disable_fingers() -> None:
         first, second, third = (getattr(module, build)(cfg) for _ in range(3))
         assert first is not second and second is not third
         assert getattr(module, native).cache_info().currsize == 1
-        n_actuators = first.compile().nu
+        welded = first.compile()
+        n_actuators = welded.nu
         assert second.compile().nu == third.compile().nu == n_actuators
         with_fingers = getattr(module, build)(config_dict.create(disable_fingers=False))
-        assert with_fingers.compile().nu > n_actuators
+        articulated = with_fingers.compile()
+        assert articulated.nu > n_actuators
+        for side in ("r", "l"):
+            finger = f"mcp2_flexion_{side}"
+            assert articulated.joint(finger).id >= 0
+            assert mujoco.mj_name2id(welded, mujoco.mjtObj.mjOBJ_JOINT, finger) == -1
+            assert welded.joint(f"flexion_{side}").id >= 0
+            assert welded.joint(f"pro_sup_{side}").id >= 0
+        assert not any(
+            welded.actuator(i).name.startswith("FDS2") for i in range(welded.nu)
+        )
 
 
 def test_bimanual_spec_cache_follows_the_scene_variable(monkeypatch) -> None:
