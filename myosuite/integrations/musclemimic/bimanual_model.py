@@ -238,6 +238,29 @@ def _translate_finger_token(name: str, pool: frozenset[str]) -> str:
     )
 
 
+def _prepare_native_fingers(
+    spec: mujoco.MjSpec, disable_fingers: bool
+) -> tuple[tuple[str, ...], tuple[str, ...]]:
+    """Weld native fingers in place or return the legacy tokens for deletion."""
+    if not disable_fingers:
+        return (), ()
+
+    from myo_sim.build import hand
+
+    weld = getattr(hand, "weld_hand_fingers", None)
+    if weld is not None:
+        weld(spec)
+        return (), ()
+
+    # myo_sim 0.2.5. Compiling before deletion leaves stale sizes for attached keys.
+    joints = frozenset(joint.name for joint in spec.joints)
+    actuators = frozenset(actuator.name for actuator in spec.actuators)
+    return (
+        tuple(_translate_finger_token(t, joints) for t in FINGER_JOINT_TOKENS),
+        tuple(_translate_finger_token(t, actuators) for t in FINGER_MUSCLE_TOKENS),
+    )
+
+
 def apply_mimic_bimanual_spec_edits(
     spec: mujoco.MjSpec,
     config: config_dict.ConfigDict,
@@ -374,26 +397,7 @@ def _build_native_mimic_bimanual_spec(
 
     spec = myo_sim.load_spec("myoarms")
 
-    if config.disable_fingers:
-        model = spec.compile()
-        joint_pool = frozenset(
-            mujoco.mj_id2name(model, mujoco.mjtObj.mjOBJ_JOINT, i) or ""
-            for i in range(model.njnt)
-        )
-        actuator_pool = frozenset(
-            mujoco.mj_id2name(model, mujoco.mjtObj.mjOBJ_ACTUATOR, i) or ""
-            for i in range(model.nu)
-        )
-        joint_tokens = tuple(
-            _translate_finger_token(t, joint_pool) for t in FINGER_JOINT_TOKENS
-        )
-        muscle_tokens = tuple(
-            _translate_finger_token(t, actuator_pool) for t in FINGER_MUSCLE_TOKENS
-        )
-    else:
-        joint_tokens = FINGER_JOINT_TOKENS
-        muscle_tokens = FINGER_MUSCLE_TOKENS
-
+    joint_tokens, muscle_tokens = _prepare_native_fingers(spec, config.disable_fingers)
     apply_mimic_bimanual_spec_edits(
         spec,
         config,
