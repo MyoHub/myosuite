@@ -272,7 +272,11 @@ def test_sources_changed_during_processing_are_not_published(
 def test_memory_cache_not_stale_after_source_edit(inputs: Inputs) -> None:
     files, model, _ = inputs
     before = motion.load_motion_lib(files[0], "", "myofullbody", True, 0.02, 1.0)
+    stat = os.stat(files[0])
     motion.write_synthetic_clip(files[0], model, 0.2, 3.0, 0.1, 0)
+    # Simulate two writes in the same filesystem timestamp interval.
+    os.utime(files[0], ns=(stat.st_atime_ns, stat.st_mtime_ns))
+    assert os.path.getsize(files[0]) == stat.st_size
     after = motion.load_motion_lib(files[0], "", "myofullbody", True, 0.02, 1.0)
     assert before is not after
     assert after.frames["root_pos"][-1, 0] > before.frames["root_pos"][-1, 0]
@@ -285,7 +289,7 @@ def test_memory_cache_hit_reads_no_clip(
     a clip with new contents (same size, newer modification time) is read again."""
     from myosuite.biomechanics import retarget
 
-    files, model, _ = inputs
+    files, _, _ = inputs
     args = (files[0], "", "myofullbody", True, 0.02, 1.0)
     first = motion.load_motion_lib(*args)
     reads: list[str] = []
@@ -305,7 +309,7 @@ def test_memory_cache_hit_reads_no_clip(
     assert reads == []
 
     size = os.path.getsize(files[0])
-    motion.write_synthetic_clip(files[0], model, 0.2, 3.0, 0.1, 0)
+    Path(files[0]).write_bytes(Path(files[1]).read_bytes())
     assert os.path.getsize(files[0]) == size
     stat = os.stat(files[0])
     os.utime(files[0], ns=(stat.st_atime_ns, stat.st_mtime_ns + 10**9))

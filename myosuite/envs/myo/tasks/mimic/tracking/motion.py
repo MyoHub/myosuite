@@ -620,6 +620,8 @@ def write_synthetic_clip(
         Path(path), qpos=qpos, joint_names=names, jnt_type=m.jnt_type, frequency=fps,
         **{REFIT_META_KEY: np.array(json.dumps(meta))},
     )  # fmt: skip
+    # In-place rewrites can retain size, inode and a coarse modification time.
+    _checked_motion_key.cache_clear()
 
 
 def load_motion_lib(
