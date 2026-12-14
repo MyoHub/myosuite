@@ -92,6 +92,12 @@ def test_fullbody_reset_and_gait_topology(
         )
         with pytest.raises(ValueError, match="gait clip"):
             game.step(action)
+        for field, value in (("qpos", np.nan), ("qvel", np.inf)):
+            bad = {"qpos": qpos.copy(), "qvel": qvel.copy()}
+            bad[field][0, -1] = value
+            np.savez(clip, joint_names=names, jnt_type=model.jnt_type[ids], **bad)
+            with pytest.raises(ValueError, match="finite"):
+                env._config._ensure_gait_clip()
         np.savez(
             clip, qpos=qpos, qvel=qvel, joint_names=names, jnt_type=model.jnt_type[ids]
         )
@@ -103,6 +109,58 @@ def test_fullbody_reset_and_gait_topology(
         np.testing.assert_array_equal(env._config._gait_qvel_local, qvel[:, 6:])
     finally:
         game.close()
+
+
+def test_gait_reward_is_invariant_to_ball_quaternion_sign() -> None:
+    from myosuite.envs.myo.tasks.challenge.chase_tag_vs.chase_tag_vs_model import (
+        ChaseTagVsModelMeta,
+    )
+    from myosuite.terms.multiplayer.chase_tag_vs_reward import (
+        compute_gait_steering_reward,
+    )
+
+    model = mujoco.MjModel.from_xml_string("""
+        <mujoco><worldbody>
+          <site/><site pos="1 0 0"/>
+          <body><freejoint/><geom size=".1"/>
+            <body><joint type="ball"/><geom size=".1"/>
+              <body><joint/><geom size=".1"/>
+                <body><joint type="ball"/><geom size=".1"/></body>
+              </body>
+            </body>
+          </body>
+        </worldbody></mujoco>
+    """)
+    data = mujoco.MjData(model)
+    mujoco.mj_forward(model, data)
+    meta = ChaseTagVsModelMeta(
+        n_act=0,
+        jnt_ids={"agent_0": list(range(model.njnt))},
+        site_ids={"agent_0": {"pelvis_site": 0}, "agent_1": {"pelvis_site": 1}},
+    )
+    ref = data.qpos[None, 7:].copy()
+
+    def score() -> float:
+        return compute_gait_steering_reward(
+            model,
+            data,
+            meta,
+            "agent_0",
+            "agent_1",
+            ref,
+            data.qvel[None, 6:],
+            frame=0,
+            target_speed=0,
+            pursue=True,
+            w_jpos=1,
+            w_jvel=0,
+            w_heading=0,
+        )[0]
+
+    ref[0, -4:] *= -1
+    assert score() == pytest.approx(1.0)
+    ref[0, -4:] = [0, 1, 0, 0]
+    assert score() < 1.0
 
 
 @pytest.mark.skipif(

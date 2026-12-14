@@ -455,6 +455,8 @@ class ChaseTagVsFullbodySteeredTaskConfig(ChaseTagVsFullbodyTaskConfig):
                 raise ValueError(
                     "The gait clip needs matching, nonempty qpos and qvel frames."
                 )
+            if not np.isfinite(qpos).all() or not np.isfinite(qvel).all():
+                raise ValueError("The gait clip needs finite qpos and qvel values.")
             self._gait_joint_ids, columns = _gait_mapping(
                 self._model_cache,
                 read_npz_names(npz, "joint_names"),

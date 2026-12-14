@@ -31,6 +31,8 @@ Changes since **v3.1.0** (2026-11-11).
 
 ### Fixed
 
+* CPU full body ChaseTag uses the model standing pose on the experimental ball shoulder model. The legacy KIT clip scores 25 shared hinge coordinates on this model. The pinned model retains its original gait reward.
+
 * `myoMimic-v0` clips from `$MYOSUITE_MIMIC_DATASET` fall back like the local cache: without a
   `<model>/<myo_sim version>` folder, the dataset's first `<model>/*` folder whose clips carry the installed body's
   kinematic fingerprint is downloaded (`download_retargeted_clips(..., fingerprint, probe)`), so a myo_sim release

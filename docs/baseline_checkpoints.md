@@ -1,5 +1,7 @@
 # Default-run policies (mjlab / RSL-RL)
 
+**Full body ChaseTag on the experimental model.** The two CPU tasks use 494 actions per agent on the ball shoulder preview. The published 354 action policies require the pinned model. FBP2 and FBVs expose 745 and 754 observations per agent on the preview. FBVs scores 25 common hinges when it reads the legacy KIT gait. Compare returns within each model and reference configuration.
+
 **Waypoint reset reward fix (3.1.0):** mjlab `myoFullBodyWaypoint-v0` now preserves the initial route distance after repeated resets. The first progress reward of each new episode uses the actual distance change instead of a spurious negative distance. Observation/action shapes and checkpoint loading are unchanged; returns from runs with the old reset bug should be re-evaluated. CPU behavior is unchanged.
 
 **Native MuscleMimic finger configuration.** The experimental `myo-sim==0.3.0.dev0` model welds fingers in the full body, torso and bimanual tasks when `disable_fingers=True`. These models have 494, 336 and 98 controls, respectively. The pinned 0.2.5 models delete finger joints and muscles and have 354, 274 and 64 controls, respectively. Match the model version and finger setting to the checkpoint. Retrain policies when the observation or action layout changes.

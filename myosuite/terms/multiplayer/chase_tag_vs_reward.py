@@ -226,7 +226,16 @@ def compute_gait_steering_reward(
     )
     cur_qpos_local = qpos_for_joints(model, data, local_jids)
     cur_qvel_local = qvel_for_joints(model, data, local_jids)
-    jpos_r = mimic_joint_pos_reward(np, cur_qpos_local, gait_qpos_local[frame])
+    ref = gait_qpos_local[frame]
+    if cur_qpos_local.size > len(local_jids):
+        # The root is excluded. Each preceding ball adds three extra qpos entries.
+        balls = np.flatnonzero(model.jnt_type[local_jids] == mujoco.mjtJoint.mjJNT_BALL)
+        for i, joint in enumerate(balls):
+            start = joint + 3 * i
+            quat = cur_qpos_local[start : start + 4]
+            if quat @ ref[start : start + 4] < 0:
+                quat *= -1  # Align the local copy to the reference hemisphere.
+    jpos_r = mimic_joint_pos_reward(np, cur_qpos_local, ref)
     jvel_r = mimic_joint_vel_reward(np, cur_qvel_local, gait_qvel_local[frame])
 
     own_pos = data.site_xpos[meta.site_ids[agent_id]["pelvis_site"]]
