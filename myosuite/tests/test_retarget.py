@@ -86,6 +86,28 @@ def test_round_trip_on_the_model(model, walk) -> None:
     assert met["landmark_rmse_mm"] < 2.0
 
 
+def test_shoulder_calibration(model: mujoco.MjModel) -> None:
+    """Recover both prescribed shoulder rotations from the calibrated pose."""
+    rest = model.qpos0.copy()
+    pose = rs.SMPLH_MYOFULLBODY.calibration
+    data, _ = rt._calibration_pose(model, pose)
+    for side in ("l", "r"):
+        hinge = f"shoulder_elv_{side}"
+        if mujoco.mj_name2id(model, mujoco.mjtObj.mjOBJ_JOINT, hinge) >= 0:
+            assert data.joint(hinge).qpos[0] == pytest.approx(pose[hinge])
+        else:
+            from myo_sim.physics.gh_kinematics import gh_quat_to_holzbaur
+
+            quat = data.joint(f"gh_joint_{side}").qpos
+            assert np.linalg.norm(quat) == pytest.approx(1.0)
+            np.testing.assert_allclose(
+                gh_quat_to_holzbaur(quat, side), (0.0, pose[hinge], 0.0), atol=1e-12
+            )
+    with pytest.raises(KeyError, match="unknown_joint"):
+        rt._calibration_pose(model, {"unknown_joint": 0.1})
+    np.testing.assert_array_equal(model.qpos0, rest)
+
+
 def test_independent_joint_limits() -> None:
     model = mujoco.MjModel.from_xml_string("""
     <mujoco><worldbody><body><freejoint/><geom size="0.1"/>
@@ -153,12 +175,9 @@ def test_per_frame_posture_and_axial_weight(model, walk) -> None:
 
 
 def test_elbow_angle_table(model) -> None:
-    from myosuite.biomechanics import retarget_smplh as rs
-
-    q = model.qpos0.copy()
-    q[model.jnt_qposadr[model.joint("shoulder_elv_l").id]] = np.pi / 2
+    data, q = rt._calibration_pose(model, {"shoulder_elv_l": np.pi / 2})
     hinge = next(h for h in rs.SMPLH_MYOFULLBODY.hinges if h.joint == "elbow_flexion_l")
-    phi, theta = rs._hinge_table(model, mujoco.MjData(model), q, hinge)
+    phi, theta = rs._hinge_table(model, data, q, hinge)
     # myofullbody's carrying angle at zero flexion; the angle then follows the hinge
     assert np.degrees(theta[0]) == pytest.approx(12.8, abs=0.2)
     assert np.all(np.diff(theta) > 0) and abs(theta[-1] - phi[-1]) < np.radians(5)
