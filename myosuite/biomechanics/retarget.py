@@ -845,14 +845,16 @@ def _calibration_pose(
     m: mujoco.MjModel, calibration: dict[str, float]
 ) -> tuple[mujoco.MjData, np.ndarray]:
     """Evaluate *m* at ``qpos0`` overridden by *calibration* and projected onto couplings."""
-    d = mujoco.MjData(m)
-    if calibration and any(
-        m.joint(j).name in {"gh_joint_l", "gh_joint_r"}
-        for j in np.flatnonzero(m.jnt_type == mujoco.mjtJoint.mjJNT_BALL)
-    ):
-        from myo_sim.physics.gh_kinematics import retarget_holzbaur_qpos
+    import myo_sim
 
-        q = retarget_holzbaur_qpos(m, m.qpos0, calibration)
+    d = mujoco.MjData(m)
+    convert = getattr(myo_sim, "retarget_holzbaur_qpos", None)
+    if convert is not None and any(
+        name in {"gh_joint_l", "gh_joint_r"}
+        or mujoco.mj_name2id(m, mujoco.mjtObj.mjOBJ_JOINT, name) < 0
+        for name in calibration
+    ):
+        q = convert(m, m.qpos0, calibration)
     else:
         q = m.qpos0.copy()
         for name, v in calibration.items():

@@ -86,6 +86,17 @@ def test_round_trip_on_the_model(model, walk) -> None:
     assert met["landmark_rmse_mm"] < 2.0
 
 
+def test_scalar_calibration_with_a_ball_shoulder() -> None:
+    model = mujoco.MjModel.from_xml_string("""
+    <mujoco><worldbody><body>
+      <joint name="gh_joint_r" type="ball"/><geom size=".1"/>
+      <body><joint name="elbow_flexion_r"/><geom size=".1"/></body>
+    </body></worldbody></mujoco>
+    """)
+    data, _ = rt._calibration_pose(model, {"elbow_flexion_r": 0.3})
+    np.testing.assert_array_equal(data.qpos, [1.0, 0.0, 0.0, 0.0, 0.3])
+
+
 def test_shoulder_calibration(model: mujoco.MjModel) -> None:
     """Recover both prescribed shoulder rotations from the calibrated pose."""
     rest = model.qpos0.copy()
