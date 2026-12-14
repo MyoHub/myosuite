@@ -11,6 +11,12 @@ import mujoco
 import numpy as np
 
 
+def joint_equality_count(model: mujoco.MjModel) -> int:
+    """Count joint equalities that are active at reset."""
+    active = (model.eq_type == mujoco.mjtEq.mjEQ_JOINT) & (model.eq_active0 != 0)
+    return int(active.sum())
+
+
 def joint_equality_residuals(
     model: mujoco.MjModel, qpos: np.ndarray, qvel: np.ndarray | None = None
 ) -> tuple[np.ndarray, np.ndarray]:
