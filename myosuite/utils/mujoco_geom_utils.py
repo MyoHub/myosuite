@@ -88,22 +88,18 @@ def _recompute_statistics(model: mujoco.MjModel, data: mujoco.MjData) -> None:
     else:
         model.stat.meaninertia = 1.0
 
+    bounded = model.geom_rbound > 0
     if model.nbody > 1:
         model.stat.meanmass = max(minval, float(np.mean(model.body_mass[1:])))
-        radii = np.full(model.nbody - 1, 1e-5, dtype=np.float64)
-        for body_id in range(1, model.nbody):
-            ipos = model.body_ipos[body_id]
-            size = 1e-5
-            g_start = int(model.body_geomadr[body_id])
-            for gid in range(g_start, g_start + int(model.body_geomnum[body_id])):
-                if model.geom_rbound[gid] > 0:
-                    dist = float(np.linalg.norm(model.geom_pos[gid] - ipos))
-                    size = max(size, dist + float(model.geom_rbound[gid]))
-            j_start = int(model.body_jntadr[body_id])
-            for jid in range(j_start, j_start + int(model.body_jntnum[body_id])):
-                size = max(size, float(np.linalg.norm(model.jnt_pos[jid] - ipos)))
-            radii[body_id - 1] = size
-        model.stat.meansize = max(1e-5, float(np.mean(radii)))
+        radii = np.full(model.nbody, 1e-5)
+        bodies = model.geom_bodyid[bounded]
+        offsets = model.geom_pos[bounded] - model.body_ipos[bodies]
+        distances = np.linalg.norm(offsets, axis=1) + model.geom_rbound[bounded]
+        np.maximum.at(radii, bodies, distances)
+        if model.njnt:
+            offsets = model.jnt_pos - model.body_ipos[model.jnt_bodyid]
+            np.maximum.at(radii, model.jnt_bodyid, np.linalg.norm(offsets, axis=1))
+        model.stat.meansize = max(1e-5, float(np.mean(radii[1:])))
     else:
         model.stat.meanmass = 1.0
         model.stat.meansize = 0.1
@@ -125,19 +121,17 @@ def _recompute_statistics(model: mujoco.MjModel, data: mujoco.MjData) -> None:
     if model.nlight > 0:
         pts_min.append(data.light_xpos)
         pts_max.append(data.light_xpos)
-    for gid in range(model.ngeom):
-        pos = data.geom_xpos[gid]
-        if model.geom_type[gid] == mujoco.mjtGeom.mjGEOM_PLANE:
-            plane_span = float(max(model.geom_size[gid, 0], model.geom_size[gid, 1]))
-            radius = (
-                0.1 * plane_span if plane_span > 0 else 0.2 * float(model.stat.meansize)
-            )
-            pts_min.append((pos - radius)[None])
-            pts_max.append((pos + radius)[None])
-        elif model.geom_rbound[gid] > 0:
-            radius = float(model.geom_rbound[gid])
-            pts_min.append((pos - radius)[None])
-            pts_max.append((pos + radius)[None])
+    planes = model.geom_type == mujoco.mjtGeom.mjGEOM_PLANE
+    include = bounded | planes
+    if include.any():
+        radii = model.geom_rbound.copy()
+        if planes.any():
+            span = model.geom_size[planes, :2].max(axis=1)
+            radii[planes] = np.where(span > 0, 0.1 * span, 0.2 * model.stat.meansize)
+        positions = data.geom_xpos[include]
+        bounds = radii[include, None]
+        pts_min.append(positions - bounds)
+        pts_max.append(positions + bounds)
     if pts_min:
         xmin = np.min(np.vstack(pts_min), axis=0)
         xmax = np.max(np.vstack(pts_max), axis=0)

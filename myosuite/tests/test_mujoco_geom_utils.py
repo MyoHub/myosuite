@@ -212,3 +212,35 @@ def test_explicit_inertia_scales_without_cumulative_drift(full_inertia: bool) ->
             np.testing.assert_allclose(
                 getattr(model, name), getattr(ref, name), atol=1e-12, err_msg=name
             )
+
+
+@pytest.mark.parametrize("span", [1, 10])
+def test_statistics_include_joint_offsets_and_plane_span(span: int) -> None:
+    xml = f"""
+    <mujoco>
+      <worldbody>
+        <geom type="plane" size="0 {span} 0.1" pos="0 0 -2"/>
+        <body name="link">
+          <joint pos="0.5 0 0"/>
+          <joint pos="0.1 0 0" axis="0 1 0"/>
+          <geom name="ball" size="0.02"/>
+          <geom size="0.01" pos="0 0.04 0"/>
+        </body>
+        <body name="empty"/>
+      </worldbody>
+    </mujoco>
+    """
+    spec = mujoco.MjSpec.from_string(xml)
+    model = spec.compile()
+    model.geom("ball").size[0] = 0.05
+    refresh_geom_derived_fields(model, spec, [model.body("link").id])
+
+    spec.geom("ball").size[0] = 0.05
+    expected = spec.compile()
+    for name in ("meansize", "extent", "center"):
+        np.testing.assert_allclose(
+            getattr(model.stat, name),
+            getattr(expected.stat, name),
+            rtol=1e-12,
+            atol=1e-12,
+        )
