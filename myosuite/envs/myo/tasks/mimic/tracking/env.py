@@ -29,9 +29,10 @@ def observation_dims(
     task: MimicTaskCfg, info: ModelInfo, num_tracked: int
 ) -> dict[str, int]:
     """Size of every policy term and of the goal."""
-    n_j, n_m, n_s = len(info.joint_ids), info.num_muscles, num_tracked - 1
+    n_m, n_s = info.num_muscles, num_tracked - 1
     sizes = {
-        "root_pos": 5, "joint_pos": n_j, "root_vel": 6, "joint_vel": n_j,
+        "root_pos": 5, "joint_pos": len(info.joint_qadr),
+        "root_vel": 6, "joint_vel": len(info.joint_dadr),
         "muscle_length": n_m, "muscle_velocity": n_m, "muscle_force": n_m,
         "muscle_excitation": n_m, "muscle_activation": n_m, "touch": 4,
         "site_rpos": 3 * n_s, "site_rangles": 3 * n_s, "site_rvel": 6 * n_s,

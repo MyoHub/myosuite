@@ -36,8 +36,8 @@ class TrackState:
         root_pos: ``(..., 3)`` free-joint position (env frame).
         root_quat: ``(..., 4)`` free-joint orientation (wxyz).
         root_qvel: ``(..., 6)`` free-joint velocity ``[v world, w body]``.
-        joint_pos: ``(..., J)`` every non-root joint, model order.
-        joint_vel: ``(..., J)``.
+        joint_pos: Non-root qpos in model order (four wxyz columns per ball).
+        joint_vel: Non-root qvel (three local angular velocities per ball).
         body_pos: ``(..., B, 3)`` tracked body origins (env frame), pelvis first.
         body_rot: ``(..., B, 3, 3)`` tracked body rotations.
         body_lin_vel: ``(..., B, 3)`` linear velocity of the body origins (world).
@@ -76,8 +76,9 @@ class TrackRef:
         root_rot: ``(..., 3, 3)`` free-joint body rotation.
         root_qvel: ``(..., 6)`` ``[v world, w body]``.
         root_vel_local: ``(..., 6)`` ``[R^T v, w body]``.
-        joint_pos: ``(..., J)``.
-        joint_vel: ``(..., J)``.
+        joint_pos: Non-root qpos.
+        joint_vel: Non-root qvel.
+        ball_cols: First position column of each non-root quaternion.
         site_rpos: ``(..., B-1, 3)`` see :func:`relative_sites`.
         site_rangles: ``(..., B-1, 3)``.
         site_rvel: ``(..., B-1, 6)``.
@@ -92,6 +93,7 @@ class TrackRef:
     site_rpos: Any
     site_rangles: Any
     site_rvel: Any
+    ball_cols: tuple[int, ...] = ()
 
 
 @dataclass
@@ -320,9 +322,25 @@ def _exp_mse(xp: Any, err: Any, kernel: float, axes: Any = -1) -> Any:
     return xp.exp(-kernel * (err * err).mean(axes))
 
 
+def joint_errors(xp: Any, s: TrackState, r: TrackRef) -> Any:
+    """One error per joint, using the relative angle in radians for each ball."""
+    delta = r.joint_pos - s.joint_pos
+    if not len(r.ball_cols):
+        return delta
+    parts = []
+    start = 0
+    for col in r.ball_cols:
+        parts.append(delta[..., start:col])
+        actual = quat_to_mat(xp, s.joint_pos[..., col : col + 4])
+        target = quat_to_mat(xp, r.joint_pos[..., col : col + 4])
+        parts.append(rotation_angle(xp, actual, target)[..., None])
+        start = col + 4
+    return xp.concatenate((*parts, delta[..., start:]), axis=-1)
+
+
 def _qpos(xp: Any, s: TrackState, f: TrackFeatures, r: TrackRef, kernel: float) -> Any:
     e = xp.concatenate(
-        ((r.root_pos - s.root_pos) ** 2, (r.joint_pos - s.joint_pos) ** 2), axis=-1
+        ((r.root_pos - s.root_pos) ** 2, joint_errors(xp, s, r) ** 2), axis=-1
     ).mean(-1)
     return xp.exp(-kernel * (e + rotation_angle(xp, r.root_rot, f.root_rot)))
 

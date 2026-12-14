@@ -233,13 +233,22 @@ class ModelInfo:
             j for j in range(m.njnt) if m.jnt_type[j] != mujoco.mjtJoint.mjJNT_FREE
         ]
         self.joint_names = [m.joint(j).name for j in self.joint_ids]
-        self.joint_qadr = m.jnt_qposadr[self.joint_ids].copy()
-        self.joint_dadr = m.jnt_dofadr[self.joint_ids].copy()
+        self.joint_qadr = np.delete(
+            np.arange(m.nq), slice(self.root_qadr, self.root_qadr + 7)
+        )
+        self.joint_dadr = np.delete(
+            np.arange(m.nv), slice(self.root_dadr, self.root_dadr + 6)
+        )
+        balls = np.flatnonzero(m.jnt_type == mujoco.mjtJoint.mjJNT_BALL)
+        self.ball_cols = tuple(
+            np.searchsorted(self.joint_qadr, m.jnt_qposadr[balls]).tolist()
+        )
         self.indep_ids = [j for j in self.joint_ids if j not in coupled]
         self.indep_names = [m.joint(j).name for j in self.indep_ids]
         self.indep_cols = [self.joint_ids.index(j) for j in self.indep_ids]
-        self.indep_qadr = m.jnt_qposadr[self.indep_ids].copy()
-        self.indep_dadr = m.jnt_dofadr[self.indep_ids].copy()
+        self.indep_qadr = np.setdiff1d(self.joint_qadr, m.jnt_qposadr[list(coupled)])
+        self.indep_dadr = np.setdiff1d(self.joint_dadr, m.jnt_dofadr[list(coupled)])
+        self.ball_joints = tuple(balls.tolist())
         if not m.jnt_limited[self.indep_ids].all():
             raise ValueError("every independent joint needs a range")
         self.q_lo, self.q_hi = m.jnt_range[self.indep_ids].T.copy()

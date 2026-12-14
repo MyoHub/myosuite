@@ -52,14 +52,14 @@ def tracking_errors(
         r: Reference at the state's frame.
         ref_body_pos: ``(..., B, 3)`` reference body positions.
         ref_body_lin_vel: ``(..., B, 3)`` reference body velocities.
-        indep_cols: Columns of the independent joints in ``joint_pos``.
+        indep_cols: Indices of independent joints in non-root joint order.
 
     Returns:
         Squared and absolute joint errors (rad), relative-site distances in world axes
         and in the root frame, world body distances (m), root angle (rad), body
         velocity error (m/s) and the relative site deviation.
     """
-    dq = s.joint_pos[..., indep_cols] - r.joint_pos[..., indep_cols]
+    dq = mt.joint_errors(xp, s, r)[..., indep_cols]
     d = xp.sqrt(((f.site_rpos - r.site_rpos) ** 2).sum(-1))
     loc = (f.site_rpos[..., None, :] @ f.root_rot)[..., 0, :]
     ref_loc = (r.site_rpos[..., None, :] @ r.root_rot)[..., 0, :]

@@ -210,13 +210,20 @@ def test_model_keyword() -> None:
 def test_cpu_env_contract(clip: str) -> None:
     env = _env(clip)
     u = env.unwrapped
-    assert u.observation_space.shape == (POLICY_DIM + GOAL_DIM,)
-    assert u.action_space.shape == (354,) and u._ctrl_dt == pytest.approx(0.02)
+    if u.info.ball_joints:
+        assert len(u.info.ball_joints) == 4
+        assert (u.obs_dims["joint_pos"], u.obs_dims["joint_vel"]) == (118, 114)
+        assert u.observation_space.shape == (1427 + GOAL_DIM,)
+        assert u.action_space.shape == (494,)
+    else:
+        assert u.observation_space.shape == (POLICY_DIM + GOAL_DIM,)
+        assert u.action_space.shape == (354,)
+    assert u._ctrl_dt == pytest.approx(0.02)
     obs, _ = env.reset(seed=3)
     assert obs.dtype == np.float32 and np.isfinite(obs).all()
     obs2, _ = _env(clip).reset(seed=3)
     np.testing.assert_array_equal(obs, obs2)
-    out = env.step(np.full(354, 0.1))
+    out = env.step(np.full(env.action_space.shape, 0.1))
     assert len(out) == 5 and {f"r_{k}" for k in KERNELS} <= set(out[4])
     assert 0 < out[1] <= u.max_step_reward
 
@@ -235,7 +242,7 @@ def test_cpu_env_reference_start_and_clip_end(clip: str) -> None:
     assert r > 0.999
     steps, truncated = 0, False
     while not truncated:
-        _, _, terminated, truncated, info = env.step(np.zeros(354))
+        _, _, terminated, truncated, info = env.step(np.zeros(env.action_space.shape))
         assert not terminated
         steps += 1
     assert steps == u.motion.clip_len[0] - 1 and info["clip_end"]
@@ -273,7 +280,7 @@ def test_reset_sampler(lib) -> None:
 
 def test_metrics_report(clip: str) -> None:
     env = _env(clip, episode_length_s=None)
-    rep = evaluate(lambda obs: np.full(354, 0.05), env)
+    rep = evaluate(lambda obs: np.full(env.action_space.shape, 0.05), env)
     assert rep["n_clips"] == 1 and 0 <= rep["norm_return"] <= 1
     assert (
         rep["tracked_to_end"] in (0.0, 1.0)
@@ -371,7 +378,7 @@ def test_features_run(clip: str, backend: str) -> None:
     env = make_env(cfg, **({"device": "cpu"} if backend == "mjlab" else {}))
     env.reset()
     if backend == "cpu":
-        env.step(np.full(354, 0.2))
+        env.step(np.full(env.action_space.shape, 0.2))
     else:
         import torch  # noqa: PLC0415
 
@@ -395,7 +402,7 @@ def test_custom_reward_cpu(clip: str) -> None:
     for env in (base, custom, whole):
         env.reset(seed=0, options={"clip": 0})
     for _ in range(3):
-        a = np.full(354, 0.1)
+        a = np.full(base.action_space.shape, 0.1)
         _, r0, *_, i0 = base.step(a)
         _, r1, *_, i1 = custom.step(a)
         _, r2, *_, i2 = whole.step(a)
