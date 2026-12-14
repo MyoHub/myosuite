@@ -53,6 +53,7 @@ from myosuite.core.trajectory_io import (
     expand_motion_clip_to_model,
 )
 from myosuite.physics.joint_coupling import project_joint_couplings
+from myosuite.physics.quat_math import axis_angle2quat
 from myosuite.terms import mimic_track as mt
 from myosuite.utils.mujoco_joint_utils import joint_qpos_width
 
@@ -684,9 +685,9 @@ def write_synthetic_clip(
         adr, (lo, hi) = m.jnt_qposadr[j], m.jnt_range[j]
         wave = amp * 0.5 * (hi - lo) * np.sin(2 * np.pi * t + rng.uniform(0, 2 * np.pi))
         if m.jnt_type[j] == mujoco.mjtJoint.mjJNT_BALL:
-            axis = np.array([1.0, 0.0, 0.0])
-            for row, angle in zip(qpos, np.clip(wave, -hi, hi)):
-                mujoco.mju_axisAngle2Quat(row[adr : adr + 4], axis, angle)
+            qpos[:, adr : adr + 4] = axis_angle2quat(
+                [1.0, 0.0, 0.0], np.clip(wave, -hi, hi)
+            )
         else:
             qpos[:, adr] = np.clip(m.qpos0[adr] + wave, lo, hi)
     names = np.array([m.joint(j).name for j in range(m.njnt)])
