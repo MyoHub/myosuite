@@ -527,17 +527,21 @@ __all__ = [
 ]
 
 
-def _quaternion_norms(qpos: np.ndarray, address: int, name: str = "qpos") -> np.ndarray:
+def _quaternion_norms(
+    qpos: np.ndarray, address: int | None, name: str = "qpos"
+) -> np.ndarray:
     """Norms ``(T, 1)`` of valid rotations, with the first invalid frame identified."""
     import mujoco  # noqa: PLC0415
 
     with np.errstate(over="ignore", under="ignore"):
-        norms = np.linalg.norm(qpos[:, address : address + 4], axis=1, keepdims=True)
+        quat = qpos if address is None else qpos[:, address : address + 4]
+        norms = np.linalg.norm(quat, axis=1, keepdims=True)
     invalid = ~np.isfinite(norms[:, 0]) | (norms[:, 0] < mujoco.mjMINVAL)
     if invalid.any():
         frame = int(np.flatnonzero(invalid)[0])
+        location = "" if address is None else f", qpos address {address}"
         raise ValueError(
-            f"{name} quaternion at frame {frame}, qpos address {address} must have "
+            f"{name} quaternion at frame {frame}{location} must have "
             f"a finite norm >= {mujoco.mjMINVAL:g}; got {norms[frame, 0]:g}"
         )
     return norms

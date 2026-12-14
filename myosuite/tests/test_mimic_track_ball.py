@@ -229,7 +229,7 @@ def test_half_turn_sign_and_invalid_root(
         positive["reset_qpos"][2, 7:11], _quat(1, 1.0), atol=1e-7
     )
     q[0, 3:7] = 0
-    with pytest.raises(ValueError, match="root quaternion at frame 0"):
+    with pytest.raises(ValueError, match="root quaternion at frame 0 must have"):
         frames()
 
 
