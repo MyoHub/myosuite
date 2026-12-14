@@ -244,3 +244,21 @@ def test_statistics_include_joint_offsets_and_plane_span(span: int) -> None:
             rtol=1e-12,
             atol=1e-12,
         )
+
+
+def test_refresh_honours_minimum_extent() -> None:
+    spec = mujoco.MjSpec.from_string("""
+        <mujoco><worldbody>
+          <geom type="plane" size="0 0 0.1" pos="0 0 -0.1"/>
+          <geom type="plane" size="0 0 0.1" pos="0 0 0.1"/>
+          <body name="link">
+            <joint pos="0.125 0 0"/>
+            <geom name="ball" size="0.02"/>
+          </body>
+        </worldbody></mujoco>
+    """)
+    model = spec.compile()
+    model.geom("ball").size[0] = 0.05
+    refresh_geom_derived_fields(model, spec, [model.body("link").id])
+    spec.geom("ball").size[0] = 0.05
+    assert model.stat.extent == pytest.approx(spec.compile().stat.extent, abs=1e-12)
