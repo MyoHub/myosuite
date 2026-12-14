@@ -297,6 +297,87 @@ class ChaseTagVsFullbodyTaskConfig(ChaseTagVsTaskConfig):
         return _build_chase_tag_vs_fullbody_spec(self._low_level_config())
 
 
+# These hinges have the same axes and zero angles on both full bodies.
+# The legacy sternoclavicular joints are coupled. Their offsets also changed.
+_SHARED_GAIT_HINGES = ("flex_extension", "lat_bending", "axial_rotation") + tuple(
+    f"{joint}_{side}"
+    for side in ("r", "l")
+    for joint in (
+        "elbow_flexion",
+        "pro_sup",
+        "deviation",
+        "flexion",
+        "hip_flexion",
+        "hip_adduction",
+        "hip_rotation",
+        "knee_angle",
+        "ankle_angle",
+        "subtalar_angle",
+        "mtp_angle",
+    )
+)
+
+
+def _gait_mapping(
+    model: mujoco.MjModel,
+    names: list[str],
+    types: np.ndarray,
+    widths: tuple[int, int],
+) -> tuple[dict[str, list[int]], list[int] | slice]:
+    """Match full agent state or the 25 shared hinges in a legacy gait clip."""
+    from myosuite.core.model_names import resolve_model_names
+    from myosuite.envs.myo.tasks.challenge.chase_tag_vs.chase_tag_vs_model import (
+        _AGENT_PREFIXES,
+    )
+    from myosuite.physics.joint_coupling import JointCouplings
+
+    prefix = _AGENT_PREFIXES[CHASER_ID]
+    ids = [i for i in range(model.njnt) if model.joint(i).name.startswith(prefix)]
+    target = [model.joint(i).name.removeprefix(prefix) for i in ids]
+    names = resolve_model_names(names, target, field_name="gait clip")
+    expected = (model.nq // 2, model.nv // 2)
+    if (
+        widths == expected
+        and names == target
+        and np.array_equal(types, model.jnt_type[ids])
+    ):
+        return {}, slice(None)
+
+    error = (
+        f"Incompatible gait clip {widths} for full-body agent {expected}. "
+        "Use matching joint names, types and state widths or the legacy KIT gait."
+    )
+    hinge = mujoco.mjtJoint.mjJNT_HINGE
+    if not (
+        expected == (125, 120)
+        and widths == (89, 88)
+        and len(names) == len(set(names)) == 83
+        and names[0] == "root"
+        and types.shape == (83,)
+        and types[0] == mujoco.mjtJoint.mjJNT_FREE
+        and np.isin(types[1:], [hinge, mujoco.mjtJoint.mjJNT_SLIDE]).all()
+        and {"elv_angle_r", "elv_angle_l", *_SHARED_GAIT_HINGES}.issubset(names)
+        and {"gh_joint_r", "gh_joint_l", *_SHARED_GAIT_HINGES}.issubset(target)
+    ):
+        raise ValueError(error)
+
+    source = [names.index(name) for name in _SHARED_GAIT_HINGES]
+    couplings = JointCouplings.from_model(model)
+    driven = set(couplings.dep_dof) | set(couplings.locked_dof)
+    selected = {
+        agent: [model.joint(prefix + name).id for name in _SHARED_GAIT_HINGES]
+        for agent, prefix in _AGENT_PREFIXES.items()
+    }
+    if np.any(types[source] != hinge) or any(
+        model.jnt_type[j] != hinge or model.jnt_dofadr[j] in driven
+        for joints in selected.values()
+        for j in joints
+    ):
+        raise ValueError(error)
+    # The source has a free root followed by one scalar per joint.
+    return selected, [j - 1 for j in source]
+
+
 @dataclass
 class ChaseTagVsFullbodySteeredTaskConfig(ChaseTagVsFullbodyTaskConfig):
     """Steerable variant: gait style imitation + live opponent steering.
@@ -305,6 +386,10 @@ class ChaseTagVsFullbodySteeredTaskConfig(ChaseTagVsFullbodyTaskConfig):
     it with local joint-angle gait style (how the limbs move) plus a steering
     heading term that dynamically points each agent toward or away from the
     live opponent position each step.
+
+    Matched clips score every local coordinate. On the ball shoulder model,
+    the legacy KIT gait scores 25 shared independent hinge angles and rates.
+    The reduced reward excludes shoulder coordinates and coupled followers.
     """
 
     gait_clip_repo: str = "amathislab/musclemimic-retargeted"
@@ -321,6 +406,9 @@ class ChaseTagVsFullbodySteeredTaskConfig(ChaseTagVsFullbodyTaskConfig):
         default=None, init=False, repr=False, compare=False
     )
     _gait_T: int = field(default=0, init=False, repr=False, compare=False)
+    _gait_joint_ids: dict[str, list[int]] = field(
+        default_factory=dict, init=False, repr=False, compare=False
+    )
     _model_cache: Any = field(default=None, init=False, repr=False, compare=False)
 
     def on_reset(
@@ -331,8 +419,9 @@ class ChaseTagVsFullbodySteeredTaskConfig(ChaseTagVsFullbodyTaskConfig):
         np_random: np.random.Generator,
     ) -> None:
         super().on_reset(model=model, data=data, meta=meta, np_random=np_random)
-        if model is not None:
+        if model is not None and model is not self._model_cache:
             self._model_cache = model
+            self._gait_qpos_local = self._gait_qvel_local = None
 
     def _ensure_gait_clip(self) -> None:
         if self._gait_qpos_local is not None:
@@ -340,6 +429,7 @@ class ChaseTagVsFullbodySteeredTaskConfig(ChaseTagVsFullbodyTaskConfig):
         from huggingface_hub import hf_hub_download
 
         from myosuite.core.hf_io import pinned_revision
+        from myosuite.core.trajectory_io import read_npz_names
 
         path = Path(
             hf_hub_download(
@@ -349,12 +439,30 @@ class ChaseTagVsFullbodySteeredTaskConfig(ChaseTagVsFullbodyTaskConfig):
                 revision=pinned_revision(self.gait_clip_repo),
             )
         )
-        npz = np.load(path)
-        qpos = np.asarray(npz["qpos"], dtype=np.float64)
-        qvel = np.asarray(npz["qvel"], dtype=np.float64)
-        # Drop root free joint — only local joint-angle style is imitated
-        self._gait_qpos_local = qpos[:, 7:]
-        self._gait_qvel_local = qvel[:, 6:]
+        with np.load(path, allow_pickle=False) as npz:
+            if not {"qpos", "qvel", "joint_names", "jnt_type"}.issubset(npz.files):
+                raise ValueError(
+                    "The gait clip needs qpos, qvel, joint_names and jnt_type."
+                )
+            qpos = np.asarray(npz["qpos"], dtype=np.float64)
+            qvel = np.asarray(npz["qvel"], dtype=np.float64)
+            if (
+                qpos.ndim != 2
+                or qvel.ndim != 2
+                or not len(qpos)
+                or len(qpos) != len(qvel)
+            ):
+                raise ValueError(
+                    "The gait clip needs matching, nonempty qpos and qvel frames."
+                )
+            self._gait_joint_ids, columns = _gait_mapping(
+                self._model_cache,
+                read_npz_names(npz, "joint_names"),
+                npz["jnt_type"],
+                (qpos.shape[1], qvel.shape[1]),
+            )
+        self._gait_qpos_local = qpos[:, 7:][:, columns]
+        self._gait_qvel_local = qvel[:, 6:][:, columns]
         self._gait_T = int(qpos.shape[0])
 
     def compute_reward(
@@ -398,5 +506,6 @@ class ChaseTagVsFullbodySteeredTaskConfig(ChaseTagVsFullbodyTaskConfig):
             w_jpos=self.w_gait_jpos,
             w_jvel=self.w_gait_jvel,
             w_heading=self.w_steering,
+            gait_joint_ids=self._gait_joint_ids.get(agent_id),
         )
         return base + steering_dense

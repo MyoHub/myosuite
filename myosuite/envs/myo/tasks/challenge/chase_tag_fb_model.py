@@ -235,16 +235,28 @@ _STANDING_KEYFRAME_QVEL = np.array(
 )
 
 
-def _add_standing_keyframe(spec: mujoco.MjSpec) -> None:
-    """Add the gait-phase-consistent keyframe as the spec's (only) key 0.
+def _has_ball_joints(spec: mujoco.MjSpec) -> bool:
+    return any(j.type == mujoco.mjtJoint.mjJNT_BALL for j in spec.joints)
 
-    ``spec.keys`` is empty pre-compile even though the compiled model ends
-    up with ``nkey=1`` (the base model's own default keyframe is injected
-    later in the attach/compile chain, not visible on this spec object) --
-    confirmed empirically. Adding our own key here means it becomes the
-    compiled model's ``key_qpos[0]``, which is what ``ChaseTagEnv``'s
-    ``reset_type="none"`` (this env's setting) actually reads.
-    """
+
+def _add_model_standing_posture(
+    spec: mujoco.MjSpec, model_name: str
+) -> mujoco.MjsKey | None:
+    """Use the named posture after welding, preserving legacy ChaseTag resets."""
+    import myo_sim
+
+    # The baked gait frame contains one free root and only scalar limb joints.
+    if len(spec.joints) + 6 == _STANDING_KEYFRAME_QPOS.size and not _has_ball_joints(
+        spec
+    ):
+        return None
+    return myo_sim.add_posture_keyframes(spec, model_name, ["standing"])[0]
+
+
+def _add_standing_keyframe(spec: mujoco.MjSpec, model_name: str) -> None:
+    """Add key zero for the scripted opponent task."""
+    if _add_model_standing_posture(spec, model_name) is not None:
+        return
     spec.add_key(
         name="standing",
         qpos=_STANDING_KEYFRAME_QPOS.tolist(),
@@ -259,6 +271,8 @@ def _add_standing_keyframe(spec: mujoco.MjSpec) -> None:
 # joint limit active (5 m margins). Every body geom at the 50-contact hfield cap
 # at once would need about 26 MiB.
 CHASETAG_FB_ARENA_BYTES = 64 * 2**20
+# The ball shoulder model used 36.6 MiB with all limits and contacts active on MuJoCo 3.17.
+CHASETAG_FB_BALL_ARENA_BYTES = 96 * 2**20
 
 # Matches the hfield/geom used by myolegs_chasetag.xml + ChaseTagField.
 _TERRAIN_SIZE = (6.0, 6.0, 1.0, 0.001)
@@ -393,7 +407,7 @@ def build_fullbody_chasetag_spec(
     opponent body so the result satisfies the same scene contract
     :class:`~myosuite.envs.myo.tasks.challenge.chasetag.ChaseTagEnv` expects
     from ``myolegs_chasetag.xml``. The spec carries an explicit arena size
-    (:data:`CHASETAG_FB_ARENA_BYTES`); the base MJCF's legacy
+    (96 MiB with ball joints, 64 MiB otherwise); the base MJCF's legacy
     ``nconmax``/``njmax`` stay on the model.
 
     Args:
@@ -407,6 +421,7 @@ def build_fullbody_chasetag_spec(
     # Deferred: registering the env only needs this module, and the full-body
     # builder pulls in ml_collections.
     from myosuite.integrations.musclemimic.fullbody_model import (  # noqa: PLC0415
+        NATIVE_FULLBODY_MODEL,
         build_native_mimic_fullbody_spec,
         default_mimic_fullbody_config,
     )
@@ -428,11 +443,15 @@ def build_fullbody_chasetag_spec(
     # bugs already fixed.
     spec.option.timestep = float(cfg.sim_dt)
     # Explicit arena, see CHASETAG_FB_ARENA_BYTES.
-    spec.memory = CHASETAG_FB_ARENA_BYTES
+    spec.memory = (
+        CHASETAG_FB_BALL_ARENA_BYTES
+        if _has_ball_joints(spec)
+        else CHASETAG_FB_ARENA_BYTES
+    )
     _add_terrain(spec)
     _add_opponent(spec)
     _add_head_site(spec)
-    _add_standing_keyframe(spec)
+    _add_standing_keyframe(spec, str(cfg.get("model_name", NATIVE_FULLBODY_MODEL)))
     return spec
 
 
@@ -463,6 +482,7 @@ def build_default_fullbody_chasetag_spec() -> mujoco.MjSpec:
 
 __all__ = [
     "CHASETAG_FB_ARENA_BYTES",
+    "CHASETAG_FB_BALL_ARENA_BYTES",
     "build_fullbody_chasetag_spec",
     "compile_fullbody_chasetag_model",
     "build_default_fullbody_chasetag_spec",

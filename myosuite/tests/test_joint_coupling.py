@@ -14,6 +14,7 @@ from __future__ import annotations
 import re
 
 import mujoco
+import myo_sim
 import numpy as np
 import pytest
 
@@ -39,7 +40,7 @@ _ALL_ENV_IDS = sorted(
 # Projected states are on the couplings to rounding (< 1e-15); the smallest offset a
 # reset left (myoLegDirectional*, SoccerP1) was 3.5e-5.
 _RESET_ATOL = 1e-9
-# Envs that still reset off their couplings, with the reason.
+# The legacy full body resets to qpos0. Models with ball shoulders use standing.
 _OFF_COUPLING_CHALLENGES = {
     r"myoChallengeChaseTagFBVs-v0": (
         "the two-agent env resets to its standing pose, patella 5.2 cm off its coupling"
@@ -49,7 +50,9 @@ _OFF_COUPLING_CHALLENGES = {
 
 def _reset_case(env_id: str) -> object:
     for pattern, reason in _OFF_COUPLING_CHALLENGES.items():
-        if re.fullmatch(pattern, env_id):
+        if re.fullmatch(pattern, env_id) and not hasattr(
+            myo_sim, "holzbaur_to_gh_quat"
+        ):
             mark = pytest.mark.xfail(reason=reason, strict=True)
             return pytest.param(env_id, marks=mark)
     return env_id

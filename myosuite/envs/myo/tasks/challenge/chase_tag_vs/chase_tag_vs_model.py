@@ -29,6 +29,9 @@ import mujoco
 import numpy as np
 
 from myosuite.envs.myo.assets._resolve import resolve_leg_xml
+from myosuite.envs.myo.tasks.challenge.chase_tag_fb_model import (
+    _add_model_standing_posture,
+)
 from myosuite.envs.myo.tasks.challenge.chase_tag_vs.arena import add_arena
 from myosuite.envs.myo.tasks.challenge.chase_tag_vs.chase_tag_vs_config import (
     ChaseTagVsConfig,
@@ -146,6 +149,7 @@ def _build_fullbody_agent_spec(
     # Deferred: env registration imports this module, and the full-body builder
     # pulls in ml_collections.
     from myosuite.integrations.musclemimic.fullbody_model import (  # noqa: PLC0415
+        NATIVE_FULLBODY_MODEL,
         build_native_mimic_fullbody_spec,
         default_mimic_fullbody_config,
     )
@@ -153,8 +157,12 @@ def _build_fullbody_agent_spec(
     fullbody_cfg = default_mimic_fullbody_config()
     fullbody_cfg.sim_dt = config.sim_dt
     spec = build_native_mimic_fullbody_spec(fullbody_cfg)
-    # myofullbody ships no keyframe; its qpos0 is the standing pose.
-    return spec, spec.compile().qpos0.copy()
+    key = _add_model_standing_posture(spec, NATIVE_FULLBODY_MODEL)
+    if key is None:
+        return spec, spec.compile().qpos0.copy()
+    standing = np.asarray(key.qpos).copy()
+    spec.delete(key)
+    return spec, standing
 
 
 def _build_two_agent_spec(

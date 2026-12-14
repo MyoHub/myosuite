@@ -8,6 +8,7 @@ from __future__ import annotations
 
 
 import gymnasium as gym
+import mujoco
 import numpy as np
 import pytest
 
@@ -77,6 +78,7 @@ class TestFullBodyChaseTagRegistry:
     def test_registered_and_runs(self) -> None:
         from myosuite.envs.myo.tasks.challenge.chase_tag_fb_model import (
             CHASETAG_FB_ARENA_BYTES,
+            CHASETAG_FB_BALL_ARENA_BYTES,
         )
 
         assert gym.spec(self.ENV_ID) is not None
@@ -84,15 +86,23 @@ class TestFullBodyChaseTagRegistry:
         env = make_env(self.ENV_ID)
         try:
             model = env.unwrapped.model
-            assert model.na == 354, f"expected 354 full-body muscles, got {model.na}"
-            assert model.nu == 354
-            assert model.narena == CHASETAG_FB_ARENA_BYTES
+            has_balls = mujoco.mjtJoint.mjJNT_BALL in model.jnt_type
+            assert model.nu == model.na == (494 if has_balls else 354)
+            assert model.narena == (
+                CHASETAG_FB_BALL_ARENA_BYTES if has_balls else CHASETAG_FB_ARENA_BYTES
+            )
             assert model.body("opponent").id is not None
             assert env.unwrapped._pelvis_body_name == "pelvis"
             env.unwrapped.model.body(env.unwrapped._pelvis_body_name)  # resolves ok
 
             obs, info = env.reset(seed=0)
             assert env.observation_space.contains(obs)
+            if has_balls:
+                assert model.key("standing").qpos[2] < model.qpos0[2]
+                np.testing.assert_array_equal(model.key("standing").qvel, 0.0)
+            env.step(np.zeros(model.nu, np.float32))
+            assert env.unwrapped.data.time == pytest.approx(env.unwrapped.dt)
+            env.reset(seed=0)
             for _ in range(30):
                 action = env.action_space.sample()
                 obs, rwd, terminated, truncated, info = env.step(action)
@@ -115,12 +125,15 @@ class TestFullBodyChaseTagRegistry:
 
         from myosuite.envs.myo.tasks.challenge.chase_tag_fb_model import (
             CHASETAG_FB_ARENA_BYTES,
+            CHASETAG_FB_BALL_ARENA_BYTES,
             build_fullbody_chasetag_spec,
         )
 
         spec = build_fullbody_chasetag_spec()
         model = spec.compile()
-        assert model.narena == CHASETAG_FB_ARENA_BYTES
+        has_balls = mujoco.mjtJoint.mjJNT_BALL in model.jnt_type
+        arena = CHASETAG_FB_BALL_ARENA_BYTES if has_balls else CHASETAG_FB_ARENA_BYTES
+        assert model.narena == arena
         # Legacy sizes stay on the model for the MJX Warp path.
         assert (model.nconmax, model.njmax) == (spec.nconmax, spec.njmax)
 
@@ -128,7 +141,7 @@ class TestFullBodyChaseTagRegistry:
             if joint.type != mujoco.mjtJoint.mjJNT_FREE:
                 joint.margin = 10.0
         buried = spec.compile()
-        assert buried.narena == CHASETAG_FB_ARENA_BYTES
+        assert buried.narena == arena
         buried.geom_pos[buried.geom("terrain").id] = 0.0
         rng = np.random.default_rng(0)
         hfield_heights = rng.uniform(0.6, 1.0, buried.hfield_data.size)
@@ -148,15 +161,22 @@ class TestFullBodyChaseTagRegistry:
         for pair in spec.pairs:
             pair.margin = 5.0
         worst = spec.compile()
-        assert worst.narena == CHASETAG_FB_ARENA_BYTES
+        assert worst.narena == arena
         worst.geom_pos[worst.geom("terrain").id] = 0.0
         rng = np.random.default_rng(0)
         worst.hfield_data[:] = rng.uniform(0.6, 1.0, worst.hfield_data.size)
         colliders = (worst.geom_contype | worst.geom_conaffinity) > 0
         world = np.flatnonzero(colliders & (worst.geom_bodyid == 0)).tolist()
         body = np.flatnonzero(colliders & (worst.geom_bodyid > 0)).tolist()
-        hinges = worst.jnt_type != mujoco.mjtJoint.mjJNT_FREE
-        n_limits = int(worst.jnt_limited[hinges].sum())
+        # Hinges and slides have two bounds. A limited ball has one cone.
+        scalar = np.isin(
+            worst.jnt_type,
+            [mujoco.mjtJoint.mjJNT_HINGE, mujoco.mjtJoint.mjJNT_SLIDE],
+        )
+        balls = worst.jnt_type == mujoco.mjtJoint.mjJNT_BALL
+        n_limits = 2 * int(worst.jnt_limited[scalar].sum()) + int(
+            worst.jnt_limited[balls].sum()
+        )
         data = mujoco.MjData(worst)
         for _ in range(3):
             mujoco.mj_resetData(worst, data)
@@ -171,7 +191,7 @@ class TestFullBodyChaseTagRegistry:
             assert all((w, b) in touching for w in world for b in body)
             efc_type = data.efc_type[: data.nefc]
             limit_rows = efc_type == mujoco.mjtConstraint.mjCNSTR_LIMIT_JOINT
-            assert int(limit_rows.sum()) == 2 * n_limits
+            assert int(limit_rows.sum()) == n_limits
             for warning in (
                 mujoco.mjtWarning.mjWARN_CONTACTFULL,
                 mujoco.mjtWarning.mjWARN_CNSTRFULL,
@@ -471,6 +491,8 @@ class TestChaseTagFullbodyBody:
     """Full-body ChaseTag builds myo_sim's myofullbody only."""
 
     def test_bodies_come_from_myo_sim(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        import myo_sim
+
         import myosuite.integrations.musclemimic.fullbody_model as fullbody
         from myosuite.envs.myo.tasks.challenge.chase_tag_fb_model import (
             build_fullbody_chasetag_spec,
@@ -486,11 +508,16 @@ class TestChaseTagFullbodyBody:
             raise AssertionError("built from the musclemimic_models MJCF")
 
         monkeypatch.setattr(fullbody, "build_mimic_fullbody_spec", no_external_body)
-        native = fullbody.build_native_mimic_fullbody_spec(
+        spec = fullbody.build_native_mimic_fullbody_spec(
             fullbody.default_mimic_fullbody_config()
-        ).compile()
+        )
+        native = spec.compile()
         vs_spec, standing = _build_fullbody_agent_spec(ChaseTagVsConfig())
-        np.testing.assert_array_equal(standing, native.qpos0)
+        expected = native.qpos0
+        if mujoco.mjtJoint.mjJNT_BALL in native.jnt_type:
+            key = myo_sim.add_posture_keyframes(spec, "myofullbody", ["standing"])[0]
+            expected = np.asarray(key.qpos)
+        np.testing.assert_array_equal(standing, expected)
         for model in (build_fullbody_chasetag_spec().compile(), vs_spec.compile()):
             for joint_id in range(native.njnt):
                 joint = model.joint(native.joint(joint_id).name)

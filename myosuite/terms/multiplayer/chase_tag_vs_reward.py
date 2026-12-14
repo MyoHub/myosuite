@@ -218,9 +218,12 @@ def compute_gait_steering_reward(
     w_jpos: float,
     w_jvel: float,
     w_heading: float,
+    gait_joint_ids: list[int] | None = None,
 ) -> tuple[float, dict[str, float]]:
     """Gait style + live steering toward/away from opponent."""
-    local_jids = meta.jnt_ids[agent_id][1:]
+    local_jids = (
+        meta.jnt_ids[agent_id][1:] if gait_joint_ids is None else gait_joint_ids
+    )
     cur_qpos_local = qpos_for_joints(model, data, local_jids)
     cur_qvel_local = qvel_for_joints(model, data, local_jids)
     jpos_r = mimic_joint_pos_reward(np, cur_qpos_local, gait_qpos_local[frame])
