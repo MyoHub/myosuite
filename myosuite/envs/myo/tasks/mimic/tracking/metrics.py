@@ -15,7 +15,7 @@ before a clip's end or failure) and per clip first (suffix ``_clip``):
   second of reference motion over its maximum, in [0, 1] (steps after a failure earn 0);
 * ``mpjpe_mm``: mean distance of the 16 bodies' offsets from the pelvis (world axes);
   ``mpjpe_root_mm`` with the offsets in the root frame; ``g_mpjpe_mm`` of the 17 world
-  positions; ``joint_rmse_deg`` / ``joint_mae_deg`` over the independent joints;
+  positions; ``joint_rmse_deg`` / ``joint_mae_deg`` over independent hinges and balls;
   ``root_ori_rad``; ``body_vel_mps``.
 
 Clips whose retarget metadata carries ``quality_flags`` (curation, none by default)
@@ -52,7 +52,7 @@ def tracking_errors(
         r: Reference at the state's frame.
         ref_body_pos: ``(..., B, 3)`` reference body positions.
         ref_body_lin_vel: ``(..., B, 3)`` reference body velocities.
-        indep_cols: Indices of independent joints in non-root joint order.
+        indep_cols: Independent angular joints in non-root joint order.
 
     Returns:
         Squared and absolute joint errors (rad), relative-site distances in world axes
@@ -153,6 +153,8 @@ def evaluate(
     Returns:
         The report of :func:`summarize`.
     """
+    import mujoco
+
     u = env.unwrapped
     m = u.motion
     ids = list(range(len(m.names))) if clips is None else list(clips)
@@ -160,7 +162,8 @@ def evaluate(
     sums: dict[str, np.ndarray] = {k: np.zeros(n) for k, _ in METRICS.values()}
     counts, returns = np.zeros(n), np.zeros(n)
     failed, failed_05 = np.zeros(n, bool), np.zeros(n, bool)
-    cols = np.asarray(u.info.indep_cols)
+    angular = u.model.jnt_type[u.info.indep_ids] != mujoco.mjtJoint.mjJNT_SLIDE
+    cols = np.asarray(u.info.indep_cols)[angular]
     for i, c in enumerate(ids):
         obs, _ = env.reset(options={"clip": c})
         done = False

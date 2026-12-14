@@ -279,8 +279,27 @@ def test_reset_sampler(lib) -> None:
 
 
 def test_metrics_report(clip: str) -> None:
+    import mujoco
+
     env = _env(clip, episode_length_s=None)
-    rep = evaluate(lambda obs: np.full(env.action_space.shape, 0.05), env)
+    u = env.unwrapped
+    angular = [
+        k
+        for k, j in enumerate(u.info.joint_ids)
+        if j in u.info.indep_ids and u.model.jnt_type[j] != mujoco.mjtJoint.mjJNT_SLIDE
+    ]
+    errors = []
+
+    def policy(obs: np.ndarray) -> np.ndarray:
+        ref = u.motion.ref(u.frame)
+        errors.append(mt.joint_errors(np, u.track_state(), ref)[angular])
+        return np.full(env.action_space.shape, 0.05)
+
+    rep = evaluate(policy, env)
+    # The policy also sees the reset state. Evaluation starts after step one.
+    angles = np.degrees(np.asarray(errors[1:]))
+    assert rep["joint_rmse_deg"] == pytest.approx(np.sqrt(np.mean(angles**2)))
+    assert rep["joint_mae_deg"] == pytest.approx(np.mean(np.abs(angles)))
     assert rep["n_clips"] == 1 and 0 <= rep["norm_return"] <= 1
     assert (
         rep["tracked_to_end"] in (0.0, 1.0)
