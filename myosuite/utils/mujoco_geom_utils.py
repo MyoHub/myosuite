@@ -74,7 +74,11 @@ def refresh_geom_derived_fields(
 
 
 def _recompute_statistics(model: mujoco.MjModel, data: mujoco.MjData) -> None:
-    """Recompute ``model.stat`` from ``model`` and ``qpos0`` ``data``."""
+    """Recompute scene statistics from scratch data after mj_setConst."""
+    # mj_setConst leaves the scratch transforms at the spring pose.
+    if not np.array_equal(data.qpos, model.qpos0):
+        data.qpos[:] = model.qpos0
+        mujoco.mj_kinematics(model, data)
     minval = mujoco.mjMINVAL
     if model.nv > 0:
         diag_idx = model.M_rowadr + model.M_rownnz - 1
