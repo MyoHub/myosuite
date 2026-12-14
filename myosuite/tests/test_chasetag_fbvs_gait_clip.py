@@ -220,3 +220,44 @@ def test_default_weights_keep_obs_and_score() -> None:
         if wa is not None:
             shaped |= any(wa[k] != wb[k] for k in wa)
     assert shaped, "the default weights should still add the shaping reward"
+
+
+@pytest.mark.parametrize("named", [True, False])
+def test_gait_velocity_column_order(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, named: bool
+) -> None:
+    import huggingface_hub
+
+    clip = tmp_path / "gait.npz"
+    monkeypatch.setattr(huggingface_hub, "hf_hub_download", lambda **_: str(clip))
+    game = make_env(ENV_ID)
+    try:
+        game.reset(seed=3)
+        env = game.unwrapped
+        model = env.model
+        ids = env._meta.jnt_ids["agent_0"]
+        qpos = env.data.qpos[None, : model.nq // 2].copy()
+        qvel = np.arange(model.nv // 2, dtype=float)[None, :]
+        if named:
+            names = [model.joint(j).name.removeprefix("a0_") for j in ids]
+            rates = qvel.copy()
+            velocity_names = names.copy()
+            right, left = names.index("knee_angle_r"), names.index("knee_angle_l")
+            velocity_names[right], velocity_names[left] = names[left], names[right]
+            a, b = model.jnt_dofadr[[ids[right], ids[left]]]
+            rates[:, [a, b]] = rates[:, [b, a]]
+            np.savez(
+                clip,
+                qpos=qpos,
+                qvel=rates,
+                joint_names=names,
+                qvel_names=velocity_names,
+                jnt_type=model.jnt_type[ids],
+            )
+        else:
+            np.savez(clip, qpos=qpos, qvel=qvel)
+        env._config._ensure_gait_clip()
+        np.testing.assert_array_equal(env._config._gait_qpos_local, qpos[:, 7:])
+        np.testing.assert_array_equal(env._config._gait_qvel_local, qvel[:, 6:])
+    finally:
+        game.close()

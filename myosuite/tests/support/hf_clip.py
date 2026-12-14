@@ -8,6 +8,8 @@ from __future__ import annotations
 
 import pathlib
 
+from myosuite.core.hf_io import pinned_revision
+
 CLIP_REPO_ID = "amathislab/musclemimic-retargeted"
 CLIP_FILENAME = "MyoFullBody/gmr/KIT/167/walking_medium06_poses.npz"
 
@@ -24,7 +26,10 @@ def resolve_walk_clip() -> pathlib.Path | None:
 
         path = pathlib.Path(
             hf_hub_download(
-                repo_id=CLIP_REPO_ID, filename=CLIP_FILENAME, repo_type="dataset"
+                repo_id=CLIP_REPO_ID,
+                filename=CLIP_FILENAME,
+                repo_type="dataset",
+                revision=pinned_revision(CLIP_REPO_ID),
             )
         )
     except Exception:  # noqa: BLE001 -- any download failure means the clip is unavailable

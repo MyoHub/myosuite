@@ -17,7 +17,7 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any
 
@@ -25,6 +25,11 @@ import mujoco
 import numpy as np
 
 from myosuite.core.multi_agent_config import MultiAgentTaskConfig
+from myosuite.core.trajectory_io import (
+    MotionClip,
+    expand_motion_clip_to_model,
+    load_motion_clip,
+)
 from myosuite.terms.multiplayer.chase_tag_vs_reward import CHASER_ID, RUNNER_ID
 
 
@@ -320,10 +325,10 @@ _SHARED_GAIT_HINGES = ("flex_extension", "lat_bending", "axial_rotation") + tupl
 
 def _gait_mapping(
     model: mujoco.MjModel,
-    names: list[str],
-    types: np.ndarray,
-    widths: tuple[int, int],
-) -> tuple[dict[str, list[int]], list[int] | slice]:
+    ids: list[int],
+    clip: MotionClip,
+    types: np.ndarray | None,
+) -> tuple[dict[str, list[int]], np.ndarray, np.ndarray]:
     """Match full agent state or the 25 shared hinges in a legacy gait clip."""
     from myosuite.core.model_names import resolve_model_names
     from myosuite.envs.myo.tasks.challenge.chase_tag_vs.chase_tag_vs_model import (
@@ -332,27 +337,62 @@ def _gait_mapping(
     from myosuite.physics.joint_coupling import JointCouplings
 
     prefix = _AGENT_PREFIXES[CHASER_ID]
-    ids = [i for i in range(model.njnt) if model.joint(i).name.startswith(prefix)]
-    target = [model.joint(i).name.removeprefix(prefix) for i in ids]
-    names = resolve_model_names(names, target, field_name="gait clip")
+    if clip.qpos is None or clip.qvel is None:
+        raise ValueError("The gait clip needs qpos and qvel.")
+    qpos, qvel = clip.qpos, clip.qvel
+    if not np.isfinite(qpos).all() or not np.isfinite(qvel).all():
+        raise ValueError("The gait clip needs finite qpos and qvel values.")
+    widths = (qpos.shape[1], qvel.shape[1])
     expected = (model.nq // 2, model.nv // 2)
+    error = (
+        f"Incompatible gait clip {widths} for full-body agent {expected}. "
+        "Use matching joint names, types and state widths or the legacy KIT gait."
+    )
+    if clip.qpos_joint_names is None and clip.qvel_joint_names is None:
+        # Positional clips must already match the complete agent layout.
+        if widths != expected or (
+            types is not None and not np.array_equal(types, model.jnt_type[ids])
+        ):
+            raise ValueError(error)
+        return {}, qpos[:, 7:], qvel[:, 6:]
+
+    target = [model.joint(i).name.removeprefix(prefix) for i in ids]
+    names = resolve_model_names(
+        clip.qpos_joint_names or [], target, field_name="gait clip qpos"
+    )
+    rates = resolve_model_names(
+        clip.qvel_joint_names or [], target, field_name="gait clip qvel"
+    )
+    if len(rates) != len(names) or set(rates) != set(names):
+        raise ValueError(error)
     if (
         widths == expected
         and names == target
         and np.array_equal(types, model.jnt_type[ids])
     ):
-        return {}, slice(None)
+        if rates != names:
+            # Resolve complete joint blocks against the first agent in the combined scene.
+            ordered = expand_motion_clip_to_model(
+                replace(
+                    clip,
+                    qpos_joint_names=[prefix + n for n in names],
+                    qvel_joint_names=[prefix + n for n in rates],
+                ),
+                model,
+            )
+            assert ordered.qvel is not None
+            start = model.jnt_dofadr[ids[0]]
+            qvel = ordered.qvel[:, start : start + expected[1]]
+        return {}, qpos[:, 7:], qvel[:, 6:]
 
-    error = (
-        f"Incompatible gait clip {widths} for full-body agent {expected}. "
-        "Use matching joint names, types and state widths or the legacy KIT gait."
-    )
     hinge = mujoco.mjtJoint.mjJNT_HINGE
     if not (
         expected == (125, 120)
         and widths == (89, 88)
         and len(names) == len(set(names)) == 83
         and names[0] == "root"
+        and rates[0] == "root"
+        and types is not None
         and types.shape == (83,)
         and types[0] == mujoco.mjtJoint.mjJNT_FREE
         and np.isin(types[1:], [hinge, mujoco.mjtJoint.mjJNT_SLIDE]).all()
@@ -375,7 +415,8 @@ def _gait_mapping(
     ):
         raise ValueError(error)
     # The source has a free root followed by one scalar per joint.
-    return selected, [j - 1 for j in source]
+    velocity = [rates.index(name) for name in _SHARED_GAIT_HINGES]
+    return selected, qpos[:, np.asarray(source) + 6], qvel[:, np.asarray(velocity) + 5]
 
 
 @dataclass
@@ -409,6 +450,9 @@ class ChaseTagVsFullbodySteeredTaskConfig(ChaseTagVsFullbodyTaskConfig):
     _gait_joint_ids: dict[str, list[int]] = field(
         default_factory=dict, init=False, repr=False, compare=False
     )
+    _agent_joint_ids: list[int] = field(
+        default_factory=list, init=False, repr=False, compare=False
+    )
     _model_cache: Any = field(default=None, init=False, repr=False, compare=False)
 
     def on_reset(
@@ -421,6 +465,7 @@ class ChaseTagVsFullbodySteeredTaskConfig(ChaseTagVsFullbodyTaskConfig):
         super().on_reset(model=model, data=data, meta=meta, np_random=np_random)
         if model is not None and model is not self._model_cache:
             self._model_cache = model
+            self._agent_joint_ids = meta.jnt_ids[CHASER_ID]
             self._gait_qpos_local = self._gait_qvel_local = None
 
     def _ensure_gait_clip(self) -> None:
@@ -429,7 +474,6 @@ class ChaseTagVsFullbodySteeredTaskConfig(ChaseTagVsFullbodyTaskConfig):
         from huggingface_hub import hf_hub_download
 
         from myosuite.core.hf_io import pinned_revision
-        from myosuite.core.trajectory_io import read_npz_names
 
         path = Path(
             hf_hub_download(
@@ -439,33 +483,14 @@ class ChaseTagVsFullbodySteeredTaskConfig(ChaseTagVsFullbodyTaskConfig):
                 revision=pinned_revision(self.gait_clip_repo),
             )
         )
+        model = self._model_cache
+        clip = load_motion_clip(path, model.nq // 2, model.nv // 2)
         with np.load(path, allow_pickle=False) as npz:
-            if not {"qpos", "qvel", "joint_names", "jnt_type"}.issubset(npz.files):
-                raise ValueError(
-                    "The gait clip needs qpos, qvel, joint_names and jnt_type."
-                )
-            qpos = np.asarray(npz["qpos"], dtype=np.float64)
-            qvel = np.asarray(npz["qvel"], dtype=np.float64)
-            if (
-                qpos.ndim != 2
-                or qvel.ndim != 2
-                or not len(qpos)
-                or len(qpos) != len(qvel)
-            ):
-                raise ValueError(
-                    "The gait clip needs matching, nonempty qpos and qvel frames."
-                )
-            if not np.isfinite(qpos).all() or not np.isfinite(qvel).all():
-                raise ValueError("The gait clip needs finite qpos and qvel values.")
-            self._gait_joint_ids, columns = _gait_mapping(
-                self._model_cache,
-                read_npz_names(npz, "joint_names"),
-                npz["jnt_type"],
-                (qpos.shape[1], qvel.shape[1]),
-            )
-        self._gait_qpos_local = qpos[:, 7:][:, columns]
-        self._gait_qvel_local = qvel[:, 6:][:, columns]
-        self._gait_T = int(qpos.shape[0])
+            types = npz.get("jnt_type")
+        self._gait_joint_ids, self._gait_qpos_local, self._gait_qvel_local = (
+            _gait_mapping(model, self._agent_joint_ids, clip, types)
+        )
+        self._gait_T = len(self._gait_qpos_local)
 
     def compute_reward(
         self,
