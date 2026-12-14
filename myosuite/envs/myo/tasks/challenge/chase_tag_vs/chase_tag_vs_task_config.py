@@ -348,11 +348,12 @@ def _gait_mapping(
         f"Incompatible gait clip {widths} for full-body agent {expected}. "
         "Use matching joint names, types and state widths or the legacy KIT gait."
     )
+    same_layout = widths == expected and (
+        types is None or np.array_equal(types, model.jnt_type[ids])
+    )
     if clip.qpos_joint_names is None and clip.qvel_joint_names is None:
         # Positional clips must already match the complete agent layout.
-        if widths != expected or (
-            types is not None and not np.array_equal(types, model.jnt_type[ids])
-        ):
+        if not same_layout:
             raise ValueError(error)
         return {}, qpos[:, 7:], qvel[:, 6:]
 
@@ -365,11 +366,7 @@ def _gait_mapping(
     )
     if len(rates) != len(names) or set(rates) != set(names):
         raise ValueError(error)
-    if (
-        widths == expected
-        and names == target
-        and np.array_equal(types, model.jnt_type[ids])
-    ):
+    if same_layout and names == target:
         if rates != names:
             # Resolve complete joint blocks against the first agent in the combined scene.
             ordered = expand_motion_clip_to_model(

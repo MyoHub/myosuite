@@ -222,9 +222,9 @@ def test_default_weights_keep_obs_and_score() -> None:
     assert shaped, "the default weights should still add the shaping reward"
 
 
-@pytest.mark.parametrize("named", [True, False])
+@pytest.mark.parametrize("layout", ["swapped", "named", "positional"])
 def test_gait_velocity_column_order(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, named: bool
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, layout: str
 ) -> None:
     import huggingface_hub
 
@@ -238,8 +238,8 @@ def test_gait_velocity_column_order(
         ids = env._meta.jnt_ids["agent_0"]
         qpos = env.data.qpos[None, : model.nq // 2].copy()
         qvel = np.arange(model.nv // 2, dtype=float)[None, :]
-        if named:
-            names = [model.joint(j).name.removeprefix("a0_") for j in ids]
+        names = [model.joint(j).name.removeprefix("a0_") for j in ids]
+        if layout == "swapped":
             rates = qvel.copy()
             velocity_names = names.copy()
             right, left = names.index("knee_angle_r"), names.index("knee_angle_l")
@@ -254,6 +254,8 @@ def test_gait_velocity_column_order(
                 qvel_names=velocity_names,
                 jnt_type=model.jnt_type[ids],
             )
+        elif layout == "named":
+            np.savez(clip, qpos=qpos, qvel=qvel, joint_names=names)
         else:
             np.savez(clip, qpos=qpos, qvel=qvel)
         env._config._ensure_gait_clip()
