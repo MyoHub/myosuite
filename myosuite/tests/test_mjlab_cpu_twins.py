@@ -46,6 +46,7 @@ from myosuite.envs.myo.tasks.basic.leg.reach import LegReachEnvV0  # noqa: E402
 from myosuite.envs.myo.tasks.basic.leg.walk import LegWalkEnvV0  # noqa: E402
 from myosuite import make_env  # noqa: E402
 from myosuite.tests.support.joint_couplings import (  # noqa: E402
+    joint_equality_count,
     joint_equality_residuals,
 )
 
@@ -734,11 +735,6 @@ COUPLED_TWIN_IDS = (
 _TWIN_COUPLING_ATOL = 1e-5
 
 
-def _joint_equality_count(model: mujoco.MjModel) -> int:
-    active = (model.eq_type == mujoco.mjtEq.mjEQ_JOINT) & (model.eq_active0 != 0)
-    return int(active.sum())
-
-
 @pytest.mark.parametrize("env_id", COUPLED_TWIN_IDS)
 def test_twin_resets_on_the_joint_couplings(env_id: str) -> None:
     """Every env of the twin starts on the joint couplings, as the CPU env does.
@@ -761,9 +757,7 @@ def test_twin_resets_on_the_joint_couplings(env_id: str) -> None:
         mj.reset()
         qpos = mj.sim.data.qpos[:].cpu().numpy().astype(np.float64)
         qvel = mj.sim.data.qvel[:].cpu().numpy().astype(np.float64)
-        assert _joint_equality_count(mj.sim.mj_model) == _joint_equality_count(
-            cpu.model
-        )
+        assert joint_equality_count(mj.sim.mj_model) == joint_equality_count(cpu.model)
         for i in range(cfg.scene.num_envs):
             pos, vel = joint_equality_residuals(mj.sim.mj_model, qpos[i], qvel[i])
             worst = (np.abs(pos).max(), np.abs(vel).max())
@@ -827,7 +821,7 @@ def test_every_coupled_twin_is_listed() -> None:
         ):
             continue
         env = make_env(env_id)
-        if _joint_equality_count(env.unwrapped.model):
+        if joint_equality_count(env.unwrapped.model):
             unlisted.append(env_id)
         env.close()
     assert not unlisted, unlisted

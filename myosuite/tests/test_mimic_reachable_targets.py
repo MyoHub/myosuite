@@ -17,7 +17,10 @@ import numpy as np
 import pytest
 
 from myosuite import make_env
-from myosuite.tests.support.joint_couplings import joint_equality_residuals
+from myosuite.tests.support.joint_couplings import (
+    joint_equality_count,
+    joint_equality_residuals,
+)
 from myosuite.utils import gym
 
 pytestmark = pytest.mark.tier1
@@ -92,9 +95,7 @@ def test_a_posture_on_the_couplings_matches_every_target(mimic: gym.Env) -> None
     m = u.model
     limited = np.flatnonzero((m.jnt_limited != 0) & np.isin(m.jnt_type, (2, 3)))
     adr = m.jnt_qposadr[limited]
-    n_couplings = np.count_nonzero(
-        (m.eq_type == mujoco.mjtEq.mjEQ_JOINT) & m.eq_active0
-    )
+    n_couplings = joint_equality_count(m)
     for seed in _SEEDS:
         mimic.reset(seed=seed)
         posture = u._target_qpos[u._target_index]
