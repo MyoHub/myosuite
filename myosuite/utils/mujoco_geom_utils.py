@@ -91,7 +91,7 @@ def _recompute_statistics(model: mujoco.MjModel, data: mujoco.MjData) -> None:
         model.stat.meanmass = max(minval, float(np.mean(model.body_mass[1:])))
         radii = np.full(model.nbody, 1e-5)
         bodies = model.geom_bodyid[bounded]
-        offsets = model.geom_pos[bounded] - model.body_ipos[bodies]
+        offsets = data.geom_xpos[bounded] - data.xipos[bodies]
         distances = np.linalg.norm(offsets, axis=1) + model.geom_rbound[bounded]
         np.maximum.at(radii, bodies, distances)
         # A joint contributes to the radius of both connected bodies.

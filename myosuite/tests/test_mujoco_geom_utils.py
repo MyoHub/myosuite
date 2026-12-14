@@ -315,3 +315,24 @@ def test_refresh_uses_reference_pose_for_statistics() -> None:
         np.testing.assert_allclose(
             getattr(model.stat, name), getattr(ref.stat, name), rtol=1e-12, atol=1e-12
         )
+
+
+def test_refresh_respects_coincident_frames() -> None:
+    spec = mujoco.MjSpec.from_string("""
+        <mujoco><worldbody>
+          <body name="link">
+            <freejoint/>
+            <inertial pos="0 0 0" mass="1" diaginertia="0.1 0.1 0.1"/>
+            <geom name="ball" pos="5e-7 0 0" size="0.02"/>
+          </body>
+        </worldbody></mujoco>
+    """)
+    model = spec.compile()
+    model.geom("ball").size[0] = 0.1
+    refresh_geom_derived_fields(model, spec, [model.body("link").id])
+    spec.geom("ball").size[0] = 0.1
+    ref = spec.compile()
+    for name in ("meansize", "extent"):
+        assert getattr(model.stat, name) == pytest.approx(
+            getattr(ref.stat, name), rel=1e-12, abs=1e-12
+        )
