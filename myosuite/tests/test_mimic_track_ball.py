@@ -140,7 +140,7 @@ def test_ball_score_is_angular_and_sign_invariant(
     )
 
 
-@pytest.mark.parametrize("corrupt", ["width", "zero", "nan"])
+@pytest.mark.parametrize("corrupt", ["width", "zero", "nan", "overflow"])
 def test_reject_malformed_ball(
     model: mujoco.MjModel, tmp_path: Path, corrupt: str
 ) -> None:
@@ -151,7 +151,7 @@ def test_reject_malformed_ball(
         types[1] = mujoco.mjtJoint.mjJNT_HINGE
         q = q[:, [0, 1, 2, 3, 4, 5, 6, 7, 11]]
     else:
-        q[0, 7:11] = 0.0 if corrupt == "zero" else np.nan
+        q[0, 7:11] = {"zero": 0.0, "nan": np.nan, "overflow": 1e200}[corrupt]
     np.savez(
         path,
         frequency=50.0,
@@ -159,7 +159,7 @@ def test_reject_malformed_ball(
         jnt_type=types,
         qpos=q,
     )
-    with pytest.raises(ValueError, match="shoulder"):
+    with np.errstate(over="raise"), pytest.raises(ValueError, match="shoulder"):
         motion.load_clip(str(path), ModelInfo(model), root_offset(model))
 
 
@@ -229,7 +229,7 @@ def test_half_turn_sign_and_invalid_root(
         positive["reset_qpos"][2, 7:11], _quat(1, 1.0), atol=1e-7
     )
     q[0, 3:7] = 0
-    with pytest.raises(ValueError, match="invalid quaternion for root"):
+    with pytest.raises(ValueError, match="root quaternion at frame 0"):
         frames()
 
 

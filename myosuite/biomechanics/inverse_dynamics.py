@@ -28,6 +28,8 @@ from dataclasses import dataclass
 
 import mujoco
 import numpy as np
+
+from myosuite.core.trajectory_io import _quaternion_norms
 from scipy import signal
 
 from myosuite.physics.joint_coupling import JointCouplings, project_joint_couplings
@@ -61,20 +63,6 @@ def _quaternion_addresses(model: mujoco.MjModel) -> list[int]:
         for j in range(model.njnt)
         if types[j] in (free, ball)
     ]
-
-
-def _quaternion_norms(qpos: np.ndarray, address: int, name: str = "qpos") -> np.ndarray:
-    """Norms ``(T, 1)`` of valid rotations, with the first invalid frame identified."""
-    with np.errstate(over="ignore", under="ignore"):
-        norms = np.linalg.norm(qpos[:, address : address + 4], axis=1, keepdims=True)
-    invalid = ~np.isfinite(norms[:, 0]) | (norms[:, 0] < mujoco.mjMINVAL)
-    if invalid.any():
-        frame = int(np.flatnonzero(invalid)[0])
-        raise ValueError(
-            f"{name} quaternion at frame {frame}, qpos address {address} must have "
-            f"a finite norm >= {mujoco.mjMINVAL:g}; got {norms[frame, 0]:g}"
-        )
-    return norms
 
 
 def clip_kinematics(

@@ -50,6 +50,7 @@ from myosuite.core.model_names import resolve_model_names
 from myosuite.core.trajectory_io import (
     MotionClip,
     _frame_velocities,
+    _quaternion_norms,
     expand_motion_clip_to_model,
 )
 from myosuite.physics.joint_coupling import project_joint_couplings
@@ -120,9 +121,7 @@ def load_clip(
     def normalized(quat: np.ndarray, name: str) -> np.ndarray:
         if quat.ndim != 2 or quat.shape[1] != 4:
             raise ValueError(f"{path}: invalid quaternion for {name}")
-        norm = np.linalg.norm(quat, axis=1, keepdims=True)
-        if not np.isfinite(norm).all() or np.any(norm < mujoco.mjMINVAL):
-            raise ValueError(f"{path}: invalid quaternion for {name}")
+        norm = _quaternion_norms(quat, 0, f"{path}: {name}")
         # At exactly pi, the first nonzero axis component breaks the sign tie.
         first = quat[np.arange(len(quat)), (quat != 0).argmax(axis=1)]
         return quat / np.where(first[:, None] < 0, -norm, norm)
