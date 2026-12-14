@@ -47,6 +47,11 @@ import mujoco
 import numpy as np
 
 from myosuite.core.model_names import resolve_model_names
+from myosuite.core.trajectory_io import (
+    MotionClip,
+    _frame_velocities,
+    expand_motion_clip_to_model,
+)
 from myosuite.physics.joint_coupling import project_joint_couplings
 from myosuite.terms import mimic_track as mt
 from myosuite.utils.mujoco_joint_utils import joint_qpos_width
@@ -107,7 +112,9 @@ def load_clip(
     missing = [n for n in info.indep_names if n not in names]
     if missing:
         raise ValueError(f"{path}: no data for joints {missing}")
-    widths = {info.m.joint(j).name: joint_qpos_width(info.m, j) for j in info.indep_ids}
+    widths = {
+        info.m.joint(j).name: joint_qpos_width(info.m, j) for j in range(info.m.njnt)
+    }
 
     def normalized(quat: np.ndarray, name: str) -> np.ndarray:
         if quat.ndim != 2 or quat.shape[1] != 4:
@@ -120,18 +127,26 @@ def load_clip(
         return quat / np.where(first[:, None] < 0, -norm, norm)
 
     def independent(q: np.ndarray, spans: list[int]) -> np.ndarray:
-        offsets = np.cumsum([0, *spans])
-        if q.ndim != 2 or q.shape[1] != offsets[-1]:
+        if q.ndim != 2 or q.shape[1] != sum(spans):
             raise ValueError(
-                f"{path}: expected {offsets[-1]} joint columns, got {q.shape}"
+                f"{path}: expected {sum(spans)} joint columns, got {q.shape}"
             )
-        cols = []
-        for name in info.indep_names:
-            index = names.index(name)
-            if spans[index] != widths[name]:
+        for name, span in zip(names, spans):
+            if name in widths and span != widths[name]:
                 raise ValueError(f"{path}: wrong coordinate count for {name}")
-            cols.extend(range(offsets[index], offsets[index + 1]))
-        out = q[:, cols]
+
+        # Tracking clips may include extra joints from the source scene.
+        selected = [name for name in names if name in widths]
+        if len(selected) != len(names):
+            q = q[:, np.repeat([name in widths for name in names], spans)]
+        clip = MotionClip(
+            qpos=q,
+            qvel=None,
+            site_xpos=None,
+            site_names=None,
+            qpos_joint_names=selected,
+        )
+        out = expand_motion_clip_to_model(clip, info.m).qpos[:, info.indep_qadr]
         for ball in info.ball_joints:
             start = np.searchsorted(info.indep_qadr, info.m.jnt_qposadr[ball])
             out[:, start : start + 4] = normalized(
@@ -153,14 +168,13 @@ def load_clip(
             independent(q, spans),
         )
     free = int(mujoco.mjtJoint.mjJNT_FREE)
-    spans[0] = QPOS_WIDTH[free]
     if "jnt_type" in data.files:
         types = data["jnt_type"]
         if len(types) != len(names):
             raise ValueError(f"{path}: joint_names and jnt_type differ in length")
         spans = [QPOS_WIDTH[int(t)] for t in types]
     qpos = np.asarray(data["qpos"], np.float64)
-    if names[0] != info.root_joint_name or spans[0] != QPOS_WIDTH[free]:
+    if not names or names[0] != info.root_joint_name or spans[0] != QPOS_WIDTH[free]:
         raise ValueError(f"{path}: the first joint must be the root free joint")
     if "split_points" in data.files and len(data["split_points"]) != 2:
         raise ValueError(f"{path}: several trajectories in one file")
@@ -220,11 +234,8 @@ def _process_clip(
     j = source[i0] * (1 - a) + source[i0 + 1] * a
     quat = _slerp(quat[i0], quat[i0 + 1], a[:, 0])
     R = mt.quat_to_mat(np, quat)
-    v, w = _gradient(p, dt), _angular_velocity(R, dt)
-    w_body = (R.swapaxes(-1, -2) @ w[..., None])[..., 0]
 
     qpos = np.tile(m.qpos0, (n, 1))
-    qvel = np.zeros((n, m.nv))
     qpos[:, info.root_qadr : info.root_qadr + 3] = p
     qpos[:, info.root_qadr + 3 : info.root_qadr + 7] = quat
     qpos[:, info.indep_qadr] = j
@@ -248,13 +259,14 @@ def _process_clip(
                 m.qpos0[start : start + 4], q[outside], limit / angle[outside]
             )
     if info.ball_joints:
-        for k in range(n):
-            lo, hi = max(k - 1, 0), min(k + 1, n - 1)
-            mujoco.mj_differentiatePos(m, qvel[k], (hi - lo) * dt, qpos[lo], qpos[hi])
+        qvel = _frame_velocities(m, qpos, dt)
     else:
+        v, w = _gradient(p, dt), _angular_velocity(R, dt)
+        w_body = (R.swapaxes(-1, -2) @ w[..., None])[..., 0]
+        qvel = np.zeros((n, m.nv))
         qvel[:, info.indep_dadr] = _gradient(j, dt)
-    qvel[:, info.root_dadr : info.root_dadr + 3] = v
-    qvel[:, info.root_dadr + 3 : info.root_dadr + 6] = w_body
+        qvel[:, info.root_dadr : info.root_dadr + 3] = v
+        qvel[:, info.root_dadr + 3 : info.root_dadr + 6] = w_body
     reset_qvel = qvel.copy()
     project_joint_couplings(info.couplings, qpos, qvel)
     project_joint_couplings(info.couplings, reset_qpos, reset_qvel)
@@ -275,7 +287,7 @@ def _process_clip(
     W = cvel[..., :3]
     V = cvel[..., 3:] + np.cross(W, P - com)
     rpos, rangles, rvel = mt.relative_sites(np, P, Rb, V, W)
-    root_qvel = np.concatenate((v, w_body), -1)
+    root_qvel = qvel[:, info.root_dadr : info.root_dadr + 6]
     out = {
         "root_pos": p,
         "root_rot": R,
@@ -470,6 +482,7 @@ def _motion_key(
         for obj in (
             ModelInfo,
             resolve_model_names,
+            expand_motion_clip_to_model,
             joint_qpos_width,
             project_joint_couplings,
             mt.relative_sites,

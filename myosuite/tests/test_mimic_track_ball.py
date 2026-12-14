@@ -164,6 +164,34 @@ def test_reject_malformed_ball(
 
 
 @pytest.mark.parametrize("canonical", [False, True])
+def test_reject_duplicate_joint(
+    model: mujoco.MjModel, tmp_path: Path, canonical: bool
+) -> None:
+    path = tmp_path / "duplicate.npz"
+    q = np.tile(model.qpos0, (2, 1))
+    names = ["elbow", "shoulder", "shoulder"]
+    joints = np.column_stack((q[:, 11], q[:, 7:11], np.tile(_quat(1, 0.4), (2, 1))))
+    if canonical:
+        np.savez(
+            path,
+            fps=50.0,
+            root_pos=q[:, :3],
+            root_quat=q[:, 3:7],
+            joint_names=names,
+            joint_pos=joints,
+        )
+    else:
+        np.savez(
+            path,
+            frequency=50.0,
+            joint_names=["root", *names],
+            qpos=np.column_stack((q[:, :7], joints)),
+        )
+    with pytest.raises(ValueError, match="repeat.*shoulder"):
+        motion.load_clip(str(path), ModelInfo(model), root_offset(model))
+
+
+@pytest.mark.parametrize("canonical", [False, True])
 def test_half_turn_sign_and_invalid_root(
     model: mujoco.MjModel, tmp_path: Path, canonical: bool
 ) -> None:
@@ -203,3 +231,28 @@ def test_half_turn_sign_and_invalid_root(
     q[0, 3:7] = 0
     with pytest.raises(ValueError, match="invalid quaternion for root"):
         frames()
+
+
+def test_fast_rotation_keeps_direction(model: mujoco.MjModel, tmp_path: Path) -> None:
+    model.joint("shoulder").range[1] = 2.0
+    q = np.tile(model.qpos0, (3, 1))
+    for row, angle in zip(q, (-1.6, 0.0, 1.6)):
+        mujoco.mju_mulQuat(row[7:11], _quat(2, 0.3), _quat(0, angle))
+        mujoco.mju_mulQuat(row[3:7], _quat(1, 0.7), _quat(2, -angle))
+    q[:, 0] = [-0.02, 0.0, 0.02]
+    path = tmp_path / "fast.npz"
+    np.savez(
+        path,
+        frequency=50.0,
+        joint_names=["root", "shoulder", "elbow"],
+        jnt_type=model.jnt_type,
+        qpos=q,
+    )
+    frames = motion.build_motion_lib([str(path)], model, ("pelvis", "arm"), 0.02).frames
+    # Each interval covers 1.6 rad. The two intervals together exceed pi.
+    np.testing.assert_allclose(frames["joint_vel"], [[80, 0, 0, 0]] * 3, atol=1e-7)
+    np.testing.assert_allclose(
+        frames["root_qvel"], [[1, 0, 0, 0, 0, -80]] * 3, atol=1e-7
+    )
+    np.testing.assert_array_equal(frames["reset_qvel"][:, 6:], frames["joint_vel"])
+    np.testing.assert_array_equal(frames["reset_qvel"][:, :6], frames["root_qvel"])

@@ -527,6 +527,22 @@ __all__ = [
 ]
 
 
+def _frame_velocities(model: Any, qpos: np.ndarray, dt: float) -> np.ndarray:
+    """Average adjacent MuJoCo velocities, using one interval at each endpoint."""
+    import mujoco  # noqa: PLC0415
+
+    qvel = np.zeros((len(qpos), model.nv))
+    if len(qpos) > 1:
+        # Differentiate each interval before averaging so a two-frame turn
+        # greater than pi cannot reverse the local angular velocity.
+        step = np.empty((len(qpos) - 1, model.nv))
+        for t in range(len(step)):
+            mujoco.mj_differentiatePos(model, step[t], dt, qpos[t], qpos[t + 1])
+        qvel[0], qvel[-1] = step[0], step[-1]
+        qvel[1:-1] = 0.5 * (step[:-1] + step[1:])
+    return qvel
+
+
 def motion_clip_from_states(
     model: Any,
     qpos: np.ndarray,
@@ -558,13 +574,7 @@ def motion_clip_from_states(
         qpos = qpos_f64.copy()
         qvel = np.asarray(original_qvel, dtype=float).copy()
     else:
-        step = np.zeros((max(len(qpos_f64) - 1, 0), model.nv))
-        for t in range(len(qpos_f64) - 1):
-            mujoco.mj_differentiatePos(model, step[t], dt, qpos_f64[t], qpos_f64[t + 1])
-        qvel = np.zeros((len(qpos_f64), model.nv))
-        if len(qpos_f64) > 1:
-            qvel[0], qvel[-1] = step[0], step[-1]
-            qvel[1:-1] = 0.5 * (step[:-1] + step[1:])
+        qvel = _frame_velocities(model, qpos_f64, dt)
         qpos = qpos_f64.astype(np.float32).astype(float)
         qvel = qvel.astype(np.float32).astype(float)
     ids = [mujoco.mj_name2id(model, mujoco.mjtObj.mjOBJ_SITE, n) for n in sites]
