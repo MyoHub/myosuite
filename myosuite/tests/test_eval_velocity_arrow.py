@@ -24,6 +24,7 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 
 
 def _eval_script() -> Any:
+    pytest.importorskip("tyro")
     spec = importlib.util.spec_from_file_location(
         "eval_mjlab_policy", REPO_ROOT / "scripts" / "eval_mjlab_policy.py"
     )
