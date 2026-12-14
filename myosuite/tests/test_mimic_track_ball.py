@@ -161,3 +161,45 @@ def test_reject_malformed_ball(
     )
     with pytest.raises(ValueError, match="shoulder"):
         motion.load_clip(str(path), ModelInfo(model), root_offset(model))
+
+
+@pytest.mark.parametrize("canonical", [False, True])
+def test_half_turn_sign_and_invalid_root(
+    model: mujoco.MjModel, tmp_path: Path, canonical: bool
+) -> None:
+    path = tmp_path / "clip.npz"
+    q = np.tile(model.qpos0, (2, 1))
+
+    def frames() -> dict[str, np.ndarray]:
+        if canonical:
+            np.savez(
+                path,
+                fps=50.0,
+                root_pos=q[:, :3],
+                root_quat=q[:, 3:7],
+                joint_names=["shoulder", "elbow"],
+                joint_pos=q[:, 7:],
+            )
+        else:
+            np.savez(
+                path,
+                frequency=50.0,
+                joint_names=["root", "shoulder", "elbow"],
+                qpos=q,
+            )
+        return motion.build_motion_lib(
+            [str(path)], model, ("pelvis", "arm"), 0.01, cache_dir=tmp_path / "cache"
+        ).frames
+
+    q[1, 7:11] = [0, 0, 1, 0]
+    positive = frames()
+    q[1, 7:11] *= -1
+    negative = frames()
+    for field in ("reset_qpos", "joint_pos", "joint_vel"):
+        np.testing.assert_array_equal(positive[field], negative[field])
+    np.testing.assert_allclose(
+        positive["reset_qpos"][2, 7:11], _quat(1, 1.0), atol=1e-7
+    )
+    q[0, 3:7] = 0
+    with pytest.raises(ValueError, match="invalid quaternion for root"):
+        frames()

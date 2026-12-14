@@ -109,6 +109,16 @@ def load_clip(
         raise ValueError(f"{path}: no data for joints {missing}")
     widths = {info.m.joint(j).name: joint_qpos_width(info.m, j) for j in info.indep_ids}
 
+    def normalized(quat: np.ndarray, name: str) -> np.ndarray:
+        if quat.ndim != 2 or quat.shape[1] != 4:
+            raise ValueError(f"{path}: invalid quaternion for {name}")
+        norm = np.linalg.norm(quat, axis=1, keepdims=True)
+        if not np.isfinite(norm).all() or np.any(norm < mujoco.mjMINVAL):
+            raise ValueError(f"{path}: invalid quaternion for {name}")
+        # At exactly pi, the first nonzero axis component breaks the sign tie.
+        first = quat[np.arange(len(quat)), (quat != 0).argmax(axis=1)]
+        return quat / np.where(first[:, None] < 0, -norm, norm)
+
     def independent(q: np.ndarray, spans: list[int]) -> np.ndarray:
         offsets = np.cumsum([0, *spans])
         if q.ndim != 2 or q.shape[1] != offsets[-1]:
@@ -124,20 +134,18 @@ def load_clip(
         out = q[:, cols]
         for ball in info.ball_joints:
             start = np.searchsorted(info.indep_qadr, info.m.jnt_qposadr[ball])
-            quat = out[:, start : start + 4]
-            norm = np.linalg.norm(quat, axis=1, keepdims=True)
-            if not np.isfinite(norm).all() or np.any(norm < mujoco.mjMINVAL):
-                raise ValueError(
-                    f"{path}: invalid quaternion for {info.m.joint(ball).name}"
-                )
-            quat /= norm
-            quat[quat[:, 0] < 0] *= -1
+            out[:, start : start + 4] = normalized(
+                out[:, start : start + 4], info.m.joint(ball).name
+            )
         return out
 
     spans = [widths.get(name, 1) for name in names]
     if "qpos" not in data.files:
         q = np.asarray(data["joint_pos"], np.float64)
-        R = mt.quat_to_mat(np, np.asarray(data["root_quat"], np.float64)) @ R_off.T
+        quat = normalized(
+            np.asarray(data["root_quat"], np.float64), info.root_joint_name
+        )
+        R = mt.quat_to_mat(np, quat) @ R_off.T
         return (
             float(data["fps"]),
             np.asarray(data["root_pos"], np.float64),
@@ -156,11 +164,10 @@ def load_clip(
         raise ValueError(f"{path}: the first joint must be the root free joint")
     if "split_points" in data.files and len(data["split_points"]) != 2:
         raise ValueError(f"{path}: several trajectories in one file")
-    quat = qpos[:, 3:7] / np.linalg.norm(qpos[:, 3:7], axis=-1, keepdims=True)
     return (
         float(data["frequency"]),
         qpos[:, :3].copy(),
-        np.where(quat[:, :1] < 0, -quat, quat),
+        normalized(qpos[:, 3:7], info.root_joint_name),
         independent(qpos, spans),
     )
 
