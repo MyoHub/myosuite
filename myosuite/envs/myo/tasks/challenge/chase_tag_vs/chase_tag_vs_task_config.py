@@ -358,11 +358,17 @@ def _gait_mapping(
         return {}, qpos[:, 7:], qvel[:, 6:]
 
     target = [model.joint(i).name.removeprefix(prefix) for i in ids]
+    # A full field without names follows model order independently of the other.
+    positional = target if same_layout else []
     names = resolve_model_names(
-        clip.qpos_joint_names or [], target, field_name="gait clip qpos"
+        positional if clip.qpos_joint_names is None else clip.qpos_joint_names,
+        target,
+        field_name="gait clip qpos",
     )
     rates = resolve_model_names(
-        clip.qvel_joint_names or [], target, field_name="gait clip qvel"
+        positional if clip.qvel_joint_names is None else clip.qvel_joint_names,
+        target,
+        field_name="gait clip qvel",
     )
     if len(rates) != len(names) or set(rates) != set(names):
         raise ValueError(error)

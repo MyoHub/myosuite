@@ -222,7 +222,9 @@ def test_default_weights_keep_obs_and_score() -> None:
     assert shaped, "the default weights should still add the shaping reward"
 
 
-@pytest.mark.parametrize("layout", ["swapped", "named", "positional"])
+@pytest.mark.parametrize(
+    "layout", ["swapped", "named", "positional", "qpos_names", "qvel_names"]
+)
 def test_gait_velocity_column_order(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, layout: str
 ) -> None:
@@ -254,6 +256,8 @@ def test_gait_velocity_column_order(
                 qvel_names=velocity_names,
                 jnt_type=model.jnt_type[ids],
             )
+        elif layout in ("qpos_names", "qvel_names"):
+            np.savez(clip, qpos=qpos, qvel=qvel, **{layout: names})
         elif layout == "named":
             np.savez(clip, qpos=qpos, qvel=qvel, joint_names=names)
         else:
