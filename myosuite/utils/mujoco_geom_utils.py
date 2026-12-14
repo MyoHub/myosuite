@@ -127,7 +127,7 @@ def _recompute_statistics(model: mujoco.MjModel, data: mujoco.MjData) -> None:
         radii = model.geom_rbound.copy()
         if planes.any():
             span = model.geom_size[planes, :2].max(axis=1)
-            radii[planes] = np.where(span > 0, 0.1 * span, 0.2 * model.stat.meansize)
+            radii[planes] = np.where(span > 0, 0.1 * span, 0.01)
         positions = data.geom_xpos[include]
         bounds = radii[include, None]
         pts_min.append(positions - bounds)

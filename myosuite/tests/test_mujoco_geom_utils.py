@@ -214,7 +214,7 @@ def test_explicit_inertia_scales_without_cumulative_drift(full_inertia: bool) ->
             )
 
 
-@pytest.mark.parametrize("span", [1, 10])
+@pytest.mark.parametrize("span", [0, 1, 10])
 def test_statistics_include_joint_offsets_and_plane_span(span: int) -> None:
     xml = f"""
     <mujoco>
