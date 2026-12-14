@@ -262,3 +262,35 @@ def test_refresh_honours_minimum_extent() -> None:
     refresh_geom_derived_fields(model, spec, [model.body("link").id])
     spec.geom("ball").size[0] = 0.05
     assert model.stat.extent == pytest.approx(spec.compile().stat.extent, abs=1e-12)
+
+
+@pytest.mark.parametrize(
+    "scene",
+    [
+        '<geom type="plane" size="0 0 0.1" pos="0 0 -0.1"/>'
+        '<geom type="plane" size="0 0 0.1" pos="0 0 0.1"/>',
+        '<geom type="hfield" hfield="ground" pos="0 0 -1"/>',
+        '<camera pos="0 0 8"/><light pos="0 5 0"/>',
+    ],
+)
+def test_refresh_accounts_for_parent_joint_bounds(scene: str) -> None:
+    spec = mujoco.MjSpec.from_string(f"""
+        <mujoco>
+          <asset><hfield name="ground" nrow="2" ncol="2" size="2 1 0.1 0.1"/></asset>
+          <worldbody>
+            {scene}
+            <body name="base"><freejoint/><geom name="ball" size="0.02" mass="1"/>
+              <body><joint pos="0.12 0 0"/><geom size="0.08"/></body>
+            </body>
+          </worldbody>
+        </mujoco>
+    """)
+    model = spec.compile()
+    model.geom("ball").size[0] = 0.08
+    refresh_geom_derived_fields(model, spec, [model.body("base").id])
+    spec.geom("ball").size[0] = 0.08
+    ref = spec.compile()
+    for name in ("extent", "center", "meansize"):
+        np.testing.assert_allclose(
+            getattr(model.stat, name), getattr(ref.stat, name), rtol=1e-12, atol=1e-12
+        )
