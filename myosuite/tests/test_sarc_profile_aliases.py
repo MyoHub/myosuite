@@ -227,3 +227,42 @@ def test_sarcopenia_75_on_mjlab_twin_03() -> None:
         mj_base.close()
         mj_direct.close()
         mj_alias.close()
+
+
+@pytest.mark.parametrize(
+    "alias, base_id",
+    [
+        ("myoSarcTorsoPoseFixed-v0", "myoTorsoPoseFixed-v0"),
+        ("myoSarcFingerPoseFixed-v0", "myoFingerPoseFixed-v0"),
+    ],
+)
+def test_myosarc_alias_keeps_wrapper_for_tasks_without_profiles(
+    monkeypatch: pytest.MonkeyPatch, alias: str, base_id: str
+) -> None:
+    """With the profile available, tasks without subject models keep the sarcopenia wrapper."""
+    from myosuite.core import registry
+
+    monkeypatch.setattr(registry, "_has_myo_sim_subject_profile", lambda _: True)
+    assert not registry._task_supports_subject_profile(base_id)
+    with pytest.warns(DeprecationWarning, match="does not support subject profiles"):
+        config = registry._apply_deprecated_env_alias(EnvConfig(alias))
+    assert config == EnvConfig(base_id, features=["sarcopenia"])
+
+
+def test_myosarc_alias_uses_profile_for_supporting_tasks(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """With the profile available, tasks that build subject models get the profile."""
+    from myosuite.core import registry
+
+    monkeypatch.setattr(registry, "_has_myo_sim_subject_profile", lambda _: True)
+    assert registry._task_supports_subject_profile("myoLegWalk-v0")
+    with pytest.warns(DeprecationWarning, match="subject_profile='sarcopenia_75'"):
+        config = registry._apply_deprecated_env_alias(EnvConfig("myoSarcLegWalk-v0"))
+    assert config == EnvConfig("myoLegWalk-v0", subject_profile="sarcopenia_75")
+
+
+def test_explicit_profile_on_unsupported_task_stays_strict() -> None:
+    """An explicit subject_profile on a task without subject models still raises."""
+    with pytest.raises(NotImplementedError, match="no subject_profile"):
+        make_env(EnvConfig("myoTorsoPoseFixed-v0", subject_profile="sarcopenia_75"))

@@ -402,6 +402,28 @@ def _has_myo_sim_subject_profile(name: str) -> bool:
     return name in getattr(body_profiles, "SUBJECT_PROFILES", {})
 
 
+def _task_supports_subject_profile(env_id: str) -> bool:
+    """Return True if the task class registered as *env_id* accepts ``subject_profile``."""
+    entry = _ENV_REGISTRY.get(env_id)
+    entry_point = (
+        entry["entry_point"]
+        if entry is not None
+        else getattr(gym.registry.get(env_id), "entry_point", None)
+    )
+    if isinstance(entry_point, str):
+        module_name, _, attr = entry_point.partition(":")
+        try:
+            cls = getattr(importlib.import_module(module_name), attr)
+        except (ImportError, AttributeError):
+            return False
+    else:
+        cls = entry_point
+    return bool(
+        getattr(cls, "supports_subject_profile", False)
+        or getattr(cls, "supports_scales", False)
+    )
+
+
 def resolve_deprecated_env_alias(env_id: str) -> tuple[str, str] | None:
     """Resolve a deprecated non-challenge condition env ID to ``(base_id, target)``.
 
@@ -440,13 +462,18 @@ def _apply_deprecated_env_alias(config: EnvConfig) -> EnvConfig:
     base_id, target = alias
     if target.startswith("subject_profile:"):
         profile = target.split(":", 1)[1]
-        has_profile = _has_myo_sim_subject_profile(profile)
-        guidance = (
-            "For tasks that support subject profiles, use "
-            f"make_env(EnvConfig({base_id!r}, subject_profile={profile!r})). "
-            if has_profile
-            else f"The {profile!r} profile is unavailable. "
-        )
+        # tasks that cannot build a subject model keep the legacy sarcopenia wrapper
+        profile_available = _has_myo_sim_subject_profile(profile)
+        has_profile = profile_available and _task_supports_subject_profile(base_id)
+        if has_profile:
+            guidance = (
+                "For the literature-based ageing profile, use "
+                f"make_env(EnvConfig({base_id!r}, subject_profile={profile!r})). "
+            )
+        elif profile_available:
+            guidance = f"{base_id!r} does not support subject profiles. "
+        else:
+            guidance = f"The {profile!r} profile is unavailable. "
         warnings.warn(
             f"Environment ID {config.env_id!r} is deprecated. {guidance}"
             "For the legacy uniform force reduction, use "
