@@ -163,6 +163,23 @@ def test_one_recipe_builds_the_bodies_of_each_source(sandbox: Path) -> None:
     assert masses[0] < masses[1] < masses[2]
 
 
+def test_unqualified_recipe_override_keeps_the_env_source(sandbox: Path) -> None:
+    """``model_recipe="finger"`` on an env of source ``a`` builds the bodies of ``a``."""
+    register_model_source(ModelSource("a", "fake_models_a", "fake_models_a"))
+    register_env(
+        "FakeFinger-v1",
+        _ENTRY_POINT,
+        model_source="a",
+        kwargs=dict(gym.spec("myoFingerReachFixed-v0").kwargs),
+    )
+    masses = []
+    for overrides in ({}, {"model_recipe": "finger"}):
+        env = make_env("FakeFinger-v1", **overrides)
+        masses.append(float(env.unwrapped.model.body_mass.sum()))
+        env.close()
+    assert masses[0] == pytest.approx(masses[1])
+
+
 def test_recipe_without_a_body_of_the_source_raises(sandbox: Path) -> None:
     """A recipe that reads the default models cannot serve another source."""
     register_model_source(ModelSource("a", "fake_models_a", "fake_models_a"))

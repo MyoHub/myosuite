@@ -535,6 +535,11 @@ def _make_cpu(config: EnvConfig, overrides: dict[str, Any]) -> Any:
             "backend='mjlab' for parallel envs."
         )
     kwargs = {**config.task_kwargs, **config.backend_options, **overrides}
+    recipe = kwargs.get("model_recipe")
+    source = _MODEL_SOURCE.get(config.env_id, DEFAULT_MODEL_SOURCE)
+    if isinstance(recipe, str) and ":" not in recipe and source != DEFAULT_MODEL_SOURCE:
+        # A recipe override stays on the model source the env is registered on.
+        kwargs["model_recipe"] = f"{source}:{recipe}"
     if config.max_episode_steps is not None:
         kwargs["max_episode_steps"] = config.max_episode_steps
     env = gym.make(config.env_id, **kwargs)
