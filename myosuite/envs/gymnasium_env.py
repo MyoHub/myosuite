@@ -545,7 +545,7 @@ class MyoGymnasiumEnv(gym.Env):
         Returns:
             Concatenated 1-D numpy array.
         """
-        return np.concatenate([np.atleast_1d(v).ravel() for v in obs_dict.values()])
+        return np.concatenate([np.asarray(v) for v in obs_dict.values()], axis=None)
 
     def _select_obs_keys(self, obs_dict: dict[str, Any]) -> dict[str, Any]:
         """Return the ``self.obs_keys`` entries of ``obs_dict``, in that order.
@@ -573,7 +573,7 @@ class MyoGymnasiumEnv(gym.Env):
             Concatenated 1-D numpy array, in ``obs_keys`` order.
         """
         selected = self._select_obs_keys(obs_dict).values()
-        return np.concatenate([np.atleast_1d(v).ravel() for v in selected])
+        return np.concatenate([np.asarray(v) for v in selected], axis=None)
 
     @staticmethod
     def _unbounded_obs_space(obs_dim: int) -> gym.spaces.Box:
