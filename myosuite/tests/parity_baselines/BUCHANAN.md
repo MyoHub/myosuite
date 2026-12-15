@@ -16,6 +16,8 @@ The test evaluates the Buchanan equation with the frozen float32 actions and the
 
 Each recording uses the CPU environments from dbfe9892, myo-sim 0.2.5, seed 42 and the MuJoCo version in its directory. The two engines are 3.11.0 and 3.14.0. The `glibc` and `svml` recordings use Ubuntu 24.04, Python 3.11.18 and NumPy 2.4.6. The `ucrt` recordings use Windows x86_64, Python 3.12.13 and NumPy 2.5.5.
 
+The `glibc` recordings use glibc 2.39. The `glibc243` recordings use the same Python and NumPy versions with Ubuntu's glibc 2.43. The scalar results differ on 70 of 500 finger controls and 897 of 7800 Baoding controls. With glibc 2.43, the historical replay first exceeded tolerance at step 12 for both finger tasks and step 21 for Baoding. Both scalar profiles require a NumPy build and CPU configuration that use the scalar implementation of `expm1`. Verify the complete control array when reproducing either recording.
+
 The `svml` recordings used software emulation of NumPy's X86_V4 float32 `expm1`. The same control sequence reproduced all 400 historical observations exactly on Linux with MuJoCo 3.8.1, 3.9.0 and 3.10.0. A native X86_V4 reproduction remains pending.
 
 Place a checkout of dbfe9892 in `../capture` relative to the proposed checkout. Copy the updated `scripts/generate_parity_baselines.py` into the same location in that historical checkout. Run the commands below from the proposed checkout. The generator loads the historical environments and checks every action, episode RNG state and flag against the original pickle.

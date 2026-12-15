@@ -42,9 +42,9 @@ pytestmark = pytest.mark.tier1
 
 BASELINE_DIR = Path(__file__).parent / "parity_baselines"
 BUCHANAN_RECORDINGS = {
-    "myoFingerPoseFixed-v0": ("glibc", "svml", "ucrt"),
-    "myoFingerPoseRandom-v0": ("glibc", "svml", "ucrt"),
-    "myoChallengeBaodingP2-v1": ("glibc", "ucrt"),
+    "myoFingerPoseFixed-v0": ("glibc", "glibc243", "svml", "ucrt"),
+    "myoFingerPoseRandom-v0": ("glibc", "glibc243", "svml", "ucrt"),
+    "myoChallengeBaodingP2-v1": ("glibc", "glibc243", "ucrt"),
 }
 RECORDED_ENGINES = ("3.11.0", "3.14.0")
 
