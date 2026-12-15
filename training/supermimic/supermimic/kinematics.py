@@ -52,10 +52,13 @@ class SkeletonKinematics:
         pos, vel, qcols, vcols = [], [], [], []
         self.joint_cols, indep_col = {}, {}
         self.ball_cols = []
+        all_balls = []
         for j in info.joint_ids:
             nq = joint_qpos_width(m, j)
             nv = 3 if nq == 4 else 1
             self.joint_cols[j] = (len(pos), len(vel))
+            if nq == 4:
+                all_balls.append(self.joint_cols[j])
             if j not in info.coupled:
                 indep_col[j] = (len(qcols), len(vcols))
                 if nq == 4:
@@ -64,6 +67,7 @@ class SkeletonKinematics:
                 vcols.extend(range(len(vel), len(vel) + nv))
             pos.extend(range(m.jnt_qposadr[j], m.jnt_qposadr[j] + nq))
             vel.extend(range(m.jnt_dofadr[j], m.jnt_dofadr[j] + nv))
+        self.all_ball_cols = tuple(all_balls)
         self.num_q, self.num_v = len(qcols), len(vcols)
         self.R_off = torch.tensor(root_offset(m), dtype=dtype, device=device)
         root = info.root_id  # the world for a fixed root

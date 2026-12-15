@@ -6,6 +6,8 @@
 
 from __future__ import annotations
 
+from pathlib import Path
+
 import mujoco
 import numpy as np
 import pytest
@@ -85,3 +87,89 @@ def test_ball_forward_and_tendons(unbind: bool) -> None:
     np.testing.assert_allclose(lengths.detach()[0], data.actuator_length, atol=1e-12)
     np.testing.assert_allclose(speeds.detach()[0], data.actuator_velocity, atol=1e-12)
     assert torch.autograd.gradcheck(geo.length_velocity, (q, qd))
+
+
+@pytest.mark.parametrize("structured", [False, True])
+@pytest.mark.parametrize("fixed_root", [False, True])
+def test_ball_dynamics(structured: bool, fixed_root: bool) -> None:
+    """Match MuJoCo's local rotation increments and preserve quaternion signs."""
+    from supermimic.heads import flatten_body, unflatten_body
+    from supermimic.networks import WorldModel
+
+    model = mujoco.MjModel.from_xml_string(_XML)
+    data = mujoco.MjData(model)
+    mujoco.mju_euler2Quat(data.qpos[7:11], np.array([0.3, -0.2, 0.4]), "xyz")
+    data.qvel[6:] = [0.6, -0.5, 0.7, -0.3, -0.03]
+    q0 = data.qpos.copy()
+    mujoco.mj_integratePos(model, data.qpos, data.qvel, 0.01)
+    delta = np.empty(model.nv)
+    mujoco.mj_differentiatePos(model, delta, 1.0, q0, data.qpos)
+    q = torch.tensor(q0[None, 7:-1])
+    q1 = torch.tensor(data.qpos[None, 7:-1])
+    v = torch.tensor(data.qvel[None, 6:-1])
+    z = q.new_zeros(1, 3)
+    R = torch.eye(3, dtype=q.dtype)[None]
+    s = (z, R, z, z, q, 0.9 * v)
+    s1 = (z, R, z, z, q1, v)
+    wm = WorldModel(
+        5,
+        2,
+        1,
+        hidden=(16,),
+        structured=structured,
+        fixed_root=fixed_root,
+        ball_cols=((0, 0),),
+    ).double()
+    torch.testing.assert_close(unflatten_body(flatten_body(s), 5), s)
+    inc = wm.increments(s, s1)
+    torch.testing.assert_close(inc[0, 12:16], torch.tensor(delta[6:-1]))
+    target = wm.targets(s, s1)
+    torch.testing.assert_close(wm.integrate(s, target), s1)
+    flipped = q1.clone()
+    flipped[..., :4].neg_()
+    torch.testing.assert_close(wm.targets(s, (*s1[:4], flipped, v)), target)
+    act = q.new_zeros(1, 2)
+    predicted, _ = wm.step(s, act, act)
+    error = wm.state_error(predicted, s1)
+    assert error.shape == (1, 20)
+    error.square().mean().backward()
+    assert all(torch.isfinite(p.grad).all() for p in wm.net.parameters())
+
+
+def test_tracking_heads_use_mixed_reference(tmp_path: Path) -> None:
+    """Read an actual clip and recover zero joint errors at every reference frame."""
+    from myosuite.envs.myo.tasks.mimic.tracking.motion import build_motion_lib
+    from supermimic.heads import StepCtx, TrackingHeads
+    from supermimic.kinematics import SkeletonKinematics
+    from supermimic.muscle_geometry import MuscleGeometry
+
+    m = mujoco.MjModel.from_xml_string(_XML)
+    pos = np.tile(m.qpos0, (2, 1))
+    vel = np.zeros(m.nv)
+    vel[6:] = [0.6, -0.5, 0.7, -0.3, -0.03]
+    mujoco.mj_integratePos(m, pos[1], vel, 0.04)
+    path = tmp_path / "motion.npz"
+    np.savez(
+        path,
+        frequency=25.0,
+        qpos=pos,
+        joint_names=[m.joint(i).name for i in range(m.njnt)],
+        jnt_type=m.jnt_type,
+    )
+    tracked = ["root", "arm", "forearm"]
+    motion = build_motion_lib([str(path)], m, tracked, 0.02).map(torch.as_tensor)
+    kin = SkeletonKinematics(tracked, "cpu", m)
+    heads = TrackingHeads(kin, motion, MuscleGeometry(m, "cpu"))
+    frames = motion.frames
+    q = frames["reset_qpos"][:, 7:-1]
+    qd = frames["reset_qvel"][:, 6:-1]
+    torch.testing.assert_close(heads.q, q)
+    zero = q.new_zeros(3, 3)
+    state = (zero, heads.root_R, zero, zero, q, qd, q.new_zeros(3, 2), q[:, :0])
+    ctx = StepCtx(state, torch.arange(3))
+    extras = heads.critic_extras(ctx)
+    assert extras.shape == (3, heads.critic_extras_dim()) == (3, 15)
+    torch.testing.assert_close(extras[:, 5:], q.new_zeros(3, 10))
+    current, _ = heads.track(ctx)
+    torch.testing.assert_close(current.body_pos, frames["body_pos"])
+    torch.testing.assert_close(current.body_lin_vel, frames["body_lin_vel"])

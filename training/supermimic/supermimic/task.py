@@ -100,9 +100,8 @@ class TaskView:
         idx = self.robot.indexing
         self._free_q = idx.free_joint_q_adr.long()
         self._free_v = idx.free_joint_v_adr.long()
-        cols = torch.tensor(self.info.indep_cols, device=dev)
-        self._q_adr = idx.joint_q_adr.long()[cols]
-        self._v_adr = idx.joint_v_adr.long()[cols]
+        self._q_adr = idx.joint_q_adr.long()[self.kin.indep_qcols]
+        self._v_adr = idx.joint_v_adr.long()[self.kin.indep_vcols]
         ctrl_ids = idx.ctrl_ids.cpu().numpy()
         self._act_adr = torch.tensor(
             env.sim.mj_model.actuator_actadr[ctrl_ids[info.muscle_ids]], device=dev

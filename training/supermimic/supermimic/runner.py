@@ -303,8 +303,11 @@ class SuperMimicRunner:
             None  # wm_mirror: the model's left-right maps (validated on the model here)
         )
         sides = self.cmd.model_cfg.mirror_sides
-        if cfg.wm_mirror > 0 and sides is None:
-            print("wm_mirror: off (the body has no left-right mirror map)", flush=True)
+        if cfg.wm_mirror > 0 and (sides is None or self.cmd.kin.ball_cols):
+            print(
+                "wm_mirror: off (the body has no supported left-right mirror map)",
+                flush=True,
+            )
         elif cfg.wm_mirror > 0:
             touch = self.cmd.touch_sensor
             self.mirror = Mirror(
@@ -339,8 +342,8 @@ class SuperMimicRunner:
                 f(3, 5e-3),
                 f(3, 2e-2),
                 f(3, 5e-2),
-                f(self.nq, 3e-3),
-                f(self.nq, 5e-2),
+                f(self.cmd.kin.num_v, 3e-3),
+                f(self.cmd.kin.num_v, 5e-2),
             )
         ).to(device)
         comp = cfg.compile and str(device).startswith("cuda")
@@ -369,7 +372,7 @@ class SuperMimicRunner:
         c, dev = self.cfg, self.device
         self.wm = WorldModel(self.nq, self.nm, self.num_touch, c.wm_hidden, structured=c.wm_structured,
                              dt=self.uenv.step_dt, substeps=self.uenv.cfg.decimation,
-                             fixed_root=self.cmd.fixed_root).to(dev)  # fmt: skip
+                             fixed_root=self.cmd.fixed_root, ball_cols=tuple(self.cmd.kin.ball_cols)).to(dev)  # fmt: skip
         init = c.init_excitation
         if self.cmd.has_motors:  # motors start at zero command (their range's zero, clipped into the open box)
             info = self.cmd.info
@@ -862,7 +865,7 @@ class SuperMimicRunner:
                              "r": rew, "f": f, "ep_step": ep_step, "done": done})  # fmt: skip
             self.wm.in_norm.update(self.wm.inputs(S, S[6], S1[6]))
             self.wm.out_norm.update(self.wm.targets(S, S1))
-            self.wm.inc_norm.update(WorldModel.increments(S, S1))
+            self.wm.inc_norm.update(self.wm.increments(S, S1))
             self.wm.touch_norm.update(S1[7])
             self.sim_steps += N
             self.ep_ret += rew

@@ -30,6 +30,7 @@ from myosuite.envs.myo.tasks.mimic.tracking.motion import MotionLib
 from myosuite.terms import mimic_track as mt
 
 from .rotations import (
+    joint_difference,
     mat_to_6d,
     mat_to_quat,
     mm3,
@@ -76,7 +77,7 @@ def unflatten_body(x: torch.Tensor, nq: int):
         x[..., 7:10],
         x[..., 10:13],
         x[..., 13 : 13 + nq],
-        x[..., 13 + nq : 13 + 2 * nq],
+        x[..., 13 + nq :],
     )
 
 
@@ -148,11 +149,11 @@ class TrackingHeads:
         self.goal_bodies: list[int] = []
         self.goal_anchor: tuple[torch.Tensor, torch.Tensor] | None = None
         self.nq = kin.num_q
-        self.body_state_dim = BODY_STATE_DIM_EXTRA + 2 * self.nq
-        self.inv_dim = 1 + 6 + 3 + 3 + 2 * self.nq
+        self.body_state_dim = BODY_STATE_DIM_EXTRA + self.nq + kin.num_v
+        self.inv_dim = 1 + 6 + 3 + 3 + self.nq + kin.num_v
         self.num_tracked = len(kin.tracked_idx)
         fr = motion.frames
-        cols = torch.as_tensor(kin.info.indep_cols, device=fr["joint_pos"].device)
+        cols = kin.indep_qcols
         # reference quantities per frame; the root rotation also in the canonical frame (x forward)
         self.root_p, self.root_R = fr["root_pos"], fr["root_rot"] @ kin.R_off
         self.ref_q, self.ref_qd = fr["joint_pos"], fr["joint_vel"]
@@ -267,7 +268,13 @@ class TrackingHeads:
         f = ctx.f
         if self.fixed_root:  # the root errors are constant
             q, qd = self.joints(ctx)
-            return torch.cat((self.ref_q[f] - q, self.ref_qd[f] - qd), -1)
+            return torch.cat(
+                (
+                    joint_difference(q, self.ref_q[f], self.kin.all_ball_cols),
+                    self.ref_qd[f] - qd,
+                ),
+                -1,
+            )
         p, R = ctx.S[0], ctx.S[1]
         e_root = _mv(yaw_mat(R).transpose(-1, -2), self.root_p[f] - p)
         Rr = self.root_R[f]
@@ -280,14 +287,14 @@ class TrackingHeads:
                 e_root,
                 torch.sin(dyaw).unsqueeze(-1),
                 torch.cos(dyaw).unsqueeze(-1),
-                self.ref_q[f] - q,
+                joint_difference(q, self.ref_q[f], self.kin.all_ball_cols),
                 self.ref_qd[f] - qd,
             ),
             -1,
         )
 
     def critic_extras_dim(self) -> int:
-        return (0 if self.fixed_root else 3 + 2) + 2 * self.ref_q.shape[-1]
+        return (0 if self.fixed_root else 3 + 2) + 2 * self.ref_qd.shape[-1]
 
 
 # ---------------- the task's terms on method states (signature: (heads, ctx, **params)) ----------------
