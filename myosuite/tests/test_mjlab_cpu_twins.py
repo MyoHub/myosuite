@@ -234,6 +234,8 @@ def _sync(cpu: gym.Env, mj: ManagerBasedRlEnv) -> None:
     if getattr(mj.sim, "myo_plant", None) is not None:
         # The compliant muscles also store fiber state in userdata.
         mj.sim.data.userdata[:] = _t(cpu.data.userdata)
+        mj.sim.data.time[:] = cpu.data.time
+        mj.sim.data.qacc_warmstart[:] = _t(cpu.data.qacc_warmstart)
     if "pose" in mj.command_manager.active_terms:
         mj.command_manager.get_term("pose")._target[:] = _t(cpu.target_jnt_value)
     elif "heading" in mj.command_manager.active_terms:
