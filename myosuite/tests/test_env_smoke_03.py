@@ -72,6 +72,19 @@ def _is_done(term: Any, trunc: Any) -> bool:
     return bool(term) or bool(trunc)
 
 
+def test_stand_pelvis_target_follows_reset() -> None:
+    """The world site must track the sampled target at each reset."""
+    with make_env("myoLegStandRandom-v0") as env:
+        task = env.unwrapped
+        low, high = task.target_reach_range["pelvis"]
+        for seed in (0, 1):
+            env.reset(seed=seed)
+            target = task.data.site("pelvis_target").xpos
+            np.testing.assert_array_equal(target, task.model.site("pelvis_target").pos)
+            offset = target - task.data.site("pelvis").xpos
+            assert np.all(offset >= low) and np.all(offset <= high)
+
+
 # Leg and full-body envs covered on myo_sim 0.3 (hand, arm, torso, reduced
 # elbow/finger, and v0-pinned challenge envs are tracked separately).
 _SMOKE_CASES = [

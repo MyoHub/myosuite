@@ -1941,7 +1941,10 @@ def _build_myo_sim_actor_scene_spec(
     if pelvis is not None and spec.site("pelvis") is None:
         pelvis.add_site(name="pelvis", group=4, pos=[0.0, 0.0, 0.0])
     if spec.site("pelvis_target") is None:
-        spec.worldbody.add_site(name="pelvis_target", group=4, pos=[0.0, 0.0, 0.0])
+        # Match myolegs_with_torso.xml. MuJoCo can fold a site at the origin
+        # into the world frame and ignore subsequent position updates on reset.
+        target_z = 0.92 if model_name == "myolegs" else 0.0
+        spec.worldbody.add_site(name="pelvis_target", group=4, pos=[0.0, 0.0, target_z])
     if subject_profile is not None:
         from myosuite.core.body_scaling import apply_subject_profile_to_spec
 

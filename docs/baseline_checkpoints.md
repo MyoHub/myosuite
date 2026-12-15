@@ -121,6 +121,8 @@ Pure `joint_penalty` and `joint_limit_violation` terms now read `EnvAccessor.joi
 `myoChallengeSoccerP1/P2-v0` and variants now report `rwd_dict["sparse"] = float(goal_scored)` instead of `float(done)` (which previously paid sparse points on a fall) and enforce `min_agent_spawn_distance` at reset when positive. Dense rewards (`sparse` weight is 0) and observations at default spawn settings are unchanged; no checkpoint of these ids is published here.
 CPU `myoLegStandRandom-v0` (`LegReachEnvV0._generate_qpos`) now perturbs and clips only `jnt_limited` joints instead of clamping the pelvis freejoint `qpos[0]` to `0.0` at reset. Observation/action shapes and checkpoint loading are unchanged; CPU reset evaluations keep the keyframe pelvis X position.
 
+CPU `myoLegStandRandom-v0` and its variants now use the sampled target for observations, rewards and termination on `myolegs_v1`. Reevaluate policies tested with the target stuck at the world origin. This fix leaves the original XML model and checkpoint shapes unchanged.
+
 ## Compatibility notes for 3.1.0
 
 What changes for checkpoints between MyoSuite 3.0.x and 3.1.0. The notes below the table give the details.
