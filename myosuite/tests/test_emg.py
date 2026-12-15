@@ -218,3 +218,46 @@ def test_project_tendon_nodes_satisfies_tendon_equality() -> None:
         mujoco.mj_forward(model, data)
         eq_res = float(np.abs(data.efc_pos[0]))
         assert eq_res < 1e-10
+
+
+def _slide_chain_xml(equalities: list[tuple[str, str]]) -> str:
+    eqs = "".join(
+        f'<tendon tendon1="t{a}" tendon2="t{b}" polycoef="0 1 0 0 0"/>'
+        for a, b in equalities
+    )
+    return f"""
+<mujoco><worldbody><body>
+  <geom size="0.01"/>
+  <joint name="a" type="slide" axis="1 0 0"/>
+  <joint name="b" type="slide" axis="0 1 0"/>
+  <joint name="c" type="slide" axis="0 0 1"/>
+</body></worldbody>
+<tendon>
+  <fixed name="ta"><joint joint="a" coef="1"/></fixed>
+  <fixed name="tb"><joint joint="b" coef="1"/></fixed>
+  <fixed name="tc"><joint joint="c" coef="1"/></fixed>
+</tendon>
+<equality>{eqs}</equality></mujoco>
+"""
+
+
+@pytest.mark.parametrize(
+    "equalities", [[("a", "b"), ("b", "c")], [("b", "c"), ("a", "b")]]
+)
+def test_project_tendon_nodes_resolves_chained_ties(
+    equalities: list[tuple[str, str]],
+) -> None:
+    model = mujoco.MjModel.from_xml_string(_slide_chain_xml(equalities))
+    q_proj = project_tendon_nodes(model, np.array([0.0, 0.0, 0.1]))
+    assert np.allclose(q_proj, 0.1, atol=1e-10)
+
+    data = mujoco.MjData(model)
+    data.qpos[:] = q_proj
+    mujoco.mj_forward(model, data)
+    assert np.abs(data.efc_pos[:2]).max() < 1e-10
+
+
+def test_project_tendon_nodes_rejects_cyclic_ties() -> None:
+    model = mujoco.MjModel.from_xml_string(_slide_chain_xml([("a", "b"), ("b", "a")]))
+    with pytest.raises(ValueError, match="did not converge"):
+        project_tendon_nodes(model, np.array([0.1, 0.0, 0.0]))

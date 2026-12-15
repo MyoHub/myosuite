@@ -390,6 +390,9 @@ def phase_normalize(
     return out[:, :, 0] if squeeze else out
 
 
+_TENDON_PROJECTION_ITERS = 32
+
+
 def project_tendon_nodes(model: mujoco.MjModel, qpos: np.ndarray) -> np.ndarray:
     """Place ``mjJNT_SLIDE`` joints tied by ``mjEQ_TENDON`` equalities onto their constraints.
 
@@ -402,6 +405,9 @@ def project_tendon_nodes(model: mujoco.MjModel, qpos: np.ndarray) -> np.ndarray:
 
     Returns:
         Copy of *qpos* with tied slide coordinates projected onto their tendon polynomials.
+
+    Raises:
+        ValueError: If the ties do not converge (e.g. cyclic ties).
     """
     out = np.array(qpos, dtype=np.float64, copy=True)
     ties: list[tuple[int, float, int, np.ndarray]] = []
@@ -435,13 +441,24 @@ def project_tendon_nodes(model: mujoco.MjModel, qpos: np.ndarray) -> np.ndarray:
     rows = out[None, :] if squeeze else out
     data = mujoco.MjData(model)
     for t in range(len(rows)):
-        data.qpos[:] = rows[t]
-        mujoco.mj_kinematics(model, data)
-        mujoco.mj_comPos(model, data)
-        mujoco.mj_tendon(model, data)
-        for qadr, prm, t2, poly in ties:
-            dl = float(data.ten_length[t2] - model.tendon_length0[t2])
-            rows[t, qadr] = model.qpos0[qadr] + float(np.polyval(poly, dl)) / prm
+        for _ in range(_TENDON_PROJECTION_ITERS):
+            data.qpos[:] = rows[t]
+            mujoco.mj_kinematics(model, data)
+            mujoco.mj_comPos(model, data)
+            mujoco.mj_tendon(model, data)
+            delta = 0.0
+            for qadr, prm, t2, poly in ties:
+                dl = float(data.ten_length[t2] - model.tendon_length0[t2])
+                target = model.qpos0[qadr] + float(np.polyval(poly, dl)) / prm
+                delta = max(delta, abs(target - rows[t, qadr]))
+                rows[t, qadr] = target
+            if delta < 1e-12:
+                break
+        else:
+            raise ValueError(
+                f"tendon equalities did not converge at row {t}; "
+                "cyclic or non-contracting slide ties are unsupported"
+            )
     return rows[0] if squeeze else out
 
 
