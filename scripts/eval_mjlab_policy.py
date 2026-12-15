@@ -62,12 +62,9 @@ import numpy as np
 import tyro
 from myosuite import make_env
 from myosuite.core.config import EnvConfig
+from myosuite.utils.checkpoint_utils import snapshot_step
 from myosuite.utils.feature_cli import parse_feature_args
-from myosuite.utils.policy_mixture import (
-    PolicyMixture,
-    select_snapshots,
-    snapshot_step,
-)
+from myosuite.utils.policy_mixture import PolicyMixture, select_snapshots
 
 
 @dataclass(frozen=True)

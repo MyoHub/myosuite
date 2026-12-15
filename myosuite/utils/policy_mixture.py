@@ -20,29 +20,13 @@ which draws the snapshot of the next one.
 
 from __future__ import annotations
 
-import re
 from collections.abc import Callable, Sequence
 from pathlib import Path
 from typing import Any
 
 import numpy as np
 
-from myosuite.utils.checkpoint_utils import checkpoint_step
-
-_NAMES = {
-    ".pt": re.compile(r"model_\d+"),
-    ".zip": re.compile(r".+_(\d+)_steps"),
-}  # RSL-RL, SB3
-
-
-def snapshot_step(path: Path) -> int | None:
-    """Training step in a snapshot's name: ``model_400.pt`` (RSL-RL) or
-    ``<name>_4000_steps.zip`` (SB3)."""
-    name = _NAMES.get(path.suffix)
-    match = name.fullmatch(path.stem) if name is not None else None
-    if match is None:
-        return None
-    return int(match[1]) if path.suffix == ".zip" else checkpoint_step(path)
+from myosuite.utils.checkpoint_utils import snapshot_step
 
 
 def select_snapshots(

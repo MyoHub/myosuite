@@ -15,7 +15,7 @@ from types import ModuleType
 import numpy as np
 import pytest
 
-from myosuite.utils.checkpoint_utils import find_vec_normalize
+from myosuite.utils.checkpoint_utils import find_vec_normalize, snapshot_step
 from myosuite.utils.policy_mixture import PolicyMixture, select_snapshots
 
 pytestmark = pytest.mark.tier1
@@ -56,12 +56,11 @@ def test_snapshots_are_spread_over_the_last_part_of_the_run(
         select_snapshots(tmp_path, 2, last=0.0)
 
 
-def test_a_dotted_sb3_name_keeps_its_step() -> None:
-    from myosuite.utils.policy_mixture import snapshot_step
-
+def test_only_a_snapshot_name_has_a_step() -> None:
     assert snapshot_step(Path("run.v1_4000_steps.zip")) == 4000
     assert snapshot_step(Path("model_400.pt")) == 400
-    assert snapshot_step(Path("best_400.pt")) is None
+    for other in ("best_400.pt", "model_best.pt", "model_best_400.pt", "model_400.zip"):
+        assert snapshot_step(Path(other)) is None
 
 
 def test_a_snapshot_finds_its_own_normaliser(tmp_path: Path) -> None:
