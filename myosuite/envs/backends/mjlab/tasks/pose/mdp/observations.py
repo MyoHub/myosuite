@@ -27,6 +27,7 @@ def pose_err(
     return pose_error_obs(
         MjlabEntityAccessor(env, asset_cfg.name),
         target=env.command_manager.get_command(command_name),
+        qpos_ids=env.command_manager.get_term(command_name).qpos_ids,
     )
 
 

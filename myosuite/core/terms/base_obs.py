@@ -204,6 +204,7 @@ def pose_error_obs(
     accessor: EnvAccessor,
     target: Any = None,
     target_angles: Any = None,
+    qpos_ids: Any = None,
     **kwargs: Any,
 ) -> Any:
     """Return the signed difference between target and current joint positions.
@@ -220,11 +221,12 @@ def pose_error_obs(
         target_angles: Alias for ``target``.  Used when the task state dict
             contains ``"target_angles"`` (the default key from
             :func:`~myosuite.envs.modular_env._sample_goal`).
+        qpos_ids: Optional coordinate indices in target order.
         **kwargs: Unused; for uniform call signature.
 
     Returns:
         Pose error array (target - current). A target shorter than ``qpos``
-        covers the leading ``qpos`` entries only.
+        covers the leading entries unless ``qpos_ids`` selects named coordinates.
 
     Raises:
         ValueError: If neither ``target`` nor ``target_angles`` is provided.
@@ -234,7 +236,10 @@ def pose_error_obs(
         raise ValueError(
             "pose_error_obs requires 'target' or 'target_angles' in kwargs"
         )
-    return t - accessor.joint_pos()[..., : np.shape(t)[-1]]
+    qpos = accessor.joint_pos()
+    return t - (
+        qpos[..., : np.shape(t)[-1]] if qpos_ids is None else qpos[..., qpos_ids]
+    )
 
 
 def time_obs(accessor: EnvAccessor, **kwargs: Any) -> Any:

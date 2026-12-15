@@ -46,7 +46,7 @@ class reset_joints_uniform_in_range(ManagerTermBase):  # noqa: N801  (mjlab term
     """CPU ``reset_type="random"``: every joint uniform in its model ``range``.
 
     Unlimited joints have ``range = [0, 0]`` in MuJoCo and therefore reset to
-    zero, exactly as on the CPU. Joint velocities keep their default (zero).
+    zero, exactly as on the CPU. Composed hands sample feasible start postures. Joint velocities keep their default (zero).
     """
 
     def __init__(self, cfg: EventTermCfg, env: ManagerBasedRlEnv) -> None:
@@ -58,16 +58,30 @@ class reset_joints_uniform_in_range(ManagerTermBase):  # noqa: N801  (mjlab term
             env.sim.mj_model.jnt_range[ids], dtype=torch.float32, device=env.device
         )
         self._low, self._high = jnt_range[:, 0], jnt_range[:, 1]
+        self._hand_starts = None
+        if cfg.params.get("hand_targets"):
+            from myosuite.envs.tasks.hand.targets import random_hand_postures
+
+            self._hand_starts = torch.as_tensor(
+                random_hand_postures(env.sim.mj_model),
+                dtype=torch.float32,
+                device=env.device,
+            )
 
     def __call__(
         self,
         env: ManagerBasedRlEnv,
         env_ids: torch.Tensor | None,
         asset_cfg: SceneEntityCfg,
+        hand_targets: bool = False,
     ) -> None:
         env_ids = normalize_mjlab_env_ids(env, env_ids)
-        u = torch.rand(len(env_ids), self._low.numel(), device=env.device)
-        pos = self._low + u * (self._high - self._low)
+        if hand_targets:
+            poses = self._hand_starts
+            pos = poses[torch.randint(len(poses), (len(env_ids),), device=env.device)]
+        else:
+            u = torch.rand(len(env_ids), self._low.numel(), device=env.device)
+            pos = self._low + u * (self._high - self._low)
         vel = self._entity.data.default_joint_vel[env_ids].clone()
         self._entity.write_joint_state_to_sim(pos, vel, env_ids=env_ids)
 

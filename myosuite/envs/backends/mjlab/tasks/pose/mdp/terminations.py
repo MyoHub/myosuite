@@ -27,7 +27,12 @@ def pose_diverged(
     """CPU ``done``: joint-space distance to the target exceeds ``far_thd``."""
     task_state = {"target_angles": env.command_manager.get_command(command_name)}
     accessor = MjlabEntityAccessor(env, asset_cfg.name)
-    return pose_reward(accessor, task_state, far_thd=far_thd)["done"]
+    return pose_reward(
+        accessor,
+        task_state,
+        far_thd=far_thd,
+        qpos_ids=env.command_manager.get_term(command_name).qpos_ids,
+    )["done"]
 
 
 from myosuite.envs.backends.mjlab.bootstrap import (  # noqa: E402

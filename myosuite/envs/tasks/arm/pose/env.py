@@ -15,6 +15,7 @@ import numpy as np
 from gymnasium.utils import EzPickle
 
 from myosuite.core.model_builder import ModelBuilder, build_from_recipe
+from myosuite.physics.compliant_plant import has_dgf_actuators
 from myosuite.envs.gymnasium_env import CpuEnvAccessor, MyoGymnasiumEnv
 from myosuite.envs.tasks.suites.muscle_mixin import MuscleActionMixin
 from myosuite.core.terms.base_obs import pose_error_obs
@@ -149,6 +150,25 @@ class PoseEnvV0(MuscleActionMixin, MyoGymnasiumEnv, EzPickle):
                 np.array(target_jnt_value) if target_jnt_value is not None else None
             )
 
+        self._hand_poses = None
+        self._reset_poses = None
+        self._target_qpos_ids = None
+        if model_recipe == "hand_pose" and has_dgf_actuators(self.model):
+            from myosuite.envs.tasks.hand.targets import (
+                hand_postures,
+                random_hand_postures,
+            )
+
+            bounds = (
+                (self.target_jnt_value,) * 2
+                if self._target_jnt_range is None or target_type == "fixed"
+                else self._target_jnt_range.T
+            )
+            self._hand_poses, self._target_qpos_ids = hand_postures(self.model, *bounds)
+            self.target_jnt_value = self._hand_poses[0, self._target_qpos_ids]
+            if reset_type == "random":
+                self._reset_poses = random_hand_postures(self.model)
+
         # ── Visualisation sites ───────────────────────────────────────────
         self.tip_sids: list[int] = []
         self.target_sids: list[int] = []
@@ -235,6 +255,9 @@ class PoseEnvV0(MuscleActionMixin, MyoGymnasiumEnv, EzPickle):
         if self.target_type == "fixed":
             return self.target_jnt_value.copy()
         if self.target_type == "generate":
+            if self._hand_poses is not None:
+                index = self.np_random.integers(len(self._hand_poses))
+                return self._hand_poses[index, self._target_qpos_ids]
             return self.np_random.uniform(
                 low=self._target_jnt_range[:, 0],
                 high=self._target_jnt_range[:, 1],
@@ -255,7 +278,15 @@ class PoseEnvV0(MuscleActionMixin, MyoGymnasiumEnv, EzPickle):
         self.target_jnt_value = self._get_target_pose()
 
         # Drive the model to the target to read site positions
-        self.data.qpos[:] = self.target_jnt_value.copy()
+        if self._target_qpos_ids is None:
+            self.data.qpos[:] = self.target_jnt_value
+        else:
+            from myo_sim.build.hand_data import place_tendon_nodes
+
+            self.data.qpos[:] = self.model.qpos0
+            self.data.qpos[self._target_qpos_ids] = self.target_jnt_value
+            self._project_joint_couplings()
+            place_tendon_nodes(self.model, self.data)
         mujoco.mj_forward(self.model, self.data)
         for tip_sid, tgt_sid in zip(self.tip_sids, self.target_sids):
             self.model.site_pos[tgt_sid] = self.data.site_xpos[tip_sid].copy()
@@ -345,7 +376,9 @@ class PoseEnvV0(MuscleActionMixin, MyoGymnasiumEnv, EzPickle):
             "qpos": accessor.joint_pos(),
             "qvel": accessor.joint_vel() * accessor.dt(),
             "act": accessor.muscle_act(),
-            "pose_err": pose_error_obs(accessor, self.target_jnt_value),
+            "pose_err": pose_error_obs(
+                accessor, self.target_jnt_value, qpos_ids=self._target_qpos_ids
+            ),
         }
         return self._select_obs_keys(obs)
 
@@ -368,7 +401,10 @@ class PoseEnvV0(MuscleActionMixin, MyoGymnasiumEnv, EzPickle):
             act_mag = act_mag / self.model.na
 
         pose_components = pose_reward(
-            self._accessor, self._task_state, pose_thd=self.pose_thd
+            self._accessor,
+            self._task_state,
+            pose_thd=self.pose_thd,
+            qpos_ids=self._target_qpos_ids,
         )
 
         rwd_dict = collections.OrderedDict(
@@ -482,11 +518,14 @@ class PoseEnvV0(MuscleActionMixin, MyoGymnasiumEnv, EzPickle):
 
         # Then sample the random initial joint configuration (after target is drawn).
         if self.reset_type == "random" and hasattr(self, "model"):
-            jnt_init = self.np_random.uniform(
-                high=self.model.jnt_range[:, 1],
-                low=self.model.jnt_range[:, 0],
-            )
-            self.data.qpos[:] = jnt_init
+            if self._reset_poses is not None:
+                self.data.qpos[:] = self._reset_poses[
+                    self.np_random.integers(len(self._reset_poses))
+                ]
+            else:
+                self.data.qpos[:] = self.np_random.uniform(
+                    high=self.model.jnt_range[:, 1], low=self.model.jnt_range[:, 0]
+                )
 
         self._refresh_physics_after_reset()
         self._accessor = CpuEnvAccessor(self.model, self.data, self._ctrl_dt)

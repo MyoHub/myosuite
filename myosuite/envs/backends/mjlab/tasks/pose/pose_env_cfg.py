@@ -102,7 +102,13 @@ def _make_env_cfg(env_id: str, variant: _PoseVariant) -> ManagerBasedRlEnvCfg:
 
     low, high = _target_bounds(task, variant)
     commands = {
-        COMMAND: mdp.JointPoseCommandCfg(entity_name=ENTITY, low=low, high=high)
+        COMMAND: mdp.JointPoseCommandCfg(
+            entity_name=ENTITY,
+            low=low,
+            high=high,
+            hand_targets=kw.get("model_recipe") == "hand_pose"
+            and info.model_generation != "v0",
+        )
     }
 
     obs_funcs = {
@@ -174,7 +180,10 @@ def _make_env_cfg(env_id: str, variant: _PoseVariant) -> ManagerBasedRlEnvCfg:
         events["reset_joints_random"] = EventTermCfg(
             func=mdp.reset_joints_uniform_in_range,
             mode="reset",
-            params={"asset_cfg": robot},
+            params={
+                "asset_cfg": robot,
+                "hand_targets": commands[COMMAND].hand_targets,
+            },
         )
     if kw.get("weight_bodyname") is not None:
         events["carry_weight"] = EventTermCfg(

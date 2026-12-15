@@ -33,7 +33,7 @@ def _uniform_joint_qpos(
     return qpos
 
 
-def _site_positions(
+def site_positions(
     model: mujoco.MjModel, qpos: np.ndarray, ids: tuple[int, ...]
 ) -> np.ndarray:
     """World positions ``(n, k, 3)`` of the sites *ids* in each posture of *qpos*."""
@@ -141,7 +141,7 @@ def reachable_target_points(
                 valid &= (qpos[:, model.jnt_qposadr[j]] >= lo) & (
                     qpos[:, model.jnt_qposadr[j]] <= hi
                 )
-        positions = _site_positions(model, qpos[valid], ids)
+        positions = site_positions(model, qpos[valid], ids)
         inside = np.all((positions >= low) & (positions <= high), axis=(1, 2))
         if not inside.any():
             raise ValueError("no joint configuration reaches the target box")
@@ -203,11 +203,11 @@ def reachable_postures(
             batches.append(batch)
             n_kept += len(batch)
         qpos = np.concatenate(batches)[:n_samples]
-        positions = _site_positions(model, qpos, ids)
+        positions = site_positions(model, qpos, ids)
         if model.njnt and model.jnt_type[0] == mujoco.mjtJoint.mjJNT_FREE:
             rest = model.qpos0.copy()
             project_joint_couplings(couplings, rest)
-            floor = _site_positions(model, rest[None], ids)[0, :, 2].min()
+            floor = site_positions(model, rest[None], ids)[0, :, 2].min()
             lift = floor - positions[:, :, 2].min(axis=1)
             qpos[:, model.jnt_qposadr[0] + 2] += lift
             positions[:, :, 2] += lift[:, None]

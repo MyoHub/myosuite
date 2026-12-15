@@ -54,9 +54,12 @@ def make_reach_env_cfg(env_id: str, play: bool = False) -> ManagerBasedRlEnvCfg:
 
     low = np.concatenate([np.asarray(r[0], dtype=float) for r in ranges.values()])
     high = np.concatenate([np.asarray(r[1], dtype=float) for r in ranges.values()])
+    hand_targets = (
+        kw.get("model_recipe") == "hand_pose" and info.model_generation != "v0"
+    )
     command_cfg = (
         mdp.WorkspaceReachTargetCommandCfg
-        if kw.get("target_sampling", "box") == "workspace"
+        if hand_targets or kw.get("target_sampling", "box") == "workspace"
         else mdp.ReachTargetCommandCfg
     )
     commands = {
@@ -65,6 +68,7 @@ def make_reach_env_cfg(env_id: str, play: bool = False) -> ManagerBasedRlEnvCfg:
             low=tuple(low.tolist()),
             high=tuple(high.tolist()),
             tip_sites=tip_sites,
+            **({"hand_far_th": float(kw["far_th"])} if hand_targets else {}),
         )
     }
 

@@ -13,6 +13,7 @@ import pathlib
 import numpy as np
 
 import myosuite.core.registry as _registry
+from myosuite.physics.compliant_plant import _has_later_myo_sim
 from myosuite.envs.wrappers import condition_wrapper_specs
 from myosuite.envs.assets._resolve import (
     resolve_elbow_xml as _resolve_elbow_xml,
@@ -567,34 +568,41 @@ _reg(
         "far_th": 0.044,
     },
 )
+
+# The legacy boxes have no common posture on the composed hand.
+_hand_ranges = {
+    "THtip_r": (
+        (-0.165 - 0.020, -0.537 - 0.040, 1.495 - 0.040),
+        (-0.165 + 0.040, -0.537 + 0.020, 1.495 + 0.040),
+    ),
+    "IFtip_r": (
+        (-0.151 - 0.040, -0.547 - 0.020, 1.455 - 0.010),
+        (-0.151 + 0.040, -0.547 + 0.020, 1.455 + 0.010),
+    ),
+    "MFtip_r": (
+        (-0.146 - 0.040, -0.547 - 0.020, 1.447 - 0.010),
+        (-0.146 + 0.040, -0.547 + 0.020, 1.447 + 0.010),
+    ),
+    "RFtip_r": (
+        (-0.148 - 0.040, -0.543 - 0.020, 1.445 - 0.010),
+        (-0.148 + 0.040, -0.543 + 0.020, 1.445 + 0.010),
+    ),
+    "LFtip_r": (
+        (-0.148 - 0.040, -0.528 - 0.020, 1.434 - 0.010),
+        (-0.148 + 0.040, -0.528 + 0.020, 1.434 + 0.010),
+    ),
+}
+if _has_later_myo_sim():
+    _hand_ranges = dict.fromkeys(_hand_ranges, ((-np.inf,) * 3, (np.inf,) * 3))
+
 _reg(
     env_id="myoHandReachRandom-v0",
     entry_point="myosuite.envs.tasks.arm.reach.env:ReachEnvV0",
     max_episode_steps=100,
     kwargs={
         "model_recipe": "hand_pose",
-        "target_reach_range": {
-            "THtip_r": (
-                (-0.165 - 0.020, -0.537 - 0.040, 1.495 - 0.040),
-                (-0.165 + 0.040, -0.537 + 0.020, 1.495 + 0.040),
-            ),
-            "IFtip_r": (
-                (-0.151 - 0.040, -0.547 - 0.020, 1.455 - 0.010),
-                (-0.151 + 0.040, -0.547 + 0.020, 1.455 + 0.010),
-            ),
-            "MFtip_r": (
-                (-0.146 - 0.040, -0.547 - 0.020, 1.447 - 0.010),
-                (-0.146 + 0.040, -0.547 + 0.020, 1.447 + 0.010),
-            ),
-            "RFtip_r": (
-                (-0.148 - 0.040, -0.543 - 0.020, 1.445 - 0.010),
-                (-0.148 + 0.040, -0.543 + 0.020, 1.445 + 0.010),
-            ),
-            "LFtip_r": (
-                (-0.148 - 0.040, -0.528 - 0.020, 1.434 - 0.010),
-                (-0.148 + 0.040, -0.528 + 0.020, 1.434 + 0.010),
-            ),
-        },
+        "target_reach_range": _hand_ranges,
+        "target_sampling": "workspace" if _has_later_myo_sim() else "box",
         "normalize_act": True,
         # The boxes surround the fingertips of the mid-range pose that resets used
         # before v0.3 (2022), for which 0.034 was set. The hand now starts open

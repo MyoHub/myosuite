@@ -96,6 +96,8 @@ class WorkspaceReachTargetCommandCfg(ReachTargetCommandCfg):
     the tip positions over the joint ranges that lie inside them.
     """
 
+    hand_far_th: float | None = None
+
     def build(self, env: ManagerBasedRlEnv) -> WorkspaceReachTargetCommand:
         return WorkspaceReachTargetCommand(self, env)
 
@@ -112,12 +114,14 @@ class WorkspaceReachTargetCommand(ReachTargetCommand):
         # The table is built on the scene model: map entity-local site ids to scene ids.
         scene_site_ids = env.scene[cfg.entity_name].indexing.site_ids
         sites = [int(scene_site_ids[i]) for i in self._tip_id_list]
-        points = reachable_target_points(
-            env.sim.mj_model,
-            sites,
-            np.asarray(cfg.low).reshape(len(sites), 3),
-            np.asarray(cfg.high).reshape(len(sites), 3),
-        )
+        low = np.asarray(cfg.low).reshape(len(sites), 3)
+        high = np.asarray(cfg.high).reshape(len(sites), 3)
+        if cfg.hand_far_th is not None:
+            from myosuite.envs.tasks.hand.targets import hand_workspace
+
+            points = hand_workspace(env.sim.mj_model, sites, low, high, cfg.hand_far_th)
+        else:
+            points = reachable_target_points(env.sim.mj_model, sites, low, high)
         self._points = torch.as_tensor(
             points.reshape(len(points), -1), dtype=torch.float32, device=self.device
         )

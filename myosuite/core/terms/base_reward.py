@@ -20,6 +20,7 @@ from typing import TYPE_CHECKING, Any
 import numpy as np
 
 from myosuite.core.terms._array import xp_asarray as _xp_asarray
+from myosuite.core.terms.base_obs import pose_error_obs
 
 if TYPE_CHECKING:
     from myosuite.core.protocols import EnvAccessor
@@ -65,6 +66,7 @@ def pose_reward(
     task_state: dict[str, Any],
     pose_thd: float = 0.35,
     far_thd: float = _POSE_PENALTY_THRESHOLD,
+    qpos_ids: Any = None,
     **kwargs: Any,
 ) -> dict[str, Any]:
     """Reward for reaching a target joint configuration.
@@ -78,6 +80,7 @@ def pose_reward(
         task_state: Must contain ``"target_angles"`` — target joint positions.
         pose_thd: Distance threshold (radians) for the bonus reward.
         far_thd: Distance above which the penalty applies and the episode ends.
+        qpos_ids: Optional coordinate indices in target order.
         **kwargs: Unused extra keyword arguments.
 
     Returns:
@@ -85,9 +88,8 @@ def pose_reward(
         ``solved`` (bool scalar), ``done`` (bool scalar).
     """
     xp = accessor.array_module()
-    target = task_state["target_angles"]
-    qpos = accessor.joint_pos()[..., : np.shape(target)[-1]]
-    dist = xp.linalg.norm(target - qpos, axis=-1)
+    error = pose_error_obs(accessor, task_state["target_angles"], qpos_ids=qpos_ids)
+    dist = xp.linalg.norm(error, axis=-1)
     pose = -dist
     bonus = 1.0 * (dist < pose_thd) + 1.0 * (
         dist < _POSE_BONUS_FAR_MULTIPLIER * pose_thd

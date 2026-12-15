@@ -17,6 +17,7 @@ from myosuite.envs.muscle_stages import CtrlStageHost
 from myosuite.envs.gymnasium_env import CpuEnvAccessor, MyoGymnasiumEnv
 from myosuite.core.reach_workspace import reachable_target_points
 from myosuite.core.model_builder import ModelBuilder, build_from_recipe
+from myosuite.physics.compliant_plant import has_dgf_actuators
 from myosuite.core.terms.base_reward import multi_site_reach_reward
 
 
@@ -133,7 +134,17 @@ class ReachEnvV0(CtrlStageHost, MyoGymnasiumEnv, EzPickle):
             self.tip_sids.append(self.model.site(site_name).id)
             self.target_sids.append(self.model.site(site_name + "_target").id)
         self._workspace_points: np.ndarray | None = None
-        if target_sampling == "workspace":
+        if model_recipe == "hand_pose" and has_dgf_actuators(self.model):
+            from myosuite.envs.tasks.hand.targets import hand_workspace
+
+            self.target_sampling = "workspace"
+            self._workspace_points = hand_workspace(
+                self.model,
+                self.tip_sids,
+                *np.asarray(list(target_reach_range.values())).transpose(1, 0, 2),
+                far_th,
+            )
+        elif target_sampling == "workspace":
             spans = list(target_reach_range.values())
             self._workspace_points = reachable_target_points(
                 self.model,

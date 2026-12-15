@@ -379,7 +379,13 @@ def _add_pose_props(spec: mujoco.MjSpec) -> mujoco.MjSpec:
 @model_recipe("hand_pose")
 def _hand_pose(b: ModelBuilder) -> ModelBuilder:
     """myohand_r + fingertip target sites for pose-tracking tasks."""
-    return _hand_builder().apply_transform(_add_pose_props)
+    import myo_sim
+
+    # The public hand fragment includes the muscle records of the installed body.
+    spec = myo_sim.FRAGMENT_SPEC_BUILDERS["hand"]()
+    return ModelBuilder.from_spec(_calibrate_compose_hand_root(spec)).apply_transform(
+        _add_pose_props
+    )
 
 
 @model_recipe("hand_keyturn")

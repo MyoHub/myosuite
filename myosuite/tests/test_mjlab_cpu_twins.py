@@ -231,6 +231,9 @@ def _sync(cpu: gym.Env, mj: ManagerBasedRlEnv) -> None:
     )
     if cpu.model.na:
         mj.sim.data.act[:] = _t(cpu.data.act)
+    if getattr(mj.sim, "myo_plant", None) is not None:
+        # The compliant muscles also store fiber state in userdata.
+        mj.sim.data.userdata[:] = _t(cpu.data.userdata)
     if "pose" in mj.command_manager.active_terms:
         mj.command_manager.get_term("pose")._target[:] = _t(cpu.target_jnt_value)
     elif "heading" in mj.command_manager.active_terms:
@@ -352,9 +355,9 @@ def _move_target_near(
         return target
     n = len(cpu.target_jnt_value)
     direction = rng.normal(size=n)
-    target = cpu.data.qpos[:n] + multiple * cpu.pose_thd * direction / np.linalg.norm(
-        direction
-    )
+    ids = getattr(cpu, "_target_qpos_ids", None)
+    pose = cpu.data.qpos[:n] if ids is None else cpu.data.qpos[ids]
+    target = pose + multiple * cpu.pose_thd * direction / np.linalg.norm(direction)
     cpu.target_jnt_value = target.copy()
     return target
 

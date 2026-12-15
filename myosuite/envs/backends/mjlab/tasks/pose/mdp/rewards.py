@@ -37,6 +37,7 @@ def _components(
         task_state,
         pose_thd=pose_thd,
         far_thd=far_thd,
+        qpos_ids=env.command_manager.get_term(command_name).qpos_ids,
     )
 
 
