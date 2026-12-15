@@ -21,6 +21,7 @@ Exit codes:
 from __future__ import annotations
 
 import argparse
+import hashlib
 import pickle
 import sys
 import traceback
@@ -70,6 +71,8 @@ def generate_baseline(
     n_steps: int = DEFAULT_N_STEPS,
     seed: int = 42,
     output_dir: Path = BASELINE_DIR,
+    *,
+    record_controls: bool = False,
 ) -> bool:
     """Generate and save parity baseline for a single environment.
 
@@ -78,6 +81,7 @@ def generate_baseline(
         n_steps: Number of steps to record.
         seed: Random seed for reproducibility.
         output_dir: Directory to write the pickle file.
+        record_controls: Save a supplemental numerical replay for existing inputs.
 
     Returns:
         True on success, False on failure.
@@ -106,6 +110,7 @@ def generate_baseline(
         # the actions taken so the test can reproduce the exact trajectory.
         # Plain dicts to avoid pickle class-resolution issues.
         records: list[dict] = []
+        controls: list[np.ndarray] = []
         episode_np_state = env.unwrapped.np_random.bit_generator.state
         obs, _ = env.reset()
         is_dict_action = isinstance(env.action_space, gym.spaces.Dict)
@@ -121,6 +126,8 @@ def generate_baseline(
                     env.action_space.high,
                 ).astype(np.float32)
             obs, rwd, terminated, truncated, info = env.step(action)
+            if record_controls:
+                controls.append(env.unwrapped.data.ctrl.copy())
             # Strip non-picklable info values
             safe_info = {
                 k: v for k, v in info.items() if k not in ("obs_dict", "rwd_dict")
@@ -159,8 +166,24 @@ def generate_baseline(
                 episode_np_state = env.unwrapped.np_random.bit_generator.state
                 obs, _ = env.reset()
 
-        with open(out_path, "wb") as f:
-            pickle.dump(records, f, protocol=5)
+        if record_controls:
+            source = (BASELINE_DIR / out_path.name).read_bytes()
+            for old, new in zip(pickle.loads(source), records, strict=True):
+                np.testing.assert_array_equal(old["action"], new["action"])
+                for key in ("episode_np_state", "terminated", "truncated"):
+                    if old[key] != new[key]:
+                        raise ValueError(f"{env_id}: {key} differs from frozen replay")
+            out_path = out_path.with_suffix(".npz")
+            np.savez_compressed(
+                out_path,
+                source_sha256=hashlib.sha256(source).hexdigest(),
+                ctrl=np.asarray(controls, dtype=np.float32),
+                obs=np.stack([row["obs"] for row in records]).astype(np.float32),
+                rwd=np.array([row["rwd"] for row in records]),
+            )
+        else:
+            with open(out_path, "wb") as f:
+                pickle.dump(records, f, protocol=5)
 
         print(f"  ✓ {env_id}  ({len(records)} steps → {out_path.name})")
         return True
@@ -202,7 +225,14 @@ def main() -> int:
     parser.add_argument(
         "--verbose", action="store_true", help="Print full tracebacks on failure"
     )
+    parser.add_argument(
+        "--record-controls",
+        action="store_true",
+        help="Write supplemental .npz outputs after checking the frozen inputs and flags",
+    )
     args = parser.parse_args()
+    if args.record_controls and not args.env_id:
+        parser.error("--record-controls requires --env-id")
 
     if args.env_id:
         env_ids = [args.env_id]
@@ -225,6 +255,7 @@ def main() -> int:
             n_steps=n_steps,
             seed=args.seed,
             output_dir=args.output_dir,
+            record_controls=args.record_controls,
         )
         if not ok:
             failures.append(env_id)
