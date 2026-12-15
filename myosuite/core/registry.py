@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import dataclasses
 import importlib
+import warnings
 import sys
 from collections.abc import Iterable
 from typing import TYPE_CHECKING, Any
@@ -380,6 +381,54 @@ def _register_task_variants(
         )
 
 
+# Generic deprecated condition-prefix aliases (reusable for future condition aliases).
+# Challenge envs (``myoFatiChallenge*``, ``myoReafChallenge*``) stay frozen and are excluded.
+_DEPRECATED_FEATURE_PREFIXES: dict[str, str] = {
+    "myoFati": "fatigue",
+    "myoReaf": "reafferentation",
+}
+
+
+def resolve_deprecated_env_alias(env_id: str) -> tuple[str, str] | None:
+    """Resolve a deprecated non-challenge condition env ID to ``(base_id, feature)``.
+
+    Returns ``None`` if *env_id* is not a deprecated condition alias, is a frozen
+    challenge env, or has no registered base environment.
+    """
+    for prefix, feature in _DEPRECATED_FEATURE_PREFIXES.items():
+        if not env_id.startswith(prefix):
+            continue
+        tail = env_id[len(prefix) :]
+        if tail.startswith("Challenge"):
+            return None
+        base_id = "myo" + tail
+        if base_id in _ENV_REGISTRY or base_id in gym.registry:
+            return base_id, feature
+    return None
+
+
+def _apply_deprecated_env_alias(config: EnvConfig) -> EnvConfig:
+    """Rewrite a deprecated condition env ID to ``EnvConfig(base_id, features=[...])``."""
+    alias = resolve_deprecated_env_alias(config.env_id)
+    if alias is None:
+        return config
+    base_id, feature_name = alias
+    warnings.warn(
+        f"Environment ID {config.env_id!r} is deprecated; use "
+        f"make_env(EnvConfig({base_id!r}, features=[{feature_name!r}])) instead.",
+        DeprecationWarning,
+        stacklevel=3,
+    )
+    from myosuite.envs.wrappers import condition_wrapper_specs  # noqa: PLC0415
+
+    alias_specs = condition_wrapper_specs(feature_name)
+    existing_names = {s.name for s in config.features}
+    added = tuple(s for s in alias_specs if s.name not in existing_names)
+    return dataclasses.replace(
+        config, env_id=base_id, features=added + config.features
+    )
+
+
 def make_env(
     env_id: str | EnvConfig, backend: str | None = None, **overrides: Any
 ) -> Any:
@@ -421,8 +470,9 @@ def make_env(
         >>> subject = make_env("myoLegWalk-v0", scales={"femur_r": 1.08}, total_mass=72)
     """
     config = env_id if isinstance(env_id, EnvConfig) else EnvConfig(env_id=env_id)
-    # A config edited after construction may hold classes or pairs: normalize again.
+    # A config edited after construction may hold classes, strings or pairs: normalize again.
     config = dataclasses.replace(config, features=normalize_features(config.features))
+    config = _apply_deprecated_env_alias(config)
     # EnvConfig fields given as keywords; a non-string ``model`` (e.g. an MjModel) stays
     # a constructor kwarg of the env
     if isinstance(overrides.get("model"), str):
