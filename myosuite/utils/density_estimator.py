@@ -69,6 +69,17 @@ def _on_device(xp: Any, value: Any, like: Any) -> Any:
     return value if isinstance(value, np.ndarray) else _to_numpy(value)
 
 
+def _mean(rows: Any) -> Any:
+    """The mean of *rows* ``(n, d)``, ``(d,)``, accurate in float32.
+
+    A float32 sum over many rows drifts (numpy adds them one by one), and the error would
+    pass for spread in a feature that hardly varies. The rows are therefore averaged
+    relative to the first one, and the mean is corrected once.
+    """
+    mean = rows[0] + (rows - rows[0]).mean(0)
+    return mean + (rows - mean).mean(0)
+
+
 def _cholesky(xp: Any, cov: Any) -> Any:
     """The lower Cholesky factor of the covariance *cov*.
 
@@ -221,7 +232,7 @@ class RunningGaussian(_Online):
         keep = self.decay**n
         earlier = keep * self.weight
         self.weight = earlier + n
-        batch_mean = rows.mean(0)
+        batch_mean = _mean(rows)
         centred, step = rows - batch_mean, batch_mean - mean
         self.mean = mean + step * (n / self.weight)
         # the pairwise update of Chan, Golub and LeVeque (1983): a sum of scatters, which
@@ -365,7 +376,7 @@ class KernelDensity(_Online):
             dtype=like.dtype,
             device=getattr(like, "device", None),
         )
-        centre = data.mean(0)
+        centre = _mean(data)
         var = ((data - centre) ** 2).sum(0) / (self.count - 1)
         h = var**0.5 * self.bandwidth_scale * self.count ** (-1.0 / (self.dim + 4))
         h = (

@@ -175,6 +175,54 @@ def test_the_kernel_density_is_accurate_in_float32_away_from_zero(
     np.testing.assert_allclose(got, stats.gaussian_kde(data).logpdf(x), atol=0.02)
 
 
+@pytest.mark.parametrize("n", [4096, 2**20])
+@pytest.mark.parametrize("backend", ["numpy", "torch"])
+@pytest.mark.parametrize("kernel", [True, False])
+def test_identical_float32_rows_have_no_spread(
+    kernel: bool, backend: str, n: int
+) -> None:
+    """The rounding of the rows' mean must not count as spread."""
+    xp = pytest.importorskip(backend)
+    rows = xp.asarray(np.tile(np.float32([0.4, 3.3]), (n, 1)))
+    est = KernelDensity(2, capacity=n) if kernel else RunningGaussian(2)
+    est.update(xp, rows)
+    if kernel:
+        var = 1e-12  # min_bandwidth squared
+        np.testing.assert_allclose(np.asarray(est.bandwidth(xp, rows)), 1e-6, rtol=1e-6)
+    else:
+        var = 1e-6  # reg
+        cov = np.asarray(est.moments(xp, rows)[1])
+        np.testing.assert_allclose(cov, var * np.eye(2), atol=1e-12)
+    np.testing.assert_allclose(
+        np.asarray(est.log_prob(xp, rows[:1])), -np.log(2 * np.pi * var), rtol=1e-6
+    )
+
+
+@pytest.mark.parametrize("backend", ["numpy", "torch"])
+def test_a_narrow_feature_has_the_same_density_in_float32(backend: str) -> None:
+    xp = pytest.importorskip(backend)
+    rng = np.random.default_rng(12)
+    rows = rng.normal([0.4, 3.3], 1e-4, (4096, 2)).astype(np.float32)
+    est, reference = KernelDensity(2), KernelDensity(2)
+    est.update(xp, xp.asarray(rows))
+    reference.update(np, rows.astype(np.float64))
+    np.testing.assert_allclose(
+        np.asarray(est.log_prob(xp, xp.asarray(rows[:64]))),
+        reference.log_prob(np, rows[:64].astype(np.float64)),
+        atol=1e-3,
+    )
+
+
+def test_an_outlier_in_the_first_row_does_not_shift_the_mean() -> None:
+    """The batch is averaged relative to its first row."""
+    rows = np.random.default_rng(13).normal(3.3, 0.01, (2**20, 2)).astype(np.float32)
+    rows[0] += 10.0
+    est = RunningGaussian(2)
+    est.update(np, rows)
+    expected = rows.mean(0, dtype=np.float64)
+    np.testing.assert_allclose(est.moments(np, rows)[0], expected, atol=1e-5)
+
+
 def test_a_batch_larger_than_the_capacity_is_sampled_evenly() -> None:
     """The rows of one update are envs: the buffer must not hold the last envs alone."""
     est = KernelDensity(1, capacity=8)
