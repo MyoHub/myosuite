@@ -7,8 +7,8 @@
 A model adapter (:class:`MimicModelCfg`) names the bodies the task needs (17 tracked
 bodies, pelvis first, and the 4 foot bodies of the touch observation) and builds the
 body spec. The scene adds a ground plane and the foot contact sensors, as the mjlab
-twin's terrain and contact sensor do. ``myofullbody`` (myo_sim, fingers disabled) is
-the default model. Register compatible variants in :data:`MODELS`.
+twin's terrain and contact sensor do. The default is ``myofullbody`` when available
+and ``myofullbody_locomotion`` on locomotion builds.
 
 :class:`ModelInfo` is ported from muscle-supermimic (commit 8a6244b,
 ``src/muscle_supermimic/assets/robots/model_info.py``).
@@ -24,7 +24,7 @@ from typing import Any
 import mujoco
 import numpy as np
 
-from myosuite.core.model_names import fullbody_variants
+from myosuite.core.model_names import default_fullbody_model, fullbody_variants
 from myosuite.physics.joint_coupling import JointCouplings
 
 GROUND_BODY = "terrain"
@@ -164,7 +164,7 @@ def _build_mimic_models() -> dict[str, MimicModelCfg]:
 
 
 MODELS: dict[str, MimicModelCfg] = _build_mimic_models()
-DEFAULT_MODEL = "myofullbody"
+DEFAULT_MODEL = default_fullbody_model()
 
 
 def model_cfg(name: str) -> MimicModelCfg:

@@ -24,6 +24,7 @@ from gymnasium.utils import EzPickle
 from numpy.typing import ArrayLike
 
 from myosuite.core.model_builder import build_from_recipe
+from myosuite.core.model_names import DEFAULT_WAYPOINT_RECIPE
 from myosuite.envs.gymnasium_env import CpuEnvAccessor, MyoGymnasiumEnv
 from myosuite.envs.muscle_stages import CtrlStageHost
 from myosuite.core.terms.base_obs import joint_vel_obs, muscle_act_obs
@@ -40,7 +41,7 @@ from myosuite.core.terms.waypoint import (
     waypoint_targets_obs,
 )
 
-DEFAULT_MODEL_RECIPE = "musclemimic_fullbody"
+DEFAULT_MODEL_RECIPE = DEFAULT_WAYPOINT_RECIPE
 
 OBS_KEYS = ("qpos", "qvel", "act", "waypoint_targets")
 

@@ -6,6 +6,7 @@
 """Shared name aliases for compatible full-body models."""
 
 from collections.abc import Collection, Sequence
+from importlib.util import find_spec
 
 # Left-arm muscles: myo_sim names them ``*_l``, musclemimic_models ``*_left``.
 _FULLBODY_LEFT_ARM_MUSCLES: tuple[str, ...] = tuple(
@@ -26,6 +27,34 @@ FULLBODY_NAME_ALIASES: tuple[tuple[str, str], ...] = (
 )
 
 
+def default_fullbody_model() -> str:
+    """Select the locomotion body only when the provider lacks the standard body."""
+    try:
+        from myo_sim.build.compose import ALIASES, MODEL_REGISTRY
+    except ImportError:
+        return "myofullbody"
+
+    if "myofullbody" in MODEL_REGISTRY or "myofullbody" in ALIASES:
+        return "myofullbody"
+    if "myofullbody_locomotion" in MODEL_REGISTRY:
+        return "myofullbody_locomotion"
+    return "myofullbody"
+
+
+def _waypoint_recipe() -> str:
+    if default_fullbody_model() == "myofullbody_locomotion":
+        try:
+            external = find_spec("musclemimic_models")
+        except ModuleNotFoundError:
+            external = None
+        if external is None:
+            return "myofullbody_locomotion"
+    return "musclemimic_fullbody"
+
+
+DEFAULT_WAYPOINT_RECIPE = _waypoint_recipe()
+
+
 def fullbody_variants() -> tuple[str, ...]:
     """Return supported full body variants and their names in the installed provider."""
     try:
@@ -33,7 +62,12 @@ def fullbody_variants() -> tuple[str, ...]:
     except ImportError:
         return ()
 
-    names = ("myofullbody_rigid", "myofullbody_simple", "myofullbody_simple_rigid")
+    names = (
+        "myofullbody_rigid",
+        "myofullbody_simple",
+        "myofullbody_simple_rigid",
+        "myofullbody_locomotion",
+    )
     available = [name for name in names if name in MODEL_REGISTRY or name in ALIASES]
     canonical = [ALIASES[name] for name in available if name in ALIASES]
     return tuple(dict.fromkeys(available + canonical))

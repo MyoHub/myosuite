@@ -16,11 +16,11 @@ import numpy as np
 import pytest
 
 from myosuite import make_env
+from myosuite.envs.tasks.fullbody.waypoint.env import DEFAULT_MODEL_RECIPE
 from myosuite.envs.tasks.games.chasetag.chase_tag_vs.chase_tag_vs_task_config import (
     ChaseTagVsFullbodySteeredTaskConfig,
 )
-from myosuite.envs.tasks.mimic.tracking.env import MimicEnv
-from myosuite.envs.tasks.mimic.tracking.models import compiled_scene
+from myosuite.envs.tasks.mimic.tracking.models import DEFAULT_MODEL, compiled_scene
 from myosuite.envs.tasks.mimic.tracking.motion import write_synthetic_clip
 from myosuite.physics.compliant_plant import has_compliant_tendons
 
@@ -96,7 +96,12 @@ _SMOKE_CASES = [
     pytest.param(
         "myoFullBodyDirectional-v0", False, {}, id="myoFullBodyDirectional-v0"
     ),
-    pytest.param("myoFullBodyWaypoint-v0", False, {}, id="myoFullBodyWaypoint-v0"),
+    pytest.param(
+        "myoFullBodyWaypoint-v0",
+        DEFAULT_MODEL_RECIPE == "myofullbody_locomotion",
+        {},
+        id="myoFullBodyWaypoint-v0",
+    ),
     pytest.param(
         "myoChallengeChaseTagFBP2-v0", True, {}, id="myoChallengeChaseTagFBP2-v0"
     ),
@@ -168,33 +173,64 @@ def test_leg_and_fullbody_env_smoke_03(
         env.close()
 
 
+def test_fullbody_defaults_follow_available_models() -> None:
+    """Prefer the standard body when the provider ships both models."""
+    from importlib.util import find_spec
+
+    from myosuite.core.model_builder import list_recipes
+
+    recipes = list_recipes()
+    use_locomotion = (
+        "myofullbody_v1" not in recipes and "myofullbody_locomotion" in recipes
+    )
+    assert DEFAULT_MODEL == (
+        "myofullbody_locomotion" if use_locomotion else "myofullbody"
+    )
+    if use_locomotion and find_spec("musclemimic_models") is None:
+        assert DEFAULT_MODEL_RECIPE == "myofullbody_locomotion"
+    else:
+        assert DEFAULT_MODEL_RECIPE == "musclemimic_fullbody"
+
+
+@pytest.mark.skipif(
+    not (_has_myo_sim_03() and _has_mjlab()),
+    reason="Requires composed models and mjlab",
+)
+def test_fullbody_defaults_register_both_twins() -> None:
+    """A missing standard model must not discard either supported twin."""
+    from mjlab.tasks.registry import list_tasks
+
+    assert {"myoFullBodyWaypoint-v0", "myoMimic-v0"} <= set(list_tasks())
+
+
 @pytest.mark.skipif(not _has_myo_sim_03(), reason="Requires myo_sim >= 0.3.0")
 def test_mimic_env_smoke_03(tmp_path: Path) -> None:
-    """``MimicEnv`` builds on ``myo_sim`` 0.3 ``myofullbody`` and steps cleanly with a synthetic clip."""
+    """Track a synthetic clip on the registered default body."""
     clip_path = tmp_path / "synthetic_clip.npz"
     write_synthetic_clip(
         clip_path,
-        compiled_scene("myofullbody"),
+        compiled_scene(DEFAULT_MODEL),
         seconds=1.0,
         speed=0.5,
         amp=0.1,
         seed=0,
-        model_name="myofullbody",
     )
-    env = MimicEnv(
-        model="myofullbody",
+    env = make_env(
+        "myoMimic-v0",
         overrides={"motion.clips": str(clip_path), "reset.mode": "start"},
         seed=0,
     )
     try:
-        assert has_compliant_tendons(env.model)
+        assert env.unwrapped.model_name == DEFAULT_MODEL
+        assert has_compliant_tendons(env.unwrapped.model)
         obs, _ = env.reset(seed=0)
         assert _is_finite(obs)
         rng = np.random.default_rng(0)
         for step_i in range(min(_SMOKE_STEPS, 200)):
             obs, rwd, term, trunc, _ = env.step(_sample_action(env, rng))
             assert _is_finite(obs) and _is_finite(rwd)
-            assert np.isfinite(env.data.qpos).all() and np.isfinite(env.data.qvel).all()
+            data = env.unwrapped.data
+            assert np.isfinite(data.qpos).all() and np.isfinite(data.qvel).all()
             if _is_done(term, trunc):
                 env.reset(seed=step_i + 1)
     finally:

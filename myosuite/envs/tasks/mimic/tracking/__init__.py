@@ -13,7 +13,7 @@ method:
   (:mod:`myosuite.core.terms.mimic_track`), a proposed dense reward (MimicReward), a
   failure rule (1 m relative sites / 1 m root / 1 rad root orientation) and success
   metrics that do not depend on the control step (:mod:`.metrics`);
-* model: a body adapter (:mod:`.models`; myo_sim's ``myofullbody`` so far), chosen with
+* model: a body adapter (:mod:`.models`), chosen with
   ``EnvConfig.model``;
 * method: presets (:mod:`.config`) select a method's MDP choices (``"supermimic"``,
   the default); training methods live outside the package, in ``training/<method>/``.
@@ -32,6 +32,8 @@ from __future__ import annotations
 import os
 from importlib.resources import files
 from pathlib import Path
+
+from myosuite.envs.tasks.mimic.tracking.models import DEFAULT_MODEL
 
 MIMIC_ENV_ID = "myoMimic-v0"
 """Id of the task (rename here only)."""
@@ -143,7 +145,7 @@ def download_retargeted_clips(
     )
 
 
-def kit_root(model: str = "myofullbody") -> Path:
+def kit_root(model: str = DEFAULT_MODEL) -> Path:
     """Root of the KIT clips: ``$MYOSUITE_KIT_ROOT``, else the local retarget cache,
     else the dataset ``$MYOSUITE_MIMIC_DATASET``.
 
@@ -181,13 +183,14 @@ def kit_root(model: str = "myofullbody") -> Path:
     raise MissingMotionData(
         f"no KIT clips for {model} (myo_sim {version}, kinematic fingerprint "
         f"{kinematic_fingerprint(model)}) in {', '.join(map(str, tried))}: run "
-        f"scripts/mimic/retarget_amass.py on the AMASS KIT motions (fills {tried[0]}), "
+        f"scripts/mimic/retarget_amass.py --model {model} on the AMASS KIT motions "
+        f"(fills {tried[0]}), "
         f"or set {KIT_ROOT_ENV}"
     )
 
 
 def resolve_clips(
-    clips: str, root: str = "", model: str = "myofullbody"
+    clips: str, root: str = "", model: str = DEFAULT_MODEL
 ) -> tuple[str, str]:
     """``(path, root)`` of a :class:`~.config.MotionCfg` clip set.
 

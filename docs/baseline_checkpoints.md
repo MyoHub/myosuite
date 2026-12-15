@@ -1,5 +1,7 @@
 # Default-run policies (mjlab / RSL-RL)
 
+**Locomotion builds.** When myo_sim provides only the locomotion full body, `myoMimic-v0` and `myoFullBodyWaypoint-v0` default to `myofullbody_locomotion` on CPU and mjlab. Waypoint keeps the external `musclemimic_models` recipe when installed. The locomotion body has a different action dimension. Checkpoints trained with 354 actions require the original body. Tracking also requires reference clips fitted to the selected body.
+
 **Outdated with `myo_sim` 0.3 (this experimental branch):** every baseline below was trained on the bodies of `myo_sim` 0.2.
 With the bodies of `myo_sim` 0.3 most of them cannot be loaded, because observations and actions have other sizes. Only those of the
 motor finger, finger, elbow and OSL tasks and of the MuscleMimic bodies stay valid. The tasks on the new bodies get their own baselines

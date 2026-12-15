@@ -49,7 +49,11 @@ from myosuite.core.model_names import resolve_model_names
 from myosuite.physics.joint_coupling import project_joint_couplings
 from myosuite.core.terms import mimic_track as mt
 
-from myosuite.envs.tasks.mimic.tracking.models import ModelInfo, root_offset
+from myosuite.envs.tasks.mimic.tracking.models import (
+    DEFAULT_MODEL,
+    ModelInfo,
+    root_offset,
+)
 
 QPOS_WIDTH = {
     int(mujoco.mjtJoint.mjJNT_FREE): 7,
@@ -646,7 +650,7 @@ def _load_or_build(
 
 def write_synthetic_clip(
     path: str | os.PathLike, m: mujoco.MjModel, seconds: float, speed: float,
-    amp: float, seed: int, climb: float = 0.0, model_name: str = "myofullbody",
+    amp: float, seed: int, climb: float = 0.0, model_name: str = DEFAULT_MODEL,
     *, subject_profile: Any = None,
 ) -> None:  # fmt: skip
     """A clip for tests: the default pose moving along x at *speed* (and up at *climb*),

@@ -20,6 +20,7 @@ import mujoco
 import numpy as np
 import pytest
 
+from myosuite.envs.tasks.fullbody.waypoint.env import DEFAULT_MODEL_RECIPE
 from myosuite.integrations.musclemimic import model_versions as mv
 from myosuite.integrations.musclemimic.bimanual_model import (
     build_mimic_bimanual_spec,
@@ -37,6 +38,7 @@ from myosuite.tests.support.model_compare import assert_same_model
 from myosuite.tests.support.optional_deps import require_musclemimic_models
 
 pytestmark = pytest.mark.tier1
+_WAYPOINT_USES_LEGACY = DEFAULT_MODEL_RECIPE == "musclemimic_fullbody"
 
 _KNEE_COUPLINGS = (
     "knee_angle_translation1",
@@ -218,7 +220,7 @@ def test_arm_and_torso_models_follow_the_release(installed: str, builder: str) -
         ("myoChallengeChaseTagFBP2-v0", False),
         ("myoFatiChallengeChaseTagFBP2-v0", False),
         ("myoChallengeChaseTagFBVs-v0", False),
-        ("myoFullBodyWaypoint-v0", True),
+        ("myoFullBodyWaypoint-v0", _WAYPOINT_USES_LEGACY),
         ("myoChallengeBimanual-v0", False),
         ("myoTorsoPoseFixed-v0", False),
         ("myoHandReachFixed-v0", False),
@@ -283,8 +285,17 @@ def test_manifest_refuses_the_myo_sim_fallback(monkeypatch: pytest.MonkeyPatch) 
         ("myosuite.envs.tasks.mimic.cpu:MuscleMimicFullbodyEnv", {}, True),
         ("myosuite.envs.myo.tasks.mimic.cpu:MuscleMimicFullbodyEnv", {}, True),
         ("myosuite.envs.myo.tasks.mimic.tracking.env:MimicEnv", {}, False),
-        ("myosuite.envs.waypoint:WaypointEnv", {}, True),
-        ("myosuite.envs.waypoint:WaypointEnv", {"model_recipe": None}, True),
+        ("myosuite.envs.waypoint:WaypointEnv", {}, _WAYPOINT_USES_LEGACY),
+        (
+            "myosuite.envs.waypoint:WaypointEnv",
+            {"model_recipe": None},
+            _WAYPOINT_USES_LEGACY,
+        ),
+        (
+            "myosuite.envs.waypoint:WaypointEnv",
+            {"model_recipe": "musclemimic_fullbody"},
+            True,
+        ),
         ("myosuite.envs.waypoint:WaypointEnv", {"model_recipe": "myofullbody"}, False),
         ("myosuite.envs.waypoint:WaypointEnv", {"model_path": "custom.xml"}, False),
     ],
@@ -334,6 +345,11 @@ def test_native_mimic_manifest_without_legacy_extra_in_a_fresh_process(
         write_manifest(folder, 'myoMimic-v0', contract={})
         assert mv.MANIFEST_FIELD not in read_manifest(folder)
         assert mv.env_models_version('myoMimic-v0') is None
+        from myosuite.envs.tasks.fullbody.waypoint.env import DEFAULT_MODEL_RECIPE
+        if DEFAULT_MODEL_RECIPE == 'myofullbody_locomotion':
+            write_manifest(folder, 'myoFullBodyWaypoint-v0', contract={})
+            assert mv.MANIFEST_FIELD not in read_manifest(folder)
+            assert mv.env_models_version('myoFullBodyWaypoint-v0') is None
         try:
             mv.env_models_version('myoMimicFullbody-v0')
         except RuntimeError as error:

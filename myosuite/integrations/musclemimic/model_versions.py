@@ -27,6 +27,8 @@ from typing import Any
 
 import mujoco
 
+from myosuite.core.model_names import DEFAULT_WAYPOINT_RECIPE
+
 DEFAULT_MODELS_VERSION = "1.0.6"
 MODELS_VERSION_ENV_VAR = "MYOSUITE_MUSCLEMIMIC_MODELS_VERSION"
 
@@ -172,7 +174,7 @@ def uses_musclemimic_models(env_id: str) -> bool:
         return (
             spec.kwargs.get("model") is None
             and spec.kwargs.get("model_path") is None
-            and (spec.kwargs.get("model_recipe") or "musclemimic_fullbody")
+            and (spec.kwargs.get("model_recipe") or DEFAULT_WAYPOINT_RECIPE)
             == "musclemimic_fullbody"
         )
     return False
