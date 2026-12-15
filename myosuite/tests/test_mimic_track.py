@@ -342,10 +342,9 @@ def test_mjlab_twin_parity(clip: str) -> None:
     cpu = make_env(EnvConfig(MIMIC_ENV_ID, task_kwargs=tk)).unwrapped
     obs_mj, _ = mj.reset()
     obs_cpu, _ = cpu.reset(seed=0, options={"clip": 0})
-    assert (
-        obs_mj["policy"].shape[-1] == POLICY_DIM
-        and obs_mj["goal"].shape[-1] == GOAL_DIM
-    )
+    for group, terms in cpu.obs_groups.items():
+        assert obs_mj[group].shape == (1, sum(cpu.obs_dims[k] for k in terms))
+    assert mj.action_space.shape[-1] == cpu.action_space.shape[-1]
     np.testing.assert_allclose(
         torch.cat((obs_mj["policy"][0], obs_mj["goal"][0])).numpy(), obs_cpu, atol=1e-5
     )
@@ -360,7 +359,7 @@ def test_mjlab_twin_parity(clip: str) -> None:
     open_loop_rew_rel = 3e-3
     tol = {"touch": 0.5, "joint_vel": 0.1, "root_vel": 0.1, "site_rvel": 0.1}
     keys = np.concatenate([[k] * n for k, n in cpu.obs_dims.items()])
-    a = np.full(354, 0.1, np.float32)
+    a = np.full(cpu.action_space.shape, 0.1, np.float32)
     for _ in range(5):
         obs_cpu, r_cpu, term_cpu, _, _ = cpu.step(a)
         obs_mj, r_mj, term_mj, _, _ = mj.step(torch.tensor(a)[None])
@@ -401,7 +400,7 @@ def test_features_run(clip: str, backend: str) -> None:
     else:
         import torch  # noqa: PLC0415
 
-        env.step(torch.full((2, 354), 0.2))
+        env.step(torch.full((2, env.action_space.shape[-1]), 0.2))
 
 
 def _root_reward(state: mt.TrackState, ref: mt.TrackRef, ctrl_dt: float):
@@ -453,7 +452,7 @@ def test_custom_reward_mjlab_matches_cpu(clip: str) -> None:
     for e in (mj_base, mj):
         e.reset()
     cpu.reset(seed=0, options={"clip": 0})
-    a = np.full(354, 0.1, np.float32)
+    a = np.full(cpu.action_space.shape, 0.1, np.float32)
     for _ in range(3):
         _, r_cpu, *_, info = cpu.step(a)
         _, r_base, *_ = mj_base.step(torch.tensor(a)[None])

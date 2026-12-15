@@ -126,7 +126,7 @@ def load_clip(
         first = quat[np.arange(len(quat)), (quat != 0).argmax(axis=1)]
         return quat / np.where(first[:, None] < 0, -norm, norm)
 
-    def independent(q: np.ndarray, spans: list[int]) -> np.ndarray:
+    def independent(q: np.ndarray, spans: list[int], names: list[str]) -> np.ndarray:
         if q.ndim != 2 or q.shape[1] != sum(spans):
             raise ValueError(
                 f"{path}: expected {sum(spans)} joint columns, got {q.shape}"
@@ -165,7 +165,7 @@ def load_clip(
             float(data["fps"]),
             np.asarray(data["root_pos"], np.float64),
             mt.mat_to_quat(np, R),
-            independent(q, spans),
+            independent(q, spans, names),
         )
     free = int(mujoco.mjtJoint.mjJNT_FREE)
     if "jnt_type" in data.files:
@@ -176,13 +176,15 @@ def load_clip(
     qpos = np.asarray(data["qpos"], np.float64)
     if not names or names[0] != info.root_joint_name or spans[0] != QPOS_WIDTH[free]:
         raise ValueError(f"{path}: the first joint must be the root free joint")
+    if names[0] in names[1:]:
+        raise ValueError(f"{path}: duplicate root free joint")
     if "split_points" in data.files and len(data["split_points"]) != 2:
         raise ValueError(f"{path}: several trajectories in one file")
     return (
         float(data["frequency"]),
         qpos[:, :3].copy(),
         normalized(qpos[:, 3:7], info.root_joint_name),
-        independent(qpos, spans),
+        independent(qpos[:, 7:], spans[1:], names[1:]),
     )
 
 

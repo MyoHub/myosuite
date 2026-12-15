@@ -44,6 +44,28 @@ def _quat(axis: int, angle: float) -> np.ndarray:
     return quat
 
 
+def test_unnamed_free_joint(tmp_path: Path) -> None:
+    model = mujoco.MjModel.from_xml_string("""
+    <mujoco><worldbody>
+      <body name="pelvis">
+        <freejoint/>
+        <geom size=".1"/>
+        <body name="arm"><joint name="elbow" range="-45 45"/><geom size=".1"/></body>
+      </body>
+    </worldbody></mujoco>
+    """)
+    q = np.tile(model.qpos0, (2, 1))
+    q[1, [0, 7]] = [0.2, 0.4]
+    path = tmp_path / "clip.npz"
+    np.savez(
+        path, frequency=50.0, joint_names=["", "elbow"], jnt_type=model.jnt_type, qpos=q
+    )
+    _, pos, quat, joints = motion.load_clip(str(path), ModelInfo(model), np.eye(3))
+    np.testing.assert_array_equal(pos, q[:, :3])
+    np.testing.assert_array_equal(quat, q[:, 3:7])
+    np.testing.assert_array_equal(joints, q[:, 7:])
+
+
 @pytest.mark.parametrize("canonical", [False, True])
 def test_ball_motion(model: mujoco.MjModel, tmp_path: Path, canonical: bool) -> None:
     path = tmp_path / "clip.npz"
