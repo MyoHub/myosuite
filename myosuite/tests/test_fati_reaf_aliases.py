@@ -171,21 +171,47 @@ def test_fatigue_lowers_compliant_muscle_force_over_time() -> None:
     reason="Requires myo_sim >= 0.3.0 and mjlab",
 )
 def test_fatigue_feature_on_mjlab_twin_03() -> None:
-    """``EnvConfig('myoLegWalk-v0', features=['fatigue'])`` builds and steps on ``mjlab``."""
+    """``EnvConfig('myoLegWalk-v0', features=['fatigue'])`` activates ``TorchFatigueState`` and lowers output on ``mjlab``."""
     import torch
 
-    mj = make_env(
+    from myosuite.physics.fatigue import TorchFatigueState
+
+    mj_base = make_env("myoLegWalk-v0", backend="mjlab", num_envs=1, device="cpu")
+    mj_fati = make_env(
         EnvConfig("myoLegWalk-v0", features=["fatigue"]),
         backend="mjlab",
         num_envs=1,
         device="cpu",
     )
     try:
-        obs, _ = mj.reset(seed=0)
+        base_term = mj_base.unwrapped.action_manager.get_term("muscles")
+        fati_term = mj_fati.unwrapped.action_manager.get_term("muscles")
+        assert getattr(base_term, "_fatigue", None) is None
+        assert isinstance(getattr(fati_term, "_fatigue", None), TorchFatigueState)
+
+        mj_base.reset(seed=0)
+        mj_fati.reset(seed=0)
         act = torch.ones((1, 92), dtype=torch.float32)
-        for _ in range(5):
-            obs, rew, _, _, _ = mj.step(act)
-        assert bool(torch.isfinite(obs["actor"]).all())
-        assert bool(torch.isfinite(rew).all())
+        f_base_sum = 0.0
+        f_fati_sum = 0.0
+        max_mf = 0.0
+        for _ in range(40):
+            obs_b, rew_b, _, _, _ = mj_base.step(act)
+            obs_f, rew_f, _, _, _ = mj_fati.step(act)
+            assert bool(torch.isfinite(obs_f["actor"]).all())
+            assert bool(torch.isfinite(rew_f).all())
+            max_mf = max(max_mf, float(fati_term._fatigue.MF.max()))
+            f_base_sum += float(
+                np.mean(np.abs(mj_base.unwrapped.sim.wp_data.actuator_force.numpy()[0]))
+            )
+            f_fati_sum += float(
+                np.mean(np.abs(mj_fati.unwrapped.sim.wp_data.actuator_force.numpy()[0]))
+            )
+        assert max_mf > 0.0
+        assert float(fati_term.processed_action.mean()) < float(
+            base_term.processed_action.mean()
+        )
+        assert f_fati_sum < f_base_sum
     finally:
-        mj.close()
+        mj_base.close()
+        mj_fati.close()

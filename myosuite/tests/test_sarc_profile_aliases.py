@@ -27,6 +27,14 @@ def _has_sarcopenia_75_profile() -> bool:
     return "sarcopenia_75" in getattr(body_profiles, "SUBJECT_PROFILES", {})
 
 
+def _has_mjlab() -> bool:
+    try:
+        import mjlab  # noqa: F401
+    except ImportError:
+        return False
+    return True
+
+
 def test_myosarc_alias_resolution_and_challenge_exclusion() -> None:
     """Non-challenge ``myoSarc*`` resolve to ``subject_profile:sarcopenia_75``; challenge IDs stay frozen."""
     assert resolve_deprecated_env_alias("myoSarcLegWalk-v0") == (
@@ -151,3 +159,53 @@ def test_older_adult_75_profile_builds_and_steps() -> None:
     finally:
         base.close()
         older.close()
+
+
+@pytest.mark.skipif(
+    not (_has_sarcopenia_75_profile() and _has_mjlab()),
+    reason="Requires myo_sim >= 0.3.0 with sarcopenia_75 and mjlab",
+)
+def test_sarcopenia_75_on_mjlab_twin_03() -> None:
+    """``subject_profile='sarcopenia_75'`` and ``myoSarc*`` alias scale compliant ``F0`` and force on ``mjlab``."""
+    import torch
+
+    mj_base = make_env("myoLegWalk-v0", backend="mjlab", num_envs=1, device="cpu")
+    mj_direct = make_env(
+        EnvConfig("myoLegWalk-v0", subject_profile="sarcopenia_75"),
+        backend="mjlab",
+        num_envs=1,
+        device="cpu",
+    )
+    with pytest.warns(DeprecationWarning):
+        mj_alias = make_env(
+            "myoSarcLegWalk-v0", backend="mjlab", num_envs=1, device="cpu"
+        )
+    try:
+        m_base = mj_base.unwrapped.sim.mj_model
+        m_direct = mj_direct.unwrapped.sim.mj_model
+        m_alias = mj_alias.unwrapped.sim.mj_model
+        dgf = np.isin(m_base.actuator_user[:, 0], (1.0, 2.0))
+        np.testing.assert_allclose(
+            m_alias.actuator_user[dgf, 1], m_direct.actuator_user[dgf, 1], rtol=1e-12
+        )
+        ratios = m_direct.actuator_user[dgf, 1] / m_base.actuator_user[dgf, 1]
+        assert float(ratios.min()) >= 0.48 and float(ratios.max()) <= 0.65
+        assert float(np.median(ratios)) == pytest.approx(0.51, abs=0.03)
+
+        mj_base.reset(seed=0)
+        mj_direct.reset(seed=0)
+        act = torch.ones((1, 92), dtype=torch.float32)
+        mj_base.step(act)
+        mj_direct.step(act)
+        f_base = float(
+            np.mean(np.abs(mj_base.unwrapped.sim.wp_data.actuator_force.numpy()[0]))
+        )
+        f_direct = float(
+            np.mean(np.abs(mj_direct.unwrapped.sim.wp_data.actuator_force.numpy()[0]))
+        )
+        assert f_base > 0.0
+        assert 0.45 <= f_direct / f_base <= 0.65
+    finally:
+        mj_base.close()
+        mj_direct.close()
+        mj_alias.close()
