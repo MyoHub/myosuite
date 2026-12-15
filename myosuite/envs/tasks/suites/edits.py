@@ -7,6 +7,7 @@
 import mujoco
 
 import myosuite.core.registry as _registry
+from myosuite.core.reach_workspace import ARM_REACH_START
 from myosuite.envs.wrappers import condition_wrapper_specs
 from myosuite.core.builder.spec_processing import recursive_immobilize
 import numpy as np
@@ -98,13 +99,17 @@ def edit_fn_arm_reaching(
         rgba=[0.0, 0.0, 1.0, 0.3],
     )
 
+    # The ball shoulder's reference pose puts the humerus inside the thorax.
+    if spec.joint("gh_joint_r") is not None:
+        import myo_sim
+
+        (start,) = myo_sim.add_posture_keyframes(spec, "myoarm_r", ["standing"])
+        start.name = ARM_REACH_START
+
 
 _EP = "myosuite.envs.tasks.arm.reach.env:ReachEnvV0"
-# The fingertip starts with the arm hanging, 0.76 m from the centre of the random
-# target box, whose far corners are up to 1.24 m away (1.25 m from myo_sim's IFtip_r).
-# With a far threshold of 1.0 m, 16.5% of the resets started beyond it and ended at
-# step 2 unless the policy closed the gap in two steps. 1.3 m leaves 6 cm, more than
-# the tip drifts with zero action (1.4 cm) before the first far check.
+# The farthest target is 1.24 m from the initial fingertip on the hinge shoulder
+# and 1.273 m on the ball shoulder. A threshold of 1.0 m ended some episodes at step 2.
 _RANDOM_FAR_TH = 1.3
 
 _fixed_kwargs = {

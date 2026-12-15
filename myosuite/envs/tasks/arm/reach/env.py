@@ -15,7 +15,7 @@ from gymnasium.utils import EzPickle
 
 from myosuite.envs.muscle_stages import CtrlStageHost
 from myosuite.envs.gymnasium_env import CpuEnvAccessor, MyoGymnasiumEnv
-from myosuite.core.reach_workspace import reachable_target_points
+from myosuite.core.reach_workspace import reach_start_qpos, reachable_target_points
 from myosuite.core.model_builder import ModelBuilder, build_from_recipe
 from myosuite.core.terms.base_reward import multi_site_reach_reward
 
@@ -154,7 +154,7 @@ class ReachEnvV0(CtrlStageHost, MyoGymnasiumEnv, EzPickle):
 
         # ── Initial state ──────────────────────────────────────────────────
         mujoco.mj_forward(self.model, self.data)
-        init_qpos = self.data.qpos.ravel().copy()
+        init_qpos = reach_start_qpos(self.model)
         if normalize_act:
             actuated_jnt_ids = self.model.actuator_trnid[
                 self.model.actuator_trntype == mujoco.mjtTrn.mjTRN_JOINT, 0

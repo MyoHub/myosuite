@@ -10,6 +10,7 @@ from the CPU registration of the same ``env_id`` (see ``cpu_reference``).
 
 from __future__ import annotations
 
+import mujoco
 import numpy as np
 from mjlab.envs import ManagerBasedRlEnvCfg
 from mjlab.managers.event_manager import EventTermCfg
@@ -126,11 +127,22 @@ def make_reach_env_cfg(env_id: str, play: bool = False) -> ManagerBasedRlEnvCfg:
         )
     }
 
-    events = {
-        "reset_scene_to_default": EventTermCfg(
-            func=mdp.reset_scene_to_default, mode="reset"
-        ),
-    }
+    # mjlab's scalar joint defaults cannot represent a ball joint's quaternion
+    # and three velocities. Use the same full state as the CPU reach task.
+    if mujoco.mjtJoint.mjJNT_BALL in info.jnt_type:
+        reset = EventTermCfg(
+            func=mdp.reset_to_cpu_state,
+            mode="reset",
+            params={
+                "asset_cfg": robot,
+                "qpos": info.init_qpos,
+                "qvel": (0.0,) * info.nv,
+                "couplings": None,
+            },
+        )
+    else:
+        reset = EventTermCfg(func=mdp.reset_scene_to_default, mode="reset")
+    events = {"reset_scene_to_default": reset}
 
     step_dt = info.opt_timestep * task.frame_skip
     return ManagerBasedRlEnvCfg(

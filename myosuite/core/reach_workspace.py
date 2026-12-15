@@ -19,6 +19,13 @@ _N_POSTURES = 10_000
 _JOINT_TYPES = (int(mujoco.mjtJoint.mjJNT_HINGE), int(mujoco.mjtJoint.mjJNT_SLIDE))
 _CACHE: dict[tuple, np.ndarray] = {}
 _POSTURE_CACHE: dict[tuple, tuple[np.ndarray, np.ndarray]] = {}
+ARM_REACH_START = "arm_reach_start"
+
+
+def reach_start_qpos(model: mujoco.MjModel) -> np.ndarray:
+    """Return the edited arm's start posture or the model's reference pose."""
+    key = mujoco.mj_name2id(model, mujoco.mjtObj.mjOBJ_KEY, ARM_REACH_START)
+    return (model.key_qpos[key] if key >= 0 else model.qpos0).copy()
 
 
 def _uniform_joint_qpos(

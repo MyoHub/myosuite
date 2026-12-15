@@ -43,6 +43,7 @@ Changes since **v3.1.0** (2026-11-11).
 
 ### Fixed
 
+* The experimental arm with a ball joint at the shoulder starts `myoArmReachFixed-v0` and `myoArmReachRandom-v0` in the `myo_sim` standing posture. This clears the humerus from the thorax at reset. The fatigue and sarcopenia variants use the same posture. The arm in `myo_sim` 0.2.5 retains its original reset.
 * `myoMimic-v0` clips from `$MYOSUITE_MIMIC_DATASET` fall back like the local cache: without a
   `<model>/<myo_sim version>` folder, the dataset's first `<model>/*` folder whose clips carry the installed body's
   kinematic fingerprint is downloaded (`download_retargeted_clips(..., fingerprint, probe)`), so a myo_sim release

@@ -10,12 +10,30 @@ import mujoco
 import numpy as np
 import pytest
 
+from myosuite import make_env
 from myosuite.core.model_builder import build_from_recipe
 from myosuite.envs.tasks.suites.edits import edit_fn_arm_reaching
 
 pytestmark = pytest.mark.tier2
 
 _METACARPALS = ("secondmc_r", "thirdmc_r", "fourthmc_r", "fifthmc_r")
+
+
+@pytest.mark.parametrize("env_id", ["myoArmReachFixed-v0", "myoArmReachRandom-v0"])
+def test_arm_reach_start_pose(env_id: str) -> None:
+    """The upper arm must clear the thorax at reset."""
+    env = make_env(env_id)
+    try:
+        env.reset(seed=42)
+        model, data = env.unwrapped.model, env.unwrapped.data
+        if mujoco.mj_name2id(model, mujoco.mjtObj.mjOBJ_JOINT, "gh_joint_r") < 0:
+            np.testing.assert_array_equal(data.qpos, model.qpos0)
+            return
+        arm = model.geom("humerus_coll_r").id
+        thorax = model.geom("thorax_coll1").id
+        assert mujoco.mj_geomDistance(model, data, arm, thorax, 0.1, None) >= 0
+    finally:
+        env.close()
 
 
 def _ancestors(model: mujoco.MjModel, body_id: int):
@@ -68,10 +86,8 @@ def test_hand_is_rigid_no_thumb_muscles_or_hand_joints() -> None:
     edit_fn_arm_reaching(spec, min_moment=1e-2, remove_wrist=False)
     model = spec.compile()
     joints = {model.joint(i).name for i in range(model.njnt)}
-    {model.actuator(i).name for i in range(model.nu)}
-    {model.tendon(i).name for i in range(model.ntendon)}
-
     assert {"pro_sup_r", "deviation_r", "flexion_r"} <= joints  # wrist kept
     assert not joints & {"cmc_flexion", "cmc_abduction"}
     assert not any(n.startswith(("mcp", "pm", "md", "ip_", "mp_")) for n in joints)
-    assert model.nu == 45
+    # The ball shoulder adds scapular muscles and splits the rotator cuff.
+    assert model.nu == (64 if "gh_joint_r" in joints else 45)

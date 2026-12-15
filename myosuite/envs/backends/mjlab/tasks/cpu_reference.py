@@ -35,6 +35,7 @@ from mjlab.sim import MujocoCfg
 from myosuite.core.body_scaling import _plain_scales, scale_spec
 from myosuite.core.model_builder import ModelBuilder, build_from_recipe
 from myosuite.core.muscle_conditions import apply_sarcopenia_to_spec
+from myosuite.core.reach_workspace import reach_start_qpos
 from myosuite.envs.backends.mjlab.tasks.mdp.actions import MyoActionCfg
 from myosuite.physics.joint_coupling import JointCouplings
 from myosuite.core.terms.base_action import MotorNoiseCfg
@@ -398,9 +399,9 @@ def _actuator_targets(model: mujoco.MjModel) -> dict[int, tuple[str, ...]]:
 
 
 def _cpu_init_qpos(model: mujoco.MjModel) -> np.ndarray:
-    """CPU ``_init_qpos`` for ``normalize_act=True``: ``qpos0``, except that
+    """CPU ``_init_qpos`` for ``normalize_act=True``: the model start pose, except that
     joint-actuated hinge/slide joints start at the middle of their range."""
-    init_qpos = model.qpos0.copy()
+    init_qpos = reach_start_qpos(model)
     actuated = model.actuator_trnid[
         model.actuator_trntype == mujoco.mjtTrn.mjTRN_JOINT, 0
     ]
