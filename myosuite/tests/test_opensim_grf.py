@@ -166,3 +166,46 @@ def test_opensim_grf_rejects_non_ground_frame_and_unmatched_loads() -> None:
     """
     with pytest.raises(ValueError, match="no ExternalForce entries matched"):
         opensim_grf_to_qfrc(model, qpos, time, grf, unmatched_xml)
+
+
+_HINGE_XML = """
+<mujoco><worldbody><body name="foot"><joint name="z" type="hinge" axis="0 0 1"/>
+<inertial pos="0 0 0" mass="1" diaginertia="0.1 0.1 0.1"/></body></worldbody></mujoco>
+"""
+_HINGE_LOADS = """
+<ExternalLoads><objects><ExternalForce name="f">
+  <applied_to_body>foot</applied_to_body>
+  <force_identifier>f_v</force_identifier>
+  <point_identifier>f_p</point_identifier>
+</ExternalForce></objects></ExternalLoads>
+"""
+
+
+def _hinge_qfrc(px: float, fy: float) -> np.ndarray:
+    model = mujoco.MjModel.from_xml_string(_HINGE_XML)
+    time = np.array([0.0, 1.0])
+    row = [0.0, fy, 0.0, px, 0.0, 0.0]
+    grf = OpenSimMotion(
+        time=time,
+        labels=("f_vx", "f_vy", "f_vz", "f_px", "f_py", "f_pz"),
+        values=np.array([row, row]),
+        in_degrees=False,
+    )
+    return opensim_grf_to_qfrc(
+        model,
+        np.zeros((2, model.nq)),
+        time,
+        grf,
+        _HINGE_LOADS,
+        ground_quat=(1.0, 0.0, 0.0, 0.0),
+    )
+
+
+def test_opensim_grf_nonfinite_point_with_load_raises() -> None:
+    assert np.allclose(_hinge_qfrc(1.0, 100.0), 100.0)
+    with pytest.raises(ValueError, match="nonfinite application point"):
+        _hinge_qfrc(np.nan, 100.0)
+
+
+def test_opensim_grf_nonfinite_point_with_zero_force_allowed() -> None:
+    assert np.allclose(_hinge_qfrc(np.nan, 0.0), 0.0)
