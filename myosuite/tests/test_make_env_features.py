@@ -26,6 +26,7 @@ from myosuite.envs.wrappers import (
 pytestmark = pytest.mark.tier2
 
 _ID = "myoElbowPose1D6MRandom-v0"
+_FATIGUE_ID = "myoFatiElbowPose1D6MRandom-v0"
 _DIRECTIONAL = "myoLegDirectionalForward-v0"  # a ModularTaskEnv id with an mjlab twin
 _NOISE = {"signal_dependent_std": 0.1, "constant_std": 0.02}
 
@@ -71,8 +72,10 @@ def test_features_accept_classes_pairs_and_specs() -> None:
     assert EnvConfig(_ID, features=[SarcopeniaWrapper]).features == (
         wrapper_spec(SarcopeniaWrapper),
     )
-    with pytest.raises(TypeError, match="wrapper class"):
+    with pytest.raises(ValueError, match="Unknown muscle condition 'FatigueWrapper'"):
         EnvConfig(_ID, features=("FatigueWrapper",))
+    with pytest.raises(TypeError, match="wrapper class"):
+        EnvConfig(_ID, features=((FatigueWrapper, None),))
     # a config edited after construction is normalized by make_env
     cfg = EnvConfig(_ID)
     cfg.features = (FatigueWrapper,)
@@ -183,14 +186,25 @@ class TestMjlab:
         finally:
             env.close()
 
-    def test_a_registered_wrapper_cannot_be_added_twice(self) -> None:
+    def test_fatigue_alias_preserves_explicit_options(self) -> None:
         cfg = EnvConfig(
-            "myoFatiElbowPose1D6MRandom-v0",
+            _FATIGUE_ID,
             num_envs=1,
-            features=(wrapper_spec(FatigueWrapper),),
+            features=(("fatigue", {"fatigue_reset_random": True}),),
         )
+        with pytest.warns(DeprecationWarning, match=_FATIGUE_ID):
+            env = make_env(cfg, backend="mjlab", device="cpu")
+        try:
+            assert self._stages(env) == ("noise", "fatigue")
+            assert env.action_manager.get_term("muscles").cfg.fatigue_reset_random
+        finally:
+            env.close()
+
+    def test_a_registered_wrapper_cannot_be_added_twice(self) -> None:
+        from myosuite.envs.backends.mjlab.tasks.registration import rebuild_twin_cfg
+
         with pytest.raises(ValueError, match="already has a FatigueWrapper"):
-            make_env(cfg, backend="mjlab", device="cpu")
+            rebuild_twin_cfg(_FATIGUE_ID, features=(wrapper_spec(FatigueWrapper),))
 
     def test_ctrl_dt_sets_the_twin_decimation(self) -> None:
         base = make_env(EnvConfig(_ID, num_envs=1), backend="mjlab", device="cpu")
