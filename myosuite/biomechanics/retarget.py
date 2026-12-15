@@ -43,6 +43,7 @@ import mujoco
 import numpy as np
 
 from myosuite.core.retargeting import _geom_bottom as _geom_lowest_z
+from myosuite.physics.gh_kinematics import retarget_holzbaur_qpos
 from myosuite.physics.joint_coupling import JointCouplings, project_joint_couplings
 
 REFIT_META_KEY = "refit_meta"
@@ -845,16 +846,13 @@ def _calibration_pose(
     m: mujoco.MjModel, calibration: dict[str, float]
 ) -> tuple[mujoco.MjData, np.ndarray]:
     """Evaluate *m* at ``qpos0`` overridden by *calibration* and projected onto couplings."""
-    import myo_sim
-
     d = mujoco.MjData(m)
-    convert = getattr(myo_sim, "retarget_holzbaur_qpos", None)
-    if convert is not None and any(
+    if retarget_holzbaur_qpos is not None and any(
         name in {"gh_joint_l", "gh_joint_r"}
         or mujoco.mj_name2id(m, mujoco.mjtObj.mjOBJ_JOINT, name) < 0
         for name in calibration
     ):
-        q = convert(m, m.qpos0, calibration)
+        q = retarget_holzbaur_qpos(m, m.qpos0, calibration)
     else:
         q = m.qpos0.copy()
         for name, v in calibration.items():
