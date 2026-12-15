@@ -37,6 +37,60 @@ def test_the_running_gaussian_learns_the_sample_moments() -> None:
     np.testing.assert_allclose(est.log_prob(np, x), expected, atol=1e-8)
 
 
+@pytest.mark.parametrize("backend", ["numpy", "torch"])
+def test_the_running_gaussian_is_accurate_in_float32_after_a_drift(
+    backend: str,
+) -> None:
+    """The feature leaves its first batch for good: its variance must not cancel."""
+    xp = pytest.importorskip(backend)
+    x = xp.asarray(np.full((1024, 1), np.pi, np.float32))
+    est = RunningGaussian(1)
+    est.update(xp, xp.zeros_like(x))
+    for _ in range(14):
+        est.update(xp, x)
+    keep = 0.999**1024
+    first = keep**14 / sum(keep**k for k in range(15))  # the first batch's weight
+    var = 1e-6 + np.pi**2 * first * (1.0 - first)
+    np.testing.assert_allclose(np.asarray(est.moments(xp, x)[1]), [[var]], rtol=1e-4)
+    query = np.array([[np.pi], [np.pi + 1.0]], np.float32)
+    np.testing.assert_allclose(
+        np.asarray(est.log_prob(xp, xp.asarray(query))),
+        stats.norm(np.pi * (1.0 - first), var**0.5).logpdf([np.pi, np.pi + 1.0]),
+        rtol=1e-4,
+    )
+
+
+@pytest.mark.parametrize("backend", ["numpy", "torch"])
+def test_the_running_gaussian_weighs_the_batches_by_their_age(backend: str) -> None:
+    xp = pytest.importorskip(backend)
+    rng = np.random.default_rng(11)
+    batches = [rng.multivariate_normal(MEAN + k, COV, size=64) for k in range(50)]
+    est = RunningGaussian(2, decay=0.999, reg=0.0)
+    for batch in batches:
+        est.update(xp, xp.asarray(batch.astype(np.float32)))
+    samples = np.concatenate(batches)
+    weights = np.repeat(0.999 ** (64.0 * np.arange(49, -1, -1)), 64)
+    mean, cov = est.moments(xp, xp.asarray(samples.astype(np.float32)))
+    np.testing.assert_allclose(
+        np.asarray(mean), np.average(samples, axis=0, weights=weights), rtol=1e-5
+    )
+    np.testing.assert_allclose(
+        np.asarray(cov), np.cov(samples.T, aweights=weights, bias=True), rtol=1e-5
+    )
+
+
+@pytest.mark.parametrize("backend", ["numpy", "torch"])
+@pytest.mark.parametrize("value", [1.0, np.nan])
+def test_an_invalid_covariance_is_refused(backend: str, value: float) -> None:
+    """A constant dimension without regularization, and one that is not finite."""
+    xp = pytest.importorskip(backend)
+    x = xp.asarray(np.column_stack([np.arange(8.0), np.full(8, value)]))
+    est = RunningGaussian(2, reg=0.0)
+    est.update(xp, x)
+    with pytest.raises(ValueError, match="positive definite"):
+        est.log_prob(xp, x)
+
+
 def test_the_running_gaussian_forgets_old_samples() -> None:
     est = RunningGaussian(1, decay=0.99)
     est.update(np, np.full((2000, 1), -5.0))
@@ -101,7 +155,7 @@ def test_an_update_without_samples_changes_nothing() -> None:
     gauss, kde = RunningGaussian(2), KernelDensity(2)
     for est in (gauss, kde):
         est.update(np, np.empty((0, 2)))
-    assert gauss.seen == 0 and gauss.shift is None
+    assert gauss.seen == 0 and gauss.mean is None
     assert kde.count == 0 and kde.buffer is None
     kde.update(np, np.ones((3, 2)))
     assert kde.count == 3
@@ -142,7 +196,12 @@ def test_the_kernel_density_updates_after_inference_mode() -> None:
 
 
 @pytest.mark.parametrize(
-    "make", [lambda **k: RunningGaussian(2, **k), lambda **k: KernelDensity(2, **k)]
+    "make",
+    [
+        lambda **k: RunningGaussian(2, **k),
+        lambda **k: KernelDensity(2, **k),
+        lambda **k: KernelDensity(2, capacity=24, **k),  # less than a batch
+    ],
 )
 def test_a_loaded_state_keeps_the_estimators_settings_and_moves_once(
     make: Any,
@@ -162,6 +221,12 @@ def test_a_loaded_state_keeps_the_estimators_settings_and_moves_once(
     )
     arrays = [v for v in vars(other).values() if hasattr(v, "shape")]
     assert arrays and all(isinstance(v, torch.Tensor) for v in arrays)
+    other.unfreeze()
+    for est in (trained, other):  # training continues as it would have
+        est.update(torch, torch.as_tensor(samples))
+    np.testing.assert_array_equal(
+        other.log_prob(torch, x).numpy(), trained.log_prob(torch, x).numpy()
+    )
 
 
 def test_a_state_of_another_capacity_is_refused() -> None:
@@ -173,9 +238,11 @@ def test_a_state_of_another_capacity_is_refused() -> None:
         KernelDensity(1, capacity=8).load_state_dict({"count": 0, "next": 0})
 
 
-def test_too_few_minimum_samples_are_refused() -> None:
+def test_minimum_samples_out_of_range_are_refused() -> None:
     with pytest.raises(ValueError, match="min_samples"):
         KernelDensity(1, min_samples=1)
+    with pytest.raises(ValueError, match="min_samples"):
+        KernelDensity(1, capacity=8, min_samples=9)  # the count stops at 8
     with pytest.raises(ValueError, match="min_samples"):
         RunningGaussian(1, min_samples=0)
 
@@ -207,14 +274,14 @@ def test_the_estimate_keeps_its_dtype_when_queried_in_another() -> None:
         est.update(torch, samples)
         assert est.log_prob(torch, samples[:4].float()).dtype == torch.float32
     assert kde.buffer.dtype == torch.float64
-    assert gauss.sum2.dtype == torch.float64
+    assert gauss.scatter.dtype == torch.float64
     for est in (
         gauss,
         kde,
     ):  # a later update in another dtype is cast to the stored one
         est.update(torch, samples[:8].float())
     assert kde.buffer.dtype == torch.float64
-    assert gauss.sum2.dtype == torch.float64
+    assert gauss.scatter.dtype == torch.float64
 
 
 def test_logsumexp_refuses_an_unknown_array_module() -> None:

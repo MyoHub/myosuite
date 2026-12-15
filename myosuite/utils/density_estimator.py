@@ -69,6 +69,25 @@ def _on_device(xp: Any, value: Any, like: Any) -> Any:
     return value if isinstance(value, np.ndarray) else _to_numpy(value)
 
 
+def _cholesky(xp: Any, cov: Any) -> Any:
+    """The lower Cholesky factor of the covariance *cov*.
+
+    Raises:
+        ValueError: *cov* is not finite and positive definite.
+    """
+    try:
+        factor = xp.linalg.cholesky(cov)
+    except xp.linalg.LinAlgError:
+        factor = None
+    # LAPACK builds differ on NaN: some return it without an error
+    if factor is None or not bool(xp.isfinite(factor).all()):
+        raise ValueError(
+            "the covariance is not finite and positive definite: check the feature for "
+            "NaN and for dimensions that depend on each other, or raise reg"
+        )
+    return factor
+
+
 def _to_numpy(value: Any) -> np.ndarray:
     """A numpy copy of *value*, which later in-place updates of the estimate leave
     unchanged.
@@ -139,10 +158,8 @@ class RunningGaussian(_Online):
     estimate covers about ``1 / (1 - decay)`` recent samples. An update of ``n`` samples
     (``n`` envs) keeps ``decay ** n`` of the earlier weight: at 0.999 and 4096 envs that
     is 0.017, so the estimate is the last step's batch. For a memory of ``s`` steps of
-    ``n`` envs choose ``decay = 1 - 1 / (s * n)``. The moments are kept relative to the
-    first batch's mean, which keeps the covariance accurate in float32 while the mean
-    stays near it; a feature that drifts far from its first batch is better estimated in
-    float64.
+    ``n`` envs choose ``decay = 1 - 1 / (s * n)``. The scatter is kept about the current
+    mean, so the covariance stays accurate in float32 when the feature drifts.
 
     Args:
         dim: Feature dimension ``d``.
@@ -156,7 +173,7 @@ class RunningGaussian(_Online):
         frozen: Start frozen.
     """
 
-    _STATE = ("seen", "weight", "shift", "sum1", "sum2")
+    _STATE = ("seen", "weight", "mean", "scatter")
 
     def __init__(
         self,
@@ -186,9 +203,8 @@ class RunningGaussian(_Online):
         )
         self.seen = 0
         self.weight = 0.0
-        self.shift: Any = None
-        self.sum1: Any = None
-        self.sum2: Any = None
+        self.mean: Any = None
+        self.scatter: Any = None
 
     def update(self, xp: Any, x: Any) -> None:
         """Add the samples ``x`` (``(d,)`` or ``(N, d)``); a no-op while frozen or
@@ -197,48 +213,54 @@ class RunningGaussian(_Online):
         n = int(rows.shape[0])
         if self.frozen or n == 0:
             return
-        if self.shift is None:
-            self.shift = rows.mean(0)
-            self.sum1 = xp.zeros_like(self.shift)
-            self.sum2 = xp.zeros_like(rows[:1].T @ rows[:1])
-        shift, sum1, sum2 = (
-            _on_device(xp, v, rows) for v in (self.shift, self.sum1, self.sum2)
-        )
-        rows = xp_asarray(xp, rows, dtype=shift.dtype)  # the dtype of the first update
+        if self.mean is None:
+            self.mean = xp.zeros_like(rows.mean(0))
+            self.scatter = xp.zeros_like(rows[:1].T @ rows[:1])
+        mean, scatter = (_on_device(xp, v, rows) for v in (self.mean, self.scatter))
+        rows = xp_asarray(xp, rows, dtype=mean.dtype)  # the dtype of the first update
         keep = self.decay**n
-        centred = rows - shift
-        self.shift = shift
-        self.sum1 = keep * sum1 + centred.sum(0)
-        self.sum2 = keep * sum2 + centred.T @ centred
-        self.weight = keep * self.weight + n
+        earlier = keep * self.weight
+        self.weight = earlier + n
+        batch_mean = rows.mean(0)
+        centred, step = rows - batch_mean, batch_mean - mean
+        self.mean = mean + step * (n / self.weight)
+        # the pairwise update of Chan, Golub and LeVeque (1983): a sum of scatters, which
+        # does not cancel
+        self.scatter = (
+            keep * scatter
+            + centred.T @ centred
+            + (earlier * n / self.weight) * (step[:, None] * step[None, :])
+        )
         self.seen += n
 
     def moments(self, xp: Any, like: Any) -> tuple[Any, Any]:
         """The estimate's mean ``(d,)`` and covariance ``(d, d)``, in the backend and
         dtype of *like*."""
         # kept on the device, in their own dtype, so that a loaded state moves once
-        self.shift, self.sum1, self.sum2 = (
-            _on_device(xp, v, like) for v in (self.shift, self.sum1, self.sum2)
+        self.mean, self.scatter = (
+            _on_device(xp, v, like) for v in (self.mean, self.scatter)
         )
-        shift, sum1, sum2 = (
+        mean, scatter = (
             xp_asarray(xp, v, dtype=like.dtype, device=getattr(like, "device", None))
-            for v in (self.shift, self.sum1, self.sum2)
+            for v in (self.mean, self.scatter)
         )
-        centred_mean = sum1 / self.weight
-        cov = sum2 / self.weight - centred_mean[:, None] * centred_mean[None, :]
         eye = _filled(xp, (self.dim,), like, eye=True)
-        return shift + centred_mean, cov + self.reg * eye
+        return mean, scatter / self.weight + self.reg * eye
 
     def log_prob(self, xp: Any, x: Any) -> Any:
         """Log density of ``x`` (``(d,)`` or ``(N, d)``) under the estimate, ``()`` or
-        ``(N,)``."""
+        ``(N,)``.
+
+        Raises:
+            ValueError: The covariance is not finite and positive definite.
+        """
         if self.seen < self.min_samples:
             return xp.zeros_like(x[..., 0])
         mean, cov = self.moments(xp, x)
-        diff = x - mean
-        # a linear solve, more accurate than an explicit inverse
-        quad = (diff * xp.linalg.solve(cov, diff[..., None])[..., 0]).sum(-1)
-        return -0.5 * (self.dim * LOG_2PI + xp.linalg.slogdet(cov)[1] + quad)
+        factor = _cholesky(xp, cov)
+        white = xp.linalg.solve(factor, (x - mean)[..., None])[..., 0]
+        log_det = 2.0 * xp.log(xp.diagonal(factor)).sum()
+        return -0.5 * (self.dim * LOG_2PI + log_det + (white * white).sum(-1))
 
 
 class KernelDensity(_Online):
@@ -256,11 +278,11 @@ class KernelDensity(_Online):
         bandwidth_scale: Factor on Scott's bandwidth.
         min_bandwidth: Lower bound of each feature's bandwidth.
         min_samples: :meth:`log_prob` is 0 (no correction) until this many samples were
-            seen; at least 2, which the bandwidth needs.
+            seen; at least 2, which the bandwidth needs, and at most ``capacity``.
         frozen: Start frozen.
     """
 
-    _STATE = ("count", "next", "buffer")
+    _STATE = ("count", "next", "offset", "buffer")
 
     def __init__(
         self,
@@ -273,8 +295,10 @@ class KernelDensity(_Online):
     ) -> None:
         if capacity < 2:
             raise ValueError(f"capacity must be at least 2, got {capacity}")
-        if min_samples < 2:
-            raise ValueError(f"min_samples must be at least 2, got {min_samples}")
+        if not 2 <= min_samples <= capacity:
+            raise ValueError(
+                f"min_samples must lie in [2, capacity = {capacity}], got {min_samples}"
+            )
         self.dim, self.capacity, self.frozen = dim, capacity, frozen
         self.bandwidth_scale, self.min_bandwidth, self.min_samples = (
             bandwidth_scale,
@@ -285,7 +309,7 @@ class KernelDensity(_Online):
         self.next = 0
         self.buffer: Any = None
         # shift of the evenly spaced part of a batch above the capacity
-        self._offset = 0
+        self.offset = 0
 
     def update(self, xp: Any, x: Any) -> None:
         """Add the samples ``x`` (``(d,)`` or ``(N, d)``), replacing the oldest; a no-op
@@ -298,8 +322,8 @@ class KernelDensity(_Online):
             # the rows of one step are envs: an evenly spaced part of them, shifted by
             # one env per update so that every env is learnt
             picks = (_arange(xp, self.capacity, rows) * n) // self.capacity
-            rows = rows[(picks + self._offset) % n]
-            self._offset = (self._offset + 1) % n
+            rows = rows[(picks + self.offset) % n]
+            self.offset = (self.offset + 1) % n
             n = self.capacity
         if self.buffer is None:
             self.buffer = _filled(xp, (self.capacity, self.dim), rows)
