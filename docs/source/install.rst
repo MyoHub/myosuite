@@ -80,6 +80,55 @@ Musculoskeletal models ship in the ``myo-sim`` pip package; the few MPL, YCB and
 furniture assets MyoSuite uses are bundled in the package. No git submodule checkout is required.
 A source install uses the ``myo-sim`` pin in ``pyproject.toml``.
 
+Elbow, finger, arm and hand tasks
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+The elbow pose and finger tasks use the XML files in ``myo-sim==0.2.5``, including the exoskeleton and motor variants. Arm reach requires the composed ``myoarm_r`` model. Hand pose and reach require the standalone right hand (``myohand_r``). A package that provides a full body can omit these models. Keep a separate Python environment for each model package.
+
+From the MyoSuite source root, create an environment for the original models. These versions target Linux with an NVIDIA GPU and a CUDA 13 compatible driver.
+
+.. code-block:: bash
+
+   uv venv --python 3.12 .venv-limb
+   uv pip install --python .venv-limb ".[mjlab]" "myo-sim==0.2.5" "mjlab==1.6.1" \
+       "mujoco==3.11.0" "mujoco-warp==3.11.0" "torch==2.14.0" "warp-lang==1.20.1"
+   uv pip check --python .venv-limb
+   source .venv-limb/bin/activate
+
+MuJoCo Warp 3.11 can overestimate tendon lengths. For example, `issue 1713 <https://github.com/google-deepmind/mujoco_warp/issues/1713>`_ reports a 0.33 mm discrepancy for the hand tendon ``EDC2_tendon_r``. This difference can change the observations after one step.
+
+Run this example with the activated Python interpreter. It checks observation sizes and finite values after one step on CPU and one step in four CUDA worlds. The 90 registrations include 28 base tasks and 62 muscle condition variants.
+
+.. code-block:: python
+
+   import numpy as np
+   import torch
+   from myosuite import make_env, myosuite_env_suite
+
+   families = (
+       "ElbowPose1D6M", "FingerPose", "FingerReach",
+       "ArmReach", "HandPose", "HandReach",
+   )
+   tasks = [name for name in myosuite_env_suite if any(f in name for f in families)]
+   assert len(tasks) == 90, len(tasks)
+   for name in tasks:
+       with make_env(name) as cpu:
+           cpu.reset(seed=42)
+           action = np.zeros(cpu.action_space.shape, dtype=np.float32)
+           obs, reward, *_ = cpu.step(action)
+           assert np.isfinite(obs).all() and np.isfinite(reward), name
+       gpu = make_env(name, backend="mjlab", device="cuda:0", num_envs=4)
+       try:
+           gpu.reset(seed=42)
+           batch = torch.zeros((4, action.size), device="cuda:0")
+           out, rewards, *_ = gpu.step(batch)
+           assert out["actor"].shape == (4, obs.size), name
+           assert torch.isfinite(out["actor"]).all(), name
+           assert torch.isfinite(rewards).all(), name
+       finally:
+           gpu.close()
+   print(len(tasks), "registrations passed")
+
 Verify
 ~~~~~~
 
