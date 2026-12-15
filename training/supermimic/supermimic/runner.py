@@ -294,7 +294,9 @@ class SuperMimicRunner:
         self.mirror = (
             None  # wm_mirror: the model's left-right maps (validated on the model here)
         )
-        if cfg.wm_mirror > 0:
+        if cfg.wm_mirror > 0 and self.cmd.kin.ball_cols:
+            print("wm_mirror: off (ball joint model)", flush=True)
+        elif cfg.wm_mirror > 0:
             self.mirror = Mirror(
                 self.cmd.kin,
                 self.cmd.geo,
@@ -315,8 +317,8 @@ class SuperMimicRunner:
                 f(3, 5e-3),
                 f(3, 2e-2),
                 f(3, 5e-2),
-                f(self.nq, 3e-3),
-                f(self.nq, 5e-2),
+                f(self.cmd.kin.num_v, 3e-3),
+                f(self.cmd.kin.num_v, 5e-2),
             )
         ).to(device)
         comp = cfg.compile and str(device).startswith("cuda")
@@ -344,7 +346,7 @@ class SuperMimicRunner:
     def _build_networks(self):
         c, dev = self.cfg, self.device
         self.wm = WorldModel(self.nq, self.nm, NUM_TOUCH, c.wm_hidden, structured=c.wm_structured, dt=self.uenv.step_dt,
-                             substeps=self.uenv.cfg.decimation).to(dev)  # fmt: skip
+                             substeps=self.uenv.cfg.decimation, ball_cols=self.cmd.kin.ball_cols).to(dev)  # fmt: skip
         self.pi = Policy(self.obs_policy.dim, self.obs_goal.dim, self.nm, c.enc_hidden, c.dec_hidden, c.latent_dim,
                          c.init_excitation, action_map=ActionMap(self.nm)).to(dev)  # fmt: skip
         # overlap_wm: imagination steps a copy of the world model taken at the start of each iteration (sync_wm_imag),
@@ -798,7 +800,7 @@ class SuperMimicRunner:
                              "r": rew, "f": f, "ep_step": ep_step, "done": done})  # fmt: skip
             self.wm.in_norm.update(self.wm.inputs(S, S[6], S1[6]))
             self.wm.out_norm.update(self.wm.targets(S, S1))
-            self.wm.inc_norm.update(WorldModel.increments(S, S1))
+            self.wm.inc_norm.update(self.wm.increments(S, S1))
             self.wm.touch_norm.update(S1[7])
             self.sim_steps += N
             self.ep_ret += rew

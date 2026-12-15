@@ -44,7 +44,7 @@ from typing import TYPE_CHECKING
 
 import torch
 
-from supermimic.networks import WorldModel, explore
+from supermimic.networks import explore
 from supermimic.heads import (
     StepCtx,
     flatten_body,
@@ -197,7 +197,7 @@ class Collector:
         wm, nm = r.wm, self.norms
         nm["in_norm"].update(wm.inputs(S, S[6], S1[6]))
         nm["out_norm"].update(wm.targets(S, S1))
-        nm["inc_norm"].update(WorldModel.increments(S, S1))
+        nm["inc_norm"].update(wm.increments(S, S1))
         nm["touch_norm"].update(S1[7])
         r.ep_ret.add_(rew)
 

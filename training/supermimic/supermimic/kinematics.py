@@ -25,9 +25,9 @@ import mujoco
 import numpy as np
 import torch
 
+from myosuite.envs.tasks.mimic.tracking.models import ModelInfo, root_offset
 from myosuite.physics.joint_coupling import projected_joint_couplings
 
-from myosuite.envs.tasks.mimic.tracking.models import ModelInfo, root_offset
 from .rotations import (
     axis_angle_to_mat,
     mm3,
@@ -46,7 +46,24 @@ class SkeletonKinematics:
     ):
         info = ModelInfo(m)
         self.info, self.device = info, device
-        self.num_q = len(info.indep_ids)
+        self.num_q, self.num_v = len(info.indep_qadr), len(info.indep_dadr)
+
+        def columns(
+            ids: list[int], qadr: np.ndarray, dadr: np.ndarray
+        ) -> dict[int, tuple[int, int]]:
+            q = np.searchsorted(qadr, m.jnt_qposadr[ids])
+            v = np.searchsorted(dadr, m.jnt_dofadr[ids])
+            return {j: (int(a), int(b)) for j, a, b in zip(ids, q, v, strict=True)}
+
+        self.joint_cols = columns(info.joint_ids, info.joint_qadr, info.joint_dadr)
+        indep_col = columns(info.indep_ids, info.indep_qadr, info.indep_dadr)
+        balls = [
+            j
+            for j in info.indep_ids
+            if int(m.jnt_type[j]) == mujoco.mjtJoint.mjJNT_BALL
+        ]
+        self.ball_cols = tuple(indep_col[j] for j in balls)
+        self.all_ball_cols = tuple(self.joint_cols[j] for j in balls)
         self.R_off = torch.tensor(root_offset(m), dtype=dtype, device=device)
         root = info.root_id
         tracked_ids = [m.body(n).id for n in tracked]
@@ -59,7 +76,6 @@ class SkeletonKinematics:
                 b = int(m.body_parentid[b])
         assert root in needed
         keep = {root} | set(tracked_ids) | {b for b in needed if m.body_jntnum[b] > 0}
-        indep_col = {j: i for i, j in enumerate(info.indep_ids)}
         coupled_list = sorted(info.coupled)  # joint ids, evaluated once per forward
         coupled_col = {j: i for i, j in enumerate(coupled_list)}
 
@@ -97,23 +113,29 @@ class SkeletonKinematics:
             off_p.append(p), off_R.append(R)
             js = []
             for j in range(m.body_jntadr[b], m.body_jntadr[b] + m.body_jntnum[b]):
-                jt = m.jnt_type[j]
+                jt = int(m.jnt_type[j])
                 assert jt in (
                     mujoco.mjtJoint.mjJNT_HINGE,
                     mujoco.mjtJoint.mjJNT_SLIDE,
+                    mujoco.mjtJoint.mjJNT_BALL,
                 ), (m.joint(j).name, jt)
-                src = ("q", indep_col[j]) if j in indep_col else ("c", coupled_col[j])
+                src = (
+                    ("q", *indep_col[j])
+                    if j in indep_col
+                    else ("c", coupled_col[j], coupled_col[j])
+                )
                 jpos = m.jnt_pos[j].copy()
                 js.append(
-                    dict(
-                        slide=jt == mujoco.mjtJoint.mjJNT_SLIDE,
-                        axis=torch.tensor(m.jnt_axis[j], dtype=dtype, device=device),
-                        pos=None
+                    {
+                        "ball": jt == mujoco.mjtJoint.mjJNT_BALL,
+                        "slide": jt == mujoco.mjtJoint.mjJNT_SLIDE,
+                        "axis": torch.tensor(m.jnt_axis[j], dtype=dtype, device=device),
+                        "pos": None
                         if np.allclose(jpos, 0)
                         else torch.tensor(jpos, dtype=dtype, device=device),
-                        src=src,
-                        qpos0=float(m.qpos0[m.jnt_qposadr[j]]),
-                    )
+                        "src": src,
+                        "qpos0": float(m.qpos0[m.jnt_qposadr[j]]),
+                    }
                 )
             self.joints.append(js)
         self.off_p = torch.tensor(np.array(off_p), dtype=dtype, device=device)
@@ -126,47 +148,45 @@ class SkeletonKinematics:
         adr = lambda a: torch.as_tensor(a, dtype=torch.long, device=device)  # noqa: E731
         self._qpos0 = torch.tensor(m.qpos0, dtype=dtype, device=device)
         self._nv = m.nv
-        self._indep_qadr, self._indep_dadr = (
-            adr(a[info.indep_ids]) for a in (m.jnt_qposadr, m.jnt_dofadr)
-        )
         self._coupled_qadr, self._coupled_dadr = (
             adr(a[coupled_list]) for a in (m.jnt_qposadr, m.jnt_dofadr)
         )
-        # every non-root joint in model order, as a gather from cat(independent, coupled)
-        self.full_index = torch.tensor(
-            [
-                indep_col[j] if j in indep_col else self.num_q + coupled_col[j]
-                for j in info.joint_ids
-            ],
-            device=device,
-        )
+        self._joint_qadr, self._joint_dadr = adr(info.joint_qadr), adr(info.joint_dadr)
+        self._indep_qadr, self._indep_dadr = adr(info.indep_qadr), adr(info.indep_dadr)
+        self.indep_qcols = adr(np.searchsorted(info.joint_qadr, info.indep_qadr))
+        self.indep_vcols = adr(np.searchsorted(info.joint_dadr, info.indep_dadr))
         self.q_lo = torch.tensor(info.q_lo, dtype=dtype, device=device)
         self.q_hi = torch.tensor(info.q_hi, dtype=dtype, device=device)
         # kin_unbind: joint coordinates read through one unbind (backward: one stack) instead of a select per joint
         # (backward: a zero-filled scatter per joint); the same values
         self.unbind = False
 
-    def coupled(self, q: torch.Tensor, qd: torch.Tensor):
-        """Positions and velocities of the coupled joints (in joint id order), from the independent coordinates."""
+    def _project(
+        self, q: torch.Tensor, qd: torch.Tensor
+    ) -> tuple[torch.Tensor, torch.Tensor]:
         batch = q.shape[:-1]
         qpos = self._qpos0.expand(*batch, -1).index_copy(-1, self._indep_qadr, q)
         qvel = qd.new_zeros(*batch, self._nv).index_copy(-1, self._indep_dadr, qd)
-        qpos, qvel = projected_joint_couplings(self.couplings, qpos, qvel)
+        return projected_joint_couplings(self.couplings, qpos, qvel)
+
+    def coupled(self, q: torch.Tensor, qd: torch.Tensor):
+        """Return the coupled coordinates in joint order."""
+        qpos, qvel = self._project(q, qd)
         return qpos[..., self._coupled_qadr], qvel[..., self._coupled_dadr]
 
     def full_joint_state(self, q: torch.Tensor, qd: torch.Tensor):
-        """Independent coordinates (..., 37) -> every non-root joint (..., 79) in model (= entity) order."""
-        qc, qdc = self.coupled(q, qd)
-        return torch.cat((q, qc), -1)[..., self.full_index], torch.cat((qd, qdc), -1)[
-            ..., self.full_index
-        ]
+        """Return all non-root positions and velocities in MuJoCo order."""
+        if not self._coupled_qadr.numel():
+            return q, qd
+        qpos, qvel = self._project(q, qd)
+        return qpos[..., self._joint_qadr], qvel[..., self._joint_dadr]
 
     def forward(self, p, R, v, w, q, qd, all_bodies: bool = False):
         """Tracked-body world positions, rotations, linear (link-origin) and angular velocities.
 
         Args:
             p, R, v, w: root position (B,3), canonical root rotation (B,3,3), world lin/ang velocity (B,3).
-            q, qd: independent joint positions/velocities (B,37) in ``ModelInfo.indep_names`` order.
+            q, qd: Independent positions (wxyz for balls) and velocities (local angular for balls) in ``ModelInfo.indep_names`` order.
         """
         qc, qdc = self.coupled(q, qd)
         n = self.num_bodies
@@ -189,26 +209,31 @@ class SkeletonKinematics:
             vi = V[par] + torch.cross(W[par], pi - pp, dim=-1)
             wi = W[par]
             for jt in self.joints[i]:
-                kind, col = jt["src"]
-                xs, xds = src[kind]
-                qj = (xs[col] if self.unbind else xs[..., col]) - jt["qpos0"]
-                qdj = (xds[col] if self.unbind else xds[..., col]).unsqueeze(-1)
-                axis_w = mv3(Ri, jt["axis"])
-                if jt["slide"]:
-                    dp = axis_w * qj.unsqueeze(-1)
-                    pi = pi + dp
-                    vi = vi + torch.cross(wi, dp, dim=-1) + axis_w * qdj
-                    continue
-                if jt["pos"] is None:
-                    wi = wi + axis_w * qdj
-                    Ri = mm3(Ri, axis_angle_to_mat(jt["axis"], qj))
-                    continue
-                anchor = pi + mv3(Ri, jt["pos"])
-                va = vi + torch.cross(wi, anchor - pi, dim=-1)
-                wi = wi + axis_w * qdj
-                Ri = mm3(Ri, axis_angle_to_mat(jt["axis"], qj))
-                pi = anchor - mv3(Ri, jt["pos"])
-                vi = va + torch.cross(wi, pi - anchor, dim=-1)
+                kind, col, vcol = jt["src"]
+                if jt["ball"]:
+                    rotation = quat_to_mat(q[..., col : col + 4])
+                    next_R = mm3(Ri, rotation)
+                    delta_w = mv3(next_R, qd[..., vcol : vcol + 3])
+                else:
+                    xs, xds = src[kind]
+                    qj = (xs[col] if self.unbind else xs[..., col]) - jt["qpos0"]
+                    qdj = (xds[vcol] if self.unbind else xds[..., vcol]).unsqueeze(-1)
+                    axis_w = mv3(Ri, jt["axis"])
+                    if jt["slide"]:
+                        dp = axis_w * qj.unsqueeze(-1)
+                        pi = pi + dp
+                        vi = vi + torch.cross(wi, dp, dim=-1) + axis_w * qdj
+                        continue
+                    delta_w = axis_w * qdj
+                    next_R = mm3(Ri, axis_angle_to_mat(jt["axis"], qj))
+                if jt["pos"] is not None:
+                    anchor = pi + mv3(Ri, jt["pos"])
+                    va = vi + torch.cross(wi, anchor - pi, dim=-1)
+                wi = wi + delta_w
+                Ri = next_R
+                if jt["pos"] is not None:
+                    pi = anchor - mv3(Ri, jt["pos"])
+                    vi = va + torch.cross(wi, pi - anchor, dim=-1)
             P[i], Rs[i], V[i], W[i] = pi, Ri, vi, wi
         idx = range(n) if all_bodies else self.tracked_idx
         return (

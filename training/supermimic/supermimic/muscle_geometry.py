@@ -4,7 +4,7 @@
 # this package for the notices of the code it includes.
 """Muscle-tendon lengths, velocities and forces of a musculoskeletal model in torch, from the independent joint coordinates.
 
-Replicates MuJoCo's spatial tendons (``mj_tendon``: straight site-site segments and site-geom-site wraps
+Replicates MuJoCo's fixed and spatial tendons (``mj_tendon``: straight site-site segments and site-geom-site wraps
 around spheres and cylinders, with side sites and inside wraps, as in MuJoCo-Warp's ``util_misc.wrap``)
 and its Hill-type muscle curves (``muscle_gain`` / ``muscle_bias``), so the muscle length, velocity and
 force observations of MuscleMimic can be evaluated on imagined states.
@@ -232,10 +232,17 @@ class MuscleGeometry:
             mujoco.mjtWrap.mjWRAP_CYLINDER,
         )
         pairs, triples, sites, geoms = [], [], {}, {}
+        fixed = []
         for col in range(m.nu):
             t = int(m.actuator_trnid[col, 0])
             adr, num = int(m.tendon_adr[t]), int(m.tendon_num[t])
             typ, obj = m.wrap_type[adr : adr + num], m.wrap_objid[adr : adr + num]
+            if typ[0] == mujoco.mjtWrap.mjWRAP_JOINT:
+                fixed.extend(
+                    (col, int(joint), m.wrap_prm[adr + i])
+                    for i, joint in enumerate(obj)
+                )
+                continue
             assert (
                 typ[0] == S
                 and typ[-1] == S
@@ -259,12 +266,22 @@ class MuscleGeometry:
         bodies = sorted(
             {int(m.site_bodyid[s]) for s in site_ids}
             | {int(m.geom_bodyid[g]) for g in geom_ids}
+            | {int(m.jnt_bodyid[j]) for _, j, _ in fixed}
         )
         self.kin = SkeletonKinematics(
             [m.body(b).name for b in bodies], device, m, dtype
         )
         col = {b: i for i, b in enumerate(bodies)}
         t = lambda x, **kw: torch.tensor(np.asarray(x), device=device, **kw)  # noqa: E731
+        self.fixed = None
+        if fixed:
+            columns, joints, coefficients = zip(*fixed, strict=True)
+            self.fixed = (
+                t(columns, dtype=torch.long),
+                t([self.kin.joint_cols[j][0] for j in joints], dtype=torch.long),
+                t([self.kin.joint_cols[j][1] for j in joints], dtype=torch.long),
+                t(coefficients, dtype=dtype),
+            )
         self.site_body = t([col[int(m.site_bodyid[s])] for s in site_ids])
         self.site_pos = t(m.site_pos[site_ids], dtype=dtype)
         self.geom_body = t([col[int(m.geom_bodyid[g])] for g in geom_ids])
@@ -276,7 +293,7 @@ class MuscleGeometry:
         self.geom_radius = t(m.geom_size[geom_ids, 0], dtype=dtype)
         p = np.array(pairs, dtype=np.int64).reshape(-1, 3)
         self.pair_col, self.pair_s0, self.pair_s1 = t(p[:, 0]), t(p[:, 1]), t(p[:, 2])
-        tr = np.array([x[:5] for x in triples], dtype=np.int64)
+        tr = np.array([x[:5] for x in triples], dtype=np.int64).reshape(-1, 5)
         self.tri_col, self.tri_s0, self.tri_g, self.tri_s1, side = (
             t(tr[:, i]) for i in range(5)
         )
@@ -313,8 +330,17 @@ class MuscleGeometry:
     def length_velocity(
         self, q: torch.Tensor, qd: torch.Tensor
     ) -> tuple[torch.Tensor, torch.Tensor]:
-        """Muscle (= tendon) lengths and velocities, (..., nm) each, from the independent joints (..., nq)."""
+        """Muscle (= tendon) lengths and velocities, (..., nm) each, from independent qpos and qvel."""
         lead = q.shape[:-1]
+        L = q.new_zeros(lead + (self.num_muscles,))
+        Ld = q.new_zeros(lead + (self.num_muscles,))
+        if self.fixed is not None:
+            cols, qcols, vcols, coefficients = self.fixed
+            positions, velocities = self.kin.full_joint_state(q, qd)
+            L = L.index_add(-1, cols, positions[..., qcols] * coefficients)
+            Ld = Ld.index_add(-1, cols, velocities[..., vcols] * coefficients)
+            if not self.site_body.numel():
+                return L, Ld
         z = q.new_zeros(lead + (3,))
         R = self.kin.R_off.expand(lead + (3, 3))  # pelvis body frame = world
         P, Rb, V, W = self.kin.forward(z, R, z, z, q, qd)
@@ -325,8 +351,6 @@ class MuscleGeometry:
         Xd = V[..., self.site_body, :] + torch.cross(
             W[..., self.site_body, :], X - P[..., self.site_body, :], dim=-1
         )
-        L = q.new_zeros(lead + (self.num_muscles,))
-        Ld = q.new_zeros(lead + (self.num_muscles,))
         # straight site-site segments
         d = X[..., self.pair_s1, :] - X[..., self.pair_s0, :]
         n = _norm(d)
@@ -337,6 +361,8 @@ class MuscleGeometry:
             self.pair_col,
             (u * (Xd[..., self.pair_s1, :] - Xd[..., self.pair_s0, :])).sum(-1),
         )
+        if not self.tri_col.numel():
+            return L, Ld
         # site-geom-site
         gb = self.geom_body[self.tri_g]
         gpos = P[..., gb, :] + mv3(Rb[..., gb, :, :], self.geom_pos[self.tri_g])

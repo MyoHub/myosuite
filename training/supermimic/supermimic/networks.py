@@ -23,6 +23,8 @@ from supermimic.heads import (
     invariant_features,
 )
 from supermimic.rotations import (
+    integrate_joints,
+    joint_difference,
     mm3,
     mv3,
     so3_exp,
@@ -144,15 +146,17 @@ class WorldModel(nn.Module):
     physics substeps."""
 
     def __init__(self, nq: int, num_muscles: int, num_touch: int, hidden=(2048, 2048, 2048), structured: bool = False,
-                 dt: float = 0.01, substeps: int = 5):  # fmt: skip
+                 dt: float = 0.01, substeps: int = 5, ball_cols: tuple[tuple[int, int], ...] = ()):  # fmt: skip
         super().__init__()
         self.nq, self.num_touch = nq, num_touch
+        self.ball_cols = ball_cols
+        self.nv = nq - len(ball_cols)
         self.structured, self.dt = structured, dt
         # weight of the new velocity in the position drift: n semi-implicit substeps with a linearly changing velocity
         # give sum_{k=1..n} (k / n) / n = (n + 1) / (2 n): 0.6 for 5 substeps (BlinkMimic: 0.625 for its 4)
         self.drift_w = (substeps + 1) / (2 * substeps)
-        self.in_dim = 1 + 6 + 3 + 3 + 2 * nq + 2 * num_muscles
-        self.out_dim = 3 + 3 + 3 + 3 + 2 * nq
+        self.in_dim = 1 + 6 + 3 + 3 + nq + self.nv + 2 * num_muscles
+        self.out_dim = 3 + 3 + 3 + 3 + 2 * self.nv
         self.net = mlp(
             self.in_dim,
             list(hidden),
@@ -171,8 +175,7 @@ class WorldModel(nn.Module):
     def inputs(self, S, act, act1):
         return torch.cat((invariant_features(S), act, act1), -1)
 
-    @staticmethod
-    def increments(S, S1):
+    def increments(self, S: tuple, S1: tuple) -> torch.Tensor:
         """Frame-local increments from S to S1: root position in the yaw frame, rotation vector, linear and angular
         velocity in the root frame, joint positions and velocities."""
         p, R, v, w, q, qd = S[:6]
@@ -185,7 +188,7 @@ class WorldModel(nn.Module):
                 so3_log(mm3(Rt, R1)),
                 mv3(Rt, v1 - v),
                 mv3(Rt, w1 - w),
-                q1 - q,
+                joint_difference(q, q1, self.ball_cols),
                 qd1 - qd,
             ),
             -1,
@@ -209,7 +212,7 @@ class WorldModel(nn.Module):
         inc = self.increments(S, S1)
         if not self.structured:
             return inc
-        dp, dth, dv, dw, dq, dqd = inc.split((3, 3, 3, 3, self.nq, self.nq), -1)
+        dp, dth, dv, dw, dq, dqd = inc.split((3, 3, 3, 3, self.nv, self.nv), -1)
         gp, gth, gq = self._drift(S, S1[2], S1[3], S1[5])
         return torch.cat((dp - gp, dth - gth, dv, dw, dq - gq, dqd), -1)
 
@@ -217,14 +220,21 @@ class WorldModel(nn.Module):
         """Next body state from the denormalized network output ``d`` (the layout of ``targets``)."""
         p, R, v, w, q, qd = S[:6]
         H = yaw_mat(R)
-        dp, dth, dv, dw, dq, dqd = d.split((3, 3, 3, 3, self.nq, self.nq), -1)
+        dp, dth, dv, dw, dq, dqd = d.split((3, 3, 3, 3, self.nv, self.nv), -1)
         v1 = v + mv3(R, dv)
         w1 = w + mv3(R, dw)
         qd1 = qd + dqd
         if self.structured:
             gp, gth, gq = self._drift(S, v1, w1, qd1)
             dp, dth, dq = dp + gp, dth + gth, dq + gq
-        return (p + mv3(H, dp), mm3(R, so3_exp(dth)), v1, w1, q + dq, qd1)
+        return (
+            p + mv3(H, dp),
+            mm3(R, so3_exp(dth)),
+            v1,
+            w1,
+            integrate_joints(q, dq, self.ball_cols),
+            qd1,
+        )
 
     def step(self, S, act, act1):
         """-> (body state of S_{t+1}, its normalized touch prediction)."""
@@ -236,10 +246,9 @@ class WorldModel(nn.Module):
         """Normalized touch prediction -> touch (non-negative)."""
         return torch.relu(touch_n * self.touch_norm.std() + self.touch_norm.mean)
 
-    @staticmethod
-    def state_error(S_hat, S):
+    def state_error(self, S_hat: tuple, S: tuple) -> torch.Tensor:
         """Frame-local body-state error components (the layout of ``increments``)."""
-        return WorldModel.increments(S, S_hat)
+        return self.increments(S, S_hat)
 
 
 class ActionMap(nn.Module):

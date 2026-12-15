@@ -10,7 +10,7 @@ fails if its rollout triggers a training termination. Normalized return is the u
 divided by its maximum attainable value. Tracking errors, over every state reached before a clip's end or failure,
 against its reference frame (``METRICS``):
 
-* joints: ``joint_rmse_deg`` and ``joint_mae_deg`` over the independent joint angles, ``joint_mae_all_deg`` over every
+* joints: ``joint_rmse_deg`` and ``joint_mae_deg`` over independent scalar angles and ball rotation vector components, ``joint_mae_all_deg`` over every
   non-root joint (the coupled ones too: MS-Human-700's 79; slide joints count by their value);
 * root-relative bodies, the reward's sites without the pelvis: ``body_rmse_cm`` (RMS distance) and ``mpjpe_mm`` (mean
   distance) of their world-axis offsets from the pelvis; ``mpjpe_pelvis_mm`` the same mean with the pelvis counted (its
@@ -52,7 +52,7 @@ from tensordict import TensorDict
 
 from myosuite.envs.tasks.mimic.tracking import resolve_clips
 from myosuite.envs.tasks.mimic.tracking.motion import motion_files
-from supermimic.rotations import mat_to_quat
+from supermimic.rotations import joint_difference, mat_to_quat
 
 
 def build(
@@ -131,7 +131,8 @@ def _track_errors(cmd) -> dict[str, torch.Tensor]:
         ctx.S[1],
         h.root_R[f],
     )  # canonical root rotations (x forward, z up)
-    dq, dqa = ctx.S[4] - h.q[f], h.joints(ctx)[0] - h.ref_q[f]
+    dq = joint_difference(h.q[f], ctx.S[4], h.kin.ball_cols)
+    dqa = joint_difference(h.ref_q[f], h.joints(ctx)[0], h.kin.all_ball_cols)
     e = (
         h.sites(ctx)[0] - h.ref_rpos[f]
     )  # world-axis offsets from the pelvis, pelvis excluded

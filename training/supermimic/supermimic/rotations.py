@@ -185,3 +185,39 @@ def quat_slerp(q0: torch.Tensor, q1: torch.Tensor, t: torch.Tensor) -> torch.Ten
     w0 = torch.where(s < 1e-6, 1 - t, torch.sin((1 - t) * theta) / (s + 1e-12))
     w1 = torch.where(s < 1e-6, t, torch.sin(t * theta) / (s + 1e-12))
     return F.normalize(w0 * q0 + w1 * q1, dim=-1)
+
+
+def joint_difference(
+    q: torch.Tensor, q1: torch.Tensor, balls: tuple[tuple[int, int], ...]
+) -> torch.Tensor:
+    """Return local rotation vectors and scalar displacements in velocity order."""
+    if not balls:
+        return q1 - q
+    parts = []
+    start = 0
+    for i, _ in balls:
+        parts.append(q1[..., start:i] - q[..., start:i])
+        R = quat_to_mat(q[..., i : i + 4])
+        R1 = quat_to_mat(q1[..., i : i + 4])
+        parts.append(so3_log(mm3(R.transpose(-1, -2), R1)))
+        start = i + 4
+    parts.append(q1[..., start:] - q[..., start:])
+    return torch.cat(parts, -1)
+
+
+def integrate_joints(
+    q: torch.Tensor, dq: torch.Tensor, balls: tuple[tuple[int, int], ...]
+) -> torch.Tensor:
+    """Apply local rotation vectors and scalar displacements in MuJoCo order."""
+    if not balls:
+        return q + dq
+    parts = []
+    a = b = 0
+    for i, j in balls:
+        parts.append(q[..., a:i] + dq[..., b:j])
+        old = q[..., i : i + 4]
+        new = mat_to_quat(mm3(quat_to_mat(old), so3_exp(dq[..., j : j + 3])))
+        parts.append(torch.where((old * new).sum(-1, keepdim=True) < 0, -new, new))
+        a, b = i + 4, j + 3
+    parts.append(q[..., a:] + dq[..., b:])
+    return torch.cat(parts, -1)

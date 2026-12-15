@@ -28,6 +28,7 @@ from myosuite.envs.tasks.mimic.tracking.motion import MotionLib
 from myosuite.core.terms import mimic_track as mt
 
 from .rotations import (
+    joint_difference,
     mat_to_6d,
     mat_to_quat,
     mm3,
@@ -73,7 +74,7 @@ def unflatten_body(x: torch.Tensor, nq: int):
         x[..., 7:10],
         x[..., 10:13],
         x[..., 13 : 13 + nq],
-        x[..., 13 + nq : 13 + 2 * nq],
+        x[..., 13 + nq :],
     )
 
 
@@ -138,11 +139,11 @@ class TrackingHeads:
         self.kin, self.motion, self.geo = kin, motion, geometry
         self.lookahead, self.stride = lookahead, stride
         self.nq = kin.num_q
-        self.body_state_dim = BODY_STATE_DIM_EXTRA + 2 * self.nq
-        self.inv_dim = 1 + 6 + 3 + 3 + 2 * self.nq
+        self.body_state_dim = BODY_STATE_DIM_EXTRA + self.nq + kin.num_v
+        self.inv_dim = 1 + 6 + 3 + 3 + self.nq + kin.num_v
         self.num_tracked = len(kin.tracked_idx)
         fr = motion.frames
-        cols = torch.as_tensor(kin.info.indep_cols, device=fr["joint_pos"].device)
+        cols = kin.indep_qcols
         # reference quantities per frame; the root rotation also in the canonical frame (x forward)
         self.root_p, self.root_R = fr["root_pos"], fr["root_rot"] @ kin.R_off
         self.ref_q, self.ref_qd = fr["joint_pos"], fr["joint_vel"]
@@ -248,14 +249,14 @@ class TrackingHeads:
                 e_root,
                 torch.sin(dyaw).unsqueeze(-1),
                 torch.cos(dyaw).unsqueeze(-1),
-                self.ref_q[f] - q,
+                joint_difference(q, self.ref_q[f], self.kin.all_ball_cols),
                 self.ref_qd[f] - qd,
             ),
             -1,
         )
 
     def critic_extras_dim(self) -> int:
-        return 3 + 2 + 2 * self.ref_q.shape[-1]
+        return 3 + 2 + 2 * self.ref_qd.shape[-1]
 
 
 # ---------------- the task's terms on method states (signature: (heads, ctx, **params)) ----------------
