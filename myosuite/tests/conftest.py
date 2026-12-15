@@ -6,6 +6,7 @@
 
 from __future__ import annotations
 
+import gc
 import re
 import sys
 import warnings
@@ -106,3 +107,27 @@ def pytest_collection_modifyitems(config: pytest.Config, items: list[Any]) -> No
             continue
         if orig in _DARWIN_SKIP_ORIGINAL_NAMES:
             item.add_marker(skip)
+
+
+@pytest.hookimpl(trylast=True)
+def pytest_runtest_teardown(item: pytest.Item, nextitem: pytest.Item | None) -> None:
+    """Free the closed envs of an mjlab test before the next test.
+
+    mjlab's managers and terms keep a reference to their env, so a closed env sits
+    in a reference cycle that only a full collection frees, and its native and numpy
+    buffers don't trigger one.
+    """
+    _ = nextitem  # hook name and signature are part of the pytest API contract
+    if item.get_closest_marker("mjlab") is not None:
+        gc.collect()
+
+
+def pytest_collection_finish(session: pytest.Session) -> None:
+    """Freeze the objects alive after collection when mjlab tests run.
+
+    The collection after each mjlab test then skips them (torch, mjlab and the
+    collected items), which keeps it cheap.
+    """
+    if any(item.get_closest_marker("mjlab") is not None for item in session.items):
+        gc.collect()
+        gc.freeze()

@@ -107,7 +107,7 @@ class RoboSetTrace(Trace):
         """
         if not isinstance(trace_type, TraceType):
             trace_type = TraceType.get_type(trace_type)
-        assert (
-            trace_type == TraceType.ROBOSET
-        ), "RoboSetTrace requires TraceType.ROBOSET as trace_type"
+        assert trace_type == TraceType.ROBOSET, (
+            "RoboSetTrace requires TraceType.ROBOSET as trace_type"
+        )
         return Trace.load(trace_path=trace_path, trace_type="ROBOSET", **kwargs)
