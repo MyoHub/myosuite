@@ -1,5 +1,7 @@
 # Default-run policies (mjlab / RSL-RL)
 
+**CPU MyoMimic with the experimental full body model.** The ball joint model gives `myoMimic-v0` 1,704 observations and 494 actions with the native model provider. The corrected tracker includes every ball joint position and velocity component. Checkpoints trained with the earlier 1,684 observations require retraining or an explicit input conversion. The pinned `myo-sim==0.2.5` model retains 1,356 observations and 354 actions. Use that model for checkpoints trained with those dimensions.
+
 **Waypoint reset reward fix (3.1.0):** mjlab `myoFullBodyWaypoint-v0` now preserves the initial route distance after repeated resets. The first progress reward of each new episode uses the actual distance change instead of a spurious negative distance. Observation/action shapes and checkpoint loading are unchanged; returns from runs with the old reset bug should be re-evaluated. CPU behavior is unchanged.
 
 **Native MuscleMimic finger configuration.** The experimental `myo-sim==0.3.0.dev0` model welds fingers in the full body, torso and bimanual tasks when `disable_fingers=True`. These models have 494, 336 and 98 controls, respectively. The pinned 0.2.5 models delete finger joints and muscles and have 354, 274 and 64 controls, respectively. Match the model version and finger setting to the checkpoint. Retrain policies when the observation or action layout changes.
