@@ -381,6 +381,24 @@ def _register_task_variants(
         )
 
 
+def _is_challenge_task(env_id: str) -> bool:
+    from gymnasium.envs.registration import (
+        find_highest_version,
+        get_env_id,
+        parse_env_id,
+    )
+
+    from myosuite import myosuite_myochal_suite
+
+    task_id = env_id.rsplit(":", 1)[-1]
+    if task_id not in _gym_registry and task_id.startswith("myo"):
+        namespace, name, version = parse_env_id(task_id)
+        if version is None:
+            latest = find_highest_version(namespace, name)
+            task_id = get_env_id(namespace, name, latest)
+    return task_id in myosuite_myochal_suite
+
+
 # Generic deprecated condition-prefix aliases.
 # Challenge envs (``myoFatiChallenge*``, ``myoReafChallenge*``, ``myoSarcChallenge*``)
 # stay frozen and are excluded.
@@ -539,6 +557,7 @@ def make_env(
         An environment instance appropriate for the backend.
 
     Raises:
+        ImportError: A MyoChallenge task requires the original model package.
         ValueError: If the backend is not recognised, or a config field does not
             apply to it (``num_envs > 1`` on the CPU).
         NotImplementedError: If ``features`` are given on the experimental "mjx" backend,
@@ -554,7 +573,14 @@ def make_env(
         >>> envs = make_env(cfg, backend="mjlab", num_envs=4096)
         >>> subject = make_env("myoLegWalk-v0", scales={"femur_r": 1.08}, total_mass=72)
     """
+    from myosuite.physics.compliant_plant import has_v0_models
+
     config = env_id if isinstance(env_id, EnvConfig) else EnvConfig(env_id=env_id)
+    if _is_challenge_task(config.env_id) and not has_v0_models():
+        raise ImportError(
+            f"{config.env_id} requires the original MyoChallenge models. "
+            "Install myo-sim==0.2.5 in a separate Python environment."
+        )
     # A config edited after construction may hold classes, strings or pairs: normalize again.
     config = dataclasses.replace(config, features=normalize_features(config.features))
     config = _apply_deprecated_env_alias(config)

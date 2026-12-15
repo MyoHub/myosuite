@@ -16,9 +16,6 @@ import numpy as np
 import pytest
 
 from myosuite import make_env
-from myosuite.envs.tasks.games.chasetag.chase_tag_vs.chase_tag_vs_task_config import (
-    ChaseTagVsFullbodySteeredTaskConfig,
-)
 from myosuite.envs.tasks.mimic.tracking.env import MimicEnv
 from myosuite.envs.tasks.mimic.tracking.models import compiled_scene
 from myosuite.envs.tasks.mimic.tracking.motion import write_synthetic_clip
@@ -97,31 +94,6 @@ _SMOKE_CASES = [
         "myoFullBodyDirectional-v0", False, {}, id="myoFullBodyDirectional-v0"
     ),
     pytest.param("myoFullBodyWaypoint-v0", False, {}, id="myoFullBodyWaypoint-v0"),
-    pytest.param(
-        "myoChallengeChaseTagFBP2-v0", True, {}, id="myoChallengeChaseTagFBP2-v0"
-    ),
-    pytest.param(
-        "myoSarcChallengeChaseTagFBP2-v0",
-        True,
-        {},
-        id="myoSarcChallengeChaseTagFBP2-v0",
-    ),
-    pytest.param(
-        "myoFatiChallengeChaseTagFBP2-v0",
-        True,
-        {},
-        id="myoFatiChallengeChaseTagFBP2-v0",
-    ),
-    pytest.param(
-        "myoChallengeChaseTagFBVs-v0",
-        True,
-        {
-            "task_config": ChaseTagVsFullbodySteeredTaskConfig(
-                w_gait_jpos=0.0, w_gait_jvel=0.0, w_steering=0.0
-            )
-        },
-        id="myoChallengeChaseTagFBVs-v0",
-    ),
 ]
 
 
@@ -207,7 +179,6 @@ def test_mimic_env_smoke_03(tmp_path: Path) -> None:
     [
         ("myoLegWalk-v0", "myoSarcLegWalk-v0"),
         ("myoLegStandRandom-v0", "myoSarcLegStandRandom-v0"),
-        ("myoChallengeChaseTagFBP2-v0", "myoSarcChallengeChaseTagFBP2-v0"),
     ],
 )
 def test_sarcopenia_scales_compliant_plant_f0(base_id: str, sarc_id: str) -> None:
@@ -243,7 +214,6 @@ def test_sarcopenia_scales_compliant_plant_f0(base_id: str, sarc_id: str) -> Non
     [
         "myoFatiLegWalk-v0",
         "myoFatiLegStandRandom-v0",
-        "myoFatiChallengeChaseTagFBP2-v0",
     ],
 )
 def test_fatigue_acts_on_compliant_plant(fati_id: str) -> None:

@@ -87,17 +87,15 @@ def test_myosarc_emits_deprecation_warning_and_challenge_does_not() -> None:
 
     with warnings.catch_warnings(record=True) as caught:
         warnings.simplefilter("always", DeprecationWarning)
-        chal = make_env("myoSarcChallengeChaseTagFBP2-v0")
-        try:
-            dep = [
-                str(w.message)
-                for w in caught
-                if issubclass(w.category, DeprecationWarning)
-                and "myoSarcChallengeChaseTagFBP2-v0" in str(w.message)
-            ]
-            assert dep == []
-        finally:
-            chal.close()
+        with pytest.raises(ImportError, match="myo-sim==0.2.5"):
+            make_env("myoSarcChallengeChaseTagFBP2-v0")
+        dep = [
+            str(w.message)
+            for w in caught
+            if issubclass(w.category, DeprecationWarning)
+            and "myoSarcChallengeChaseTagFBP2-v0" in str(w.message)
+        ]
+        assert dep == []
 
 
 @pytest.mark.skipif(

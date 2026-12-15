@@ -16,7 +16,7 @@ import mujoco
 import numpy as np
 import pytest
 
-from myosuite import make_env
+from myosuite import make_env, myosuite_myochal_suite
 from myosuite.biomechanics.static_optimization import StaticOptimizer
 from myosuite.core import registry
 from myosuite.core.body_scaling import _model_digest, apply_subject_profile_to_spec
@@ -85,13 +85,31 @@ def _subject_mass(model: mujoco.MjModel) -> float:
     return float(model.body_mass[ids].sum())
 
 
+@pytest.mark.parametrize("backend", ["cpu", "mjlab"])
+@pytest.mark.parametrize(
+    "env_id",
+    [
+        *myosuite_myochal_suite,
+        "myoChallengeTableTennisP0",
+        "myosuite:myoChallengeOslRunFixed-v0",
+    ],
+)
+def test_challenge_requires_original_models(
+    env_id: str, backend: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Reject a different provider before constructing a Challenge scene."""
+    import myo_sim
+
+    if not _has_v1_myo_sim():
+        monkeypatch.setattr(myo_sim, "__version__", "1.0.0rc1")
+    with pytest.raises(ImportError, match="myo-sim==0.2.5"):
+        make_env(env_id, backend=backend)
+
+
 @pytest.mark.skipif(not _has_v1_myo_sim(), reason="Requires myo_sim >= 0.3.0")
 @pytest.mark.parametrize(
     "env_id",
     [
-        "myoChallengeBaodingP1-v1",
-        "myoChallengeBimanual-v0",
-        "myoChallengeDieReorientP1-v0",
         "myoHandKeyTurnFixed-v0",
         "myoHandObjHoldFixed-v0",
         "myoHandPenTwirlFixed-v0",
@@ -108,9 +126,6 @@ def test_tasks_on_the_old_hand_raise(env_id: str) -> None:
     "env_id",
     [
         "myoArmReachFixed-v0",
-        "myoChallengeChaseTagFBP2-v0",
-        "myoChallengeChaseTagFBVs-v0",
-        "myoChallengeTableTennisP0-v0",
         "myoMimicBimanual-v0",
     ],
 )
@@ -120,12 +135,7 @@ def test_envs_step_the_muscles_of_their_body(
     """Plain ``mj_step`` would run the new bodies on MuJoCo's muscles."""
     # Without its package, the MuscleMimic task takes a body of myo_sim.
     monkeypatch.setitem(sys.modules, "musclemimic_models", None)
-    kwargs = {}
-    if env_id == "myoChallengeChaseTagFBVs-v0":  # without the gated gait clip
-        kwargs["task_config"] = ChaseTagVsFullbodySteeredTaskConfig(
-            w_gait_jpos=0.0, w_gait_jvel=0.0, w_steering=0.0
-        )
-    env = make_env(env_id, **kwargs)
+    env = make_env(env_id)
     try:
         model, data = env.unwrapped.model, env.unwrapped.data
         assert has_compliant_tendons(model)
@@ -150,6 +160,7 @@ def test_envs_step_the_muscles_of_their_body(
         env.close()
 
 
+@pytest.mark.skipif(_has_v1_myo_sim(), reason="MyoChallenge uses the v0 bodies")
 def test_gait_clip_is_matched_by_joint_name() -> None:
     """The gait reward compares the joints that the clip and the body share."""
     cfg = ChaseTagVsFullbodySteeredTaskConfig()

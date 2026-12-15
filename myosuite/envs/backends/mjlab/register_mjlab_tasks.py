@@ -811,6 +811,11 @@ def register_mjlab_tasks() -> None:
     import myosuite.envs.tasks.leg.walk.mjlab_register  # noqa: F401, PLC0415
     import myosuite.envs.tasks.mimic.mjlab_register  # noqa: F401, PLC0415
     import myosuite.envs.tasks.torso.pose.mjlab_register  # noqa: F401, PLC0415
+    from myosuite.physics.compliant_plant import has_v0_models
+
+    if not has_v0_models():
+        return
+
     from myosuite.envs.tasks.games.tabletennis.register_mjlab import (  # noqa: PLC0415
         register_table_tennis_mjlab_tasks,
     )

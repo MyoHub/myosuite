@@ -43,6 +43,7 @@ Changes since **v3.1.0** (2026-11-11).
 
 ### Fixed
 
+* All MyoChallenge tasks, including OSL running and muscle condition variants, require the original models from `myo-sim==0.2.5`. With another provider, `make_env` reports the required package before loading a scene. mjlab registers Challenge tasks only with the pinned provider.
 * `myoMimic-v0` clips from `$MYOSUITE_MIMIC_DATASET` fall back like the local cache: without a
   `<model>/<myo_sim version>` folder, the dataset's first `<model>/*` folder whose clips carry the installed body's
   kinematic fingerprint is downloaded (`download_retargeted_clips(..., fingerprint, probe)`), so a myo_sim release

@@ -94,6 +94,13 @@ def _has_later_myo_sim() -> bool:
     return importlib.util.find_spec("myo_sim.build.compliant") is not None
 
 
+def has_v0_models() -> bool:
+    """Check the pinned provider and detect newer source trees on PYTHONPATH."""
+    import myo_sim
+
+    return myo_sim.__version__ == "0.2.5" and not _has_later_myo_sim()
+
+
 def check_muscle_model(model: mujoco.MjModel) -> None:
     """Raise if a task cannot run on the bodies of the installed ``myo_sim >= 0.3``.
 

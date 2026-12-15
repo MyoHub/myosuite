@@ -92,17 +92,15 @@ def test_myofati_emits_deprecation_warning_and_challenge_does_not() -> None:
 
     with warnings.catch_warnings(record=True) as caught:
         warnings.simplefilter("always", DeprecationWarning)
-        chal = make_env("myoFatiChallengeChaseTagFBP2-v0")
-        try:
-            dep = [
-                str(w.message)
-                for w in caught
-                if issubclass(w.category, DeprecationWarning)
-                and "myoFatiChallengeChaseTagFBP2-v0" in str(w.message)
-            ]
-            assert dep == []
-        finally:
-            chal.close()
+        with pytest.raises(ImportError, match="myo-sim==0.2.5"):
+            make_env("myoFatiChallengeChaseTagFBP2-v0")
+        dep = [
+            str(w.message)
+            for w in caught
+            if issubclass(w.category, DeprecationWarning)
+            and "myoFatiChallengeChaseTagFBP2-v0" in str(w.message)
+        ]
+        assert dep == []
 
 
 @pytest.mark.skipif(not _has_myo_sim_03(), reason="Requires myo_sim >= 0.3.0")
