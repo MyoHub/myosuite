@@ -297,18 +297,26 @@ def _calibrate_compose_hand_root(spec: mujoco.MjSpec) -> mujoco.MjSpec:
     return spec
 
 
-def _hand_builder() -> ModelBuilder:
-    """Return a ModelBuilder seeded with myohand_r.xml, or fall back to compose/fragment."""
-    p = _myohand_r_path()
+def _hand_builder(*, use_fragment: bool = False) -> ModelBuilder:
+    """Pose and reach need the public hand fragment with its muscle records."""
+    p = None if use_fragment else _myohand_r_path()
     if p is not None:
         return ModelBuilder.from_xml_file(p)
     _require_actor("myohand_r")
     try:
+        if use_fragment:
+            import myo_sim
+
+            spec = myo_sim.FRAGMENT_SPEC_BUILDERS["hand"]()
+            return ModelBuilder.from_spec(_calibrate_compose_hand_root(spec))
+
         from myo_sim.build.compose import build_right_hand_from_arm_spec  # type: ignore[import-untyped]
 
         hand_spec = _calibrate_compose_hand_root(build_right_hand_from_arm_spec())
         return ModelBuilder().attach_spec(hand_spec, name="hand")
     except (ImportError, AttributeError):
+        if use_fragment:
+            raise
         return ModelBuilder().attach_fragment("hand")
 
 
@@ -379,13 +387,7 @@ def _add_pose_props(spec: mujoco.MjSpec) -> mujoco.MjSpec:
 @model_recipe("hand_pose")
 def _hand_pose(b: ModelBuilder) -> ModelBuilder:
     """myohand_r + fingertip target sites for pose-tracking tasks."""
-    import myo_sim
-
-    # The public hand fragment includes the muscle records of the installed body.
-    spec = myo_sim.FRAGMENT_SPEC_BUILDERS["hand"]()
-    return ModelBuilder.from_spec(_calibrate_compose_hand_root(spec)).apply_transform(
-        _add_pose_props
-    )
+    return _hand_builder(use_fragment=True).apply_transform(_add_pose_props)
 
 
 @model_recipe("hand_keyturn")
