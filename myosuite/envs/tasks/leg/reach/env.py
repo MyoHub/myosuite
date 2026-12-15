@@ -44,7 +44,7 @@ class LegReachEnvV0(CtrlStageHost, MyoGymnasiumEnv, EzPickle):
 
     def __init__(
         self,
-        model_path: str,
+        model_path: str | None = None,
         obsd_model_path: str | None = None,
         seed: int | None = None,
         target_reach_range: dict | None = None,
@@ -54,6 +54,7 @@ class LegReachEnvV0(CtrlStageHost, MyoGymnasiumEnv, EzPickle):
         weighted_reward_keys: dict[str, float] | None = None,
         normalize_act: bool = True,
         frame_skip: int = 10,
+        model_recipe: str | None = None,
         **kwargs: Any,
     ) -> None:
         MyoGymnasiumEnv.__init__(
@@ -72,13 +73,21 @@ class LegReachEnvV0(CtrlStageHost, MyoGymnasiumEnv, EzPickle):
             or self.DEFAULT_RWD_KEYS_AND_WEIGHTS,
             normalize_act=normalize_act,
             frame_skip=frame_skip,
+            model_recipe=model_recipe,
             **kwargs,
         )
 
         if target_reach_range is None:
             raise ValueError("target_reach_range is required")
 
-        self.model, self._mj_spec = ModelBuilder.from_xml_file(model_path).build()
+        if model_recipe is not None:
+            from myosuite.core.model_builder import build_from_recipe
+
+            self.model, self._mj_spec = build_from_recipe(model_recipe)
+        else:
+            if model_path is None:
+                raise ValueError("Either model_path or model_recipe is required")
+            self.model, self._mj_spec = ModelBuilder.from_xml_file(model_path).build()
         self.data = mujoco.MjData(self.model)
         self._ctrl_dt = float(self.model.opt.timestep * frame_skip)
 

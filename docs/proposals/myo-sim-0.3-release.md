@@ -37,9 +37,9 @@ State of the 78 base envs (CPU, without the `myoFati` / `myoSarc` / `myoReaf` va
 
 | Envs | State |
 |---|---|
-| Arm reach (2), Table Tennis (3), ChaseTag full body P2 (1), two-player ChaseTag (1) | run on the new muscles |
-| Motion tracking `myoMimic-v0` (1) | runs, needs clips fitted to the new body |
-| Leg tasks and ChaseTag P1/P2 (11), hand pose, reach and reorient (18), Soccer (2) | raise: the body is not composed by `load_spec` yet |
+| Arm reach (2), Table Tennis (3), ChaseTag full body P2 (1), two-player ChaseTag (1), Leg walk/stand/terrain/directional (8) | run on the new muscles (`myo_sim` 0.3 `load_spec` + compliant plant) |
+| Motion tracking `myoMimic-v0` (1) | runs with clips fitted to the new body (verified with synthetic clip in `test_env_smoke_03.py`) |
+| ChaseTag P1/P2 (2), hand pose, reach and reorient (18), Soccer (2) | raise: the body is not composed by `load_spec` yet |
 | Relocate (3), torso pose (2) | do not build: joint and site names changed. Fixed on `dev` (#987, #986) |
 | Motor finger (4), finger (4), elbow (6), OSL run (2) | unchanged, on MuJoCo's muscles |
 | Key turn, object hold, pen twirl, die, Baoding, bimanual (12) | raise: they run on the hand of `myo_sim` 0.2, which MyoSuite bundles |
@@ -47,8 +47,7 @@ State of the 78 base envs (CPU, without the `myoFati` / `myoSarc` / `myoReaf` va
 
 - [ ] Move the bodies of the hand, Soccer, Relocate and torso tasks to `load_spec`. On `dev` this is done for `myo_sim` 0.2
       (`ModelBuilder.from_myo_sim`), merge it here.
-- [ ] Leg tasks and ChaseTag P1/P2: body from `load_spec("myolegs")`. These tasks switch to the new body; compatibility with
-      the old policies is not a goal.
+- [x] Leg tasks (`Walk`, `Stand`, `Hilly`/`Rough`/`Stair` terrain, `Directional` forward/backward/random): body from `load_spec("myolegs")` (`myolegs_v1` / `myolegs_terrain_v1`) on both CPU and `mjlab` twins, with 1,000-step smoke, `Sarc`/`Fati`/`Reaf` checks, and twin parity in `myosuite/tests/test_env_smoke_03.py`. ChaseTag P1/P2 (challenge) remains untouched.
 - [ ] Soccer lists the joints it observes by name (`MYO_JOINTS`). Names the body does not have are dropped, but its new spine
       joints are missing from the list.
 - [ ] Register the tasks on the new bodies as `-v1`. `-v0` stays the task on `myo_sim` 0.2.

@@ -439,6 +439,15 @@ _reg(
 )
 
 
+def _leg_model_kwargs(terrain: bool = False) -> dict[str, str]:
+    """Use ``myo_sim`` 0.3 ``load_spec('myolegs')`` recipes when available, else bundled XML."""
+    from myosuite.core.model_recipes import _AVAILABLE_COMPOSED, _HAS_V1_PLANT
+
+    if _HAS_V1_PLANT and "myolegs" in _AVAILABLE_COMPOSED:
+        return {"model_recipe": "myolegs_terrain_v1" if terrain else "myolegs_v1"}
+    return {"model_path": str(_resolve_leg_xml("myolegs_with_torso.xml"))}
+
+
 # Gait Torso Reaching ==============================
 
 
@@ -447,7 +456,7 @@ _reg(
     entry_point="myosuite.envs.tasks.leg.reach.env:LegReachEnvV0",
     max_episode_steps=150,
     kwargs={
-        "model_path": str(_resolve_leg_xml("myolegs_with_torso.xml")),
+        **_leg_model_kwargs(terrain=False),
         "joint_random_range": (
             -0.2,
             0.2,
@@ -467,7 +476,7 @@ _reg(
     entry_point="myosuite.envs.tasks.leg.walk.env:LegWalkEnvV0",
     max_episode_steps=1000,
     kwargs={
-        "model_path": str(_resolve_leg_xml("myolegs_with_torso.xml")),
+        **_leg_model_kwargs(terrain=False),
         "normalize_act": True,
         "min_height": 0.8,  # minimum center of mass height before reset
         "max_rot": 0.8,  # maximum rotation before reset
@@ -485,7 +494,7 @@ _reg(
     entry_point="myosuite.envs.tasks.leg.walk.env:LegTerrainEnvV0",
     max_episode_steps=1000,
     kwargs={
-        "model_path": str(_resolve_leg_xml("myolegs_with_torso.xml")),
+        **_leg_model_kwargs(terrain=True),
         "normalize_act": True,
         "min_height": 0.8,  # minimum center of mass height before reset
         "max_rot": 0.8,  # maximum rotation before reset
@@ -505,7 +514,7 @@ _reg(
     entry_point="myosuite.envs.tasks.leg.walk.env:LegTerrainEnvV0",
     max_episode_steps=1000,
     kwargs={
-        "model_path": str(_resolve_leg_xml("myolegs_with_torso.xml")),
+        **_leg_model_kwargs(terrain=True),
         "normalize_act": True,
         "min_height": 0.8,  # minimum center of mass height before reset
         "max_rot": 0.8,  # maximum rotation before reset
@@ -525,7 +534,7 @@ _reg(
     entry_point="myosuite.envs.tasks.leg.walk.env:LegTerrainEnvV0",
     max_episode_steps=1000,
     kwargs={
-        "model_path": str(_resolve_leg_xml("myolegs_with_torso.xml")),
+        **_leg_model_kwargs(terrain=True),
         "normalize_act": True,
         "min_height": 0.8,  # minimum center of mass height before reset
         "max_rot": 0.8,  # maximum rotation before reset
