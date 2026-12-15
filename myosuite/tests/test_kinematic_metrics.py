@@ -138,3 +138,18 @@ def test_compare_against_reference_cohorts_split_half_ceiling() -> None:
 
     with pytest.raises(ValueError, match="at least 2 cohorts"):
         compare_against_reference_cohorts(in_dist, [cohorts[0]])
+
+
+@pytest.mark.parametrize("bad", [np.nan, np.inf])
+def test_compare_against_reference_cohorts_rejects_nonfinite(bad: float) -> None:
+    refs = [np.array([[0.0]]), np.array([[1.0]])]
+    with pytest.raises(ValueError, match="rollout_features.*finite"):
+        compare_against_reference_cohorts(np.array([[0.0], [bad]]), refs, n_splits=1)
+    with pytest.raises(ValueError, match="Cohort 1.*finite"):
+        compare_against_reference_cohorts(
+            np.array([[0.0], [1.0]]),
+            [refs[0], np.array([[bad]])],
+            n_splits=1,
+        )
+    with pytest.raises(ValueError, match="finite"):
+        energy_distance(np.array([[0.0], [bad]]), np.array([[1.0]]))

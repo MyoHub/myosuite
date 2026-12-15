@@ -408,6 +408,10 @@ def energy_distance(sample_x: np.ndarray, sample_y: np.ndarray) -> float:
 
     Returns:
         Non-negative Energy Distance ``sqrt(max(0, 2 E||X-Y|| - E||X-X'|| - E||Y-Y'||))``.
+
+    Raises:
+        ValueError: If a sample is empty, has mismatched feature dimension, or
+            contains nonfinite values.
     """
     x = np.asarray(sample_x, dtype=np.float64)
     y = np.asarray(sample_y, dtype=np.float64)
@@ -419,6 +423,8 @@ def energy_distance(sample_x: np.ndarray, sample_y: np.ndarray) -> float:
         raise ValueError("Both samples must contain at least one observation.")
     if x.shape[1] != y.shape[1]:
         raise ValueError(f"Feature dimension mismatch: {x.shape[1]} vs {y.shape[1]}")
+    if not (np.isfinite(x).all() and np.isfinite(y).all()):
+        raise ValueError("Samples must contain only finite values.")
 
     d_xy = float(np.mean(np.linalg.norm(x[:, None, :] - y[None, :, :], axis=-1)))
     d_xx = float(np.mean(np.linalg.norm(x[:, None, :] - x[None, :, :], axis=-1)))
@@ -446,6 +452,10 @@ def compare_against_reference_cohorts(
     Returns:
         :class:`CohortComparison` with Energy Distance, split-half ceiling,
         ceiling-normalized similarity, and 1D Wasserstein distances.
+
+    Raises:
+        ValueError: On invalid shapes or any nonfinite value in the rollout or
+            reference arrays.
     """
     model_arr = np.asarray(rollout_features, dtype=np.float64)
     if model_arr.ndim == 1:
@@ -454,6 +464,8 @@ def compare_against_reference_cohorts(
         raise ValueError(
             f"rollout_features must be non-empty 2D (N, D), got shape {model_arr.shape}"
         )
+    if not np.isfinite(model_arr).all():
+        raise ValueError("rollout_features must contain only finite values.")
 
     if len(reference_cohorts) < 2:
         raise ValueError(
@@ -473,6 +485,8 @@ def compare_against_reference_cohorts(
             raise ValueError(
                 f"Cohort {idx} array must have shape (N_i, {n_features}), got {p_arr.shape}"
             )
+        if not np.isfinite(p_arr).all():
+            raise ValueError(f"Cohort {idx} must contain only finite values.")
         cohorts.append(p_arr)
 
     pooled_ref = np.vstack(cohorts)
