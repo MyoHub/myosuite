@@ -18,6 +18,7 @@ import pytest
 
 from myosuite.envs.gymnasium_env import MyoGymnasiumEnv
 from myosuite import make_env
+from myosuite.physics.compliant_plant import get_or_attach_cpu_plant
 
 pytestmark = pytest.mark.tier1
 
@@ -129,7 +130,11 @@ def test_step_leaves_derived_quantities_fresh(env_id: str) -> None:
             env.step(rng.uniform(env.action_space.low, env.action_space.high))
             ref = mujoco.MjData(env.model)
             mujoco.mj_copyData(ref, env.model, env.data)
-            mujoco.mj_forward(env.model, ref)
+            plant = get_or_attach_cpu_plant(env, env.model)
+            if plant is not None:
+                plant.forward(env.model, ref)
+            else:
+                mujoco.mj_forward(env.model, ref)
             for field in DERIVED_FIELDS:
                 np.testing.assert_array_equal(
                     getattr(env.data, field), getattr(ref, field), err_msg=field
@@ -167,7 +172,12 @@ def _kinematics_only_step_physics(
     self: MyoGymnasiumEnv, nstep: int | None = None
 ) -> None:
     """The former refresh: positions only, so other derived quantities stay stale."""
-    mujoco.mj_step(self.model, self.data, self.frame_skip if nstep is None else nstep)
+    n = self.frame_skip if nstep is None else nstep
+    plant = get_or_attach_cpu_plant(self, self.model)
+    if plant is not None:
+        plant._compliant.step(self.model, self.data, plant.plant, int(n))
+    else:
+        mujoco.mj_step(self.model, self.data, n)
     mujoco.mj_kinematics(self.model, self.data)
 
 
