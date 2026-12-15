@@ -101,6 +101,12 @@ def opensim_grf_to_qfrc(
 
     Returns:
         ``(T, nv)`` generalized forces matching the external wrenches.
+
+    Raises:
+        ValueError: If *qpos* has the wrong shape, an ``ExternalForce`` uses a
+            non-ground frame, no force matches a model body, or a loaded
+            sample (force norm above 1e-6 N) has a nonfinite application point.
+            Nonfinite points at zero force are ignored.
     """
     qpos = np.asarray(qpos, dtype=np.float64)
     time = np.asarray(time, dtype=np.float64)
@@ -155,7 +161,12 @@ def opensim_grf_to_qfrc(
             tau_raw = np.zeros_like(f_raw)
         if p_raw is not None:
             active = np.linalg.norm(f_raw, axis=1, keepdims=True) > 1e-6
-            p_safe = np.where(active & np.isfinite(p_raw), p_raw, 0.0)
+            if np.any(active[:, 0] & ~np.isfinite(p_raw).all(axis=1)):
+                raise ValueError(
+                    f"ExternalForce {ef.attrib.get('name', body_name)!r} has a "
+                    "nonfinite application point while the force is nonzero"
+                )
+            p_safe = np.where(active, p_raw, 0.0)
             tau0_raw = tau_raw + np.cross(p_safe, f_raw)
         else:
             tau0_raw = tau_raw
