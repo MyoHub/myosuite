@@ -50,6 +50,24 @@ def test_myosarc_alias_resolution_and_challenge_exclusion() -> None:
     assert resolve_deprecated_env_alias("myoLegWalk-v0") is None
 
 
+def test_myosarc_warning_without_profile(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The fallback warning must reproduce the alias without a subject profile."""
+    from myosuite.core import registry
+
+    monkeypatch.setattr(registry, "_has_myo_sim_subject_profile", lambda _: False)
+    with pytest.warns(DeprecationWarning, match="myoSarcTorsoPoseFixed-v0") as caught:
+        config = registry._apply_deprecated_env_alias(
+            EnvConfig("myoSarcTorsoPoseFixed-v0")
+        )
+    message = str(caught[0].message)
+    assert (
+        "make_env(EnvConfig('myoTorsoPoseFixed-v0', features=['sarcopenia']))"
+        in message
+    )
+    assert "subject_profile=" not in message
+    assert config == EnvConfig("myoTorsoPoseFixed-v0", features=["sarcopenia"])
+
+
 @pytest.mark.skipif(
     not _has_sarcopenia_75_profile(),
     reason="Requires myo_sim >= 0.3.0 with sarcopenia_75 subject profile",

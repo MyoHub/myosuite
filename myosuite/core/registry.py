@@ -440,13 +440,21 @@ def _apply_deprecated_env_alias(config: EnvConfig) -> EnvConfig:
     base_id, target = alias
     if target.startswith("subject_profile:"):
         profile = target.split(":", 1)[1]
+        has_profile = _has_myo_sim_subject_profile(profile)
+        guidance = (
+            "For tasks that support subject profiles, use "
+            f"make_env(EnvConfig({base_id!r}, subject_profile={profile!r})). "
+            if has_profile
+            else f"The {profile!r} profile is unavailable. "
+        )
         warnings.warn(
-            f"Environment ID {config.env_id!r} is deprecated; use "
-            f"make_env(EnvConfig({base_id!r}, subject_profile={profile!r})) instead.",
+            f"Environment ID {config.env_id!r} is deprecated. {guidance}"
+            "For the legacy uniform force reduction, use "
+            f"make_env(EnvConfig({base_id!r}, features=['sarcopenia'])).",
             DeprecationWarning,
             stacklevel=3,
         )
-        if _has_myo_sim_subject_profile(profile):
+        if has_profile:
             chosen_profile = (
                 config.subject_profile
                 if config.subject_profile is not None
