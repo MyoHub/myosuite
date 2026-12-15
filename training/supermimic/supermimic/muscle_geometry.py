@@ -28,9 +28,8 @@ import mujoco
 import numpy as np
 import torch
 
-from .rotations import mm3, mv3
-
 from .kinematics import SkeletonKinematics
+from .rotations import mm3, mv3
 
 MINVAL = 1e-15  # mjMINVAL
 
@@ -285,7 +284,8 @@ class MuscleGeometry:
             columns, joints, coefficients = zip(*fixed, strict=True)
             self.fixed = (
                 t(columns, dtype=torch.long),
-                t([self.kin.info.joint_ids.index(j) for j in joints], dtype=torch.long),
+                t([self.kin.joint_cols[j][0] for j in joints], dtype=torch.long),
+                t([self.kin.joint_cols[j][1] for j in joints], dtype=torch.long),
                 t(coefficients, dtype=dtype),
             )
         self.site_body = t([col[int(m.site_bodyid[s])] for s in site_ids])
@@ -336,15 +336,15 @@ class MuscleGeometry:
     def length_velocity(
         self, q: torch.Tensor, qd: torch.Tensor
     ) -> tuple[torch.Tensor, torch.Tensor]:
-        """Muscle (= tendon) lengths and velocities, (..., nm) each, from the independent joints (..., nq)."""
+        """Muscle (= tendon) lengths and velocities, (..., nm) each, from independent qpos and qvel."""
         lead = q.shape[:-1]
         L = q.new_zeros(lead + (self.num_muscles,))
         Ld = q.new_zeros(lead + (self.num_muscles,))
         if self.fixed is not None:
-            cols, joints, coefficients = self.fixed
+            cols, qcols, vcols, coefficients = self.fixed
             positions, velocities = self.kin.full_joint_state(q, qd)
-            L = L.index_add(-1, cols, positions[..., joints] * coefficients)
-            Ld = Ld.index_add(-1, cols, velocities[..., joints] * coefficients)
+            L = L.index_add(-1, cols, positions[..., qcols] * coefficients)
+            Ld = Ld.index_add(-1, cols, velocities[..., vcols] * coefficients)
             if not self.site_body.numel():
                 return L, Ld
         z = q.new_zeros(lead + (3,))
