@@ -166,6 +166,8 @@ class EnvConfig:
         task_kwargs: Task-specific constructor overrides (CPU env kwargs).
         model: Body model of a task registered with several (``register_env(models=...)``,
             e.g. ``myoMimic-v0``); ``None`` keeps the registered default.
+        subject_profile: Optional ``myo_sim`` 0.3 subject profile name or preset
+            (e.g. ``"sarcopenia_75"``, ``"older_adult_75"``); ``None`` keeps the default.
         backend_options: Options of one backend only (``device``, ``render_mode``, ...);
             nothing portable belongs here.
     """
@@ -179,6 +181,7 @@ class EnvConfig:
     task_kwargs: dict[str, Any] = field(default_factory=dict)
     backend_options: dict[str, Any] = field(default_factory=dict)
     model: str | None = None
+    subject_profile: Any = None
 
     def __post_init__(self) -> None:
         from myosuite.envs.wrappers import normalize_features  # noqa: PLC0415

@@ -2011,7 +2011,9 @@ for _rname, (_mname, _bkw) in _V1_ACTOR_RECIPES.items():
         def _placeholder(b: ModelBuilder) -> ModelBuilder:  # noqa: ARG001
             raise NotImplementedError(f"Use build_from_recipe({rn!r})")
 
-        register_spec_recipe(rn, lambda: _build_myo_sim_actor_scene_spec(mn, bk))
+        register_spec_recipe(
+            rn, lambda **kw: _build_myo_sim_actor_scene_spec(mn, bk, **kw)
+        )
 
     _register_v1_actor(_rname, _mname, _bkw)
 

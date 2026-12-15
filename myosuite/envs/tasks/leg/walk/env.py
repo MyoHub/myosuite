@@ -525,6 +525,7 @@ class LegTerrainEnvV0(LegWalkEnvV0):
     """
 
     supports_scales = False
+    supports_subject_profile = True
 
     def __init__(
         self,

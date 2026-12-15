@@ -381,19 +381,35 @@ def _register_task_variants(
         )
 
 
-# Generic deprecated condition-prefix aliases (reusable for future condition aliases).
-# Challenge envs (``myoFatiChallenge*``, ``myoReafChallenge*``) stay frozen and are excluded.
+# Generic deprecated condition-prefix aliases.
+# Challenge envs (``myoFatiChallenge*``, ``myoReafChallenge*``, ``myoSarcChallenge*``)
+# stay frozen and are excluded.
 _DEPRECATED_FEATURE_PREFIXES: dict[str, str] = {
     "myoFati": "fatigue",
     "myoReaf": "reafferentation",
 }
+_DEPRECATED_PROFILE_PREFIXES: dict[str, str] = {
+    "myoSarc": "sarcopenia_75",
+}
+
+
+def _has_myo_sim_subject_profile(name: str) -> bool:
+    """Return True if ``myo_sim`` exposes *name* in ``SUBJECT_PROFILES``."""
+    try:
+        from myo_sim.physics import body_profiles  # type: ignore[import-not-found]
+    except ImportError:
+        return False
+    return name in getattr(body_profiles, "SUBJECT_PROFILES", {})
 
 
 def resolve_deprecated_env_alias(env_id: str) -> tuple[str, str] | None:
-    """Resolve a deprecated non-challenge condition env ID to ``(base_id, feature)``.
+    """Resolve a deprecated non-challenge condition env ID to ``(base_id, target)``.
 
-    Returns ``None`` if *env_id* is not a deprecated condition alias, is a frozen
-    challenge env, or has no registered base environment.
+    For feature aliases (``myoFati*``, ``myoReaf*``), *target* is the feature name
+    (``"fatigue"``, ``"reafferentation"``). For subject-profile aliases
+    (``myoSarc*``), *target* is ``"subject_profile:sarcopenia_75"``.
+    Returns ``None`` if *env_id* is not a deprecated alias, is a frozen challenge
+    env, or has no registered base environment.
     """
     for prefix, feature in _DEPRECATED_FEATURE_PREFIXES.items():
         if not env_id.startswith(prefix):
@@ -404,15 +420,51 @@ def resolve_deprecated_env_alias(env_id: str) -> tuple[str, str] | None:
         base_id = "myo" + tail
         if base_id in _ENV_REGISTRY or base_id in gym.registry:
             return base_id, feature
+    for prefix, profile in _DEPRECATED_PROFILE_PREFIXES.items():
+        if not env_id.startswith(prefix):
+            continue
+        tail = env_id[len(prefix) :]
+        if tail.startswith("Challenge"):
+            return None
+        base_id = "myo" + tail
+        if base_id in _ENV_REGISTRY or base_id in gym.registry:
+            return base_id, f"subject_profile:{profile}"
     return None
 
 
 def _apply_deprecated_env_alias(config: EnvConfig) -> EnvConfig:
-    """Rewrite a deprecated condition env ID to ``EnvConfig(base_id, features=[...])``."""
+    """Rewrite a deprecated condition env ID to its canonical ``EnvConfig`` form."""
     alias = resolve_deprecated_env_alias(config.env_id)
     if alias is None:
         return config
-    base_id, feature_name = alias
+    base_id, target = alias
+    if target.startswith("subject_profile:"):
+        profile = target.split(":", 1)[1]
+        warnings.warn(
+            f"Environment ID {config.env_id!r} is deprecated; use "
+            f"make_env(EnvConfig({base_id!r}, subject_profile={profile!r})) instead.",
+            DeprecationWarning,
+            stacklevel=3,
+        )
+        if _has_myo_sim_subject_profile(profile):
+            chosen_profile = (
+                config.subject_profile
+                if config.subject_profile is not None
+                else profile
+            )
+            return dataclasses.replace(
+                config, env_id=base_id, subject_profile=chosen_profile
+            )
+        from myosuite.envs.wrappers import condition_wrapper_specs  # noqa: PLC0415
+
+        alias_specs = condition_wrapper_specs("sarcopenia")
+        existing_names = {s.name for s in config.features}
+        added = tuple(s for s in alias_specs if s.name not in existing_names)
+        return dataclasses.replace(
+            config, env_id=base_id, features=added + config.features
+        )
+
+    feature_name = target
     warnings.warn(
         f"Environment ID {config.env_id!r} is deprecated; use "
         f"make_env(EnvConfig({base_id!r}, features=[{feature_name!r}])) instead.",
@@ -479,6 +531,13 @@ def make_env(
         config = dataclasses.replace(config, model=overrides.pop("model"))
     if "ctrl_dt" in overrides:
         config = dataclasses.replace(config, ctrl_dt=overrides.pop("ctrl_dt"))
+    if "subject_profile" in overrides and overrides["subject_profile"] is not None:
+        config = dataclasses.replace(
+            config, subject_profile=overrides.pop("subject_profile")
+        )
+    if config.subject_profile is not None:
+        task_kwargs = {**config.task_kwargs, "subject_profile": config.subject_profile}
+        config = dataclasses.replace(config, task_kwargs=task_kwargs)
     config = _with_model(config)
     backend = backend or config.backend
     if backend == "cpu":
