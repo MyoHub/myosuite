@@ -1270,6 +1270,7 @@ def check_refit_meta(
     """Refuse a clip without refit metadata, refitted on another model, or on a body
     whose kinematics differ.
 
+    Different names require a shared provider alias and matching fingerprints.
     A clip carrying ``model_fingerprint`` is accepted when it equals *fingerprint*,
     whatever version it was fitted under. A clip without one (fitted before the
     fingerprint was recorded), or a check without *fingerprint*, falls back to the
@@ -1288,11 +1289,19 @@ def check_refit_meta(
     if meta is None:
         raise ValueError(f"{path}: not a refitted clip (no {REFIT_META_KEY})")
     got, got_v = meta.get("model"), meta.get("model_version")
-    if got != model_name:
-        raise ValueError(
-            f"{path}: refitted on {got} {got_v}, the env runs {model_name} {version}"
-        )
     got_fp = meta.get("model_fingerprint")
+    if got != model_name:
+        from myo_sim.build.compose import ALIASES
+
+        if (
+            not isinstance(got, str)
+            or not got_fp
+            or not fingerprint
+            or ALIASES.get(got, got) != ALIASES.get(model_name, model_name)
+        ):
+            raise ValueError(
+                f"{path}: refitted on {got} {got_v}, the env runs {model_name} {version}"
+            )
     script = "scripts/mimic/retarget_amass.py"
     if fingerprint is not None and got_fp is not None:
         if got_fp == fingerprint:

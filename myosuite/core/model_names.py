@@ -26,6 +26,19 @@ FULLBODY_NAME_ALIASES: tuple[tuple[str, str], ...] = (
 )
 
 
+def fullbody_variants() -> tuple[str, ...]:
+    """Return supported full body variants and their names in the installed provider."""
+    try:
+        from myo_sim.build.compose import ALIASES, MODEL_REGISTRY
+    except ImportError:
+        return ()
+
+    names = ("myofullbody_rigid", "myofullbody_simple", "myofullbody_simple_rigid")
+    available = [name for name in names if name in MODEL_REGISTRY or name in ALIASES]
+    canonical = [ALIASES[name] for name in available if name in ALIASES]
+    return tuple(dict.fromkeys(available + canonical))
+
+
 def resolve_model_names(
     names: Sequence[str], model_names: Collection[str], *, field_name: str
 ) -> list[str]:

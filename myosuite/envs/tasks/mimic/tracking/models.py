@@ -8,7 +8,7 @@ A model adapter (:class:`MimicModelCfg`) names the bodies the task needs (17 tra
 bodies, pelvis first, and the 4 foot bodies of the touch observation) and builds the
 body spec. The scene adds a ground plane and the foot contact sensors, as the mjlab
 twin's terrain and contact sensor do. ``myofullbody`` (myo_sim, fingers disabled) is
-the only model so far; register others in :data:`MODELS`.
+the default model. Register compatible variants in :data:`MODELS`.
 
 :class:`ModelInfo` is ported from muscle-supermimic (commit 8a6244b,
 ``src/muscle_supermimic/assets/robots/model_info.py``).
@@ -24,6 +24,7 @@ from typing import Any
 import mujoco
 import numpy as np
 
+from myosuite.core.model_names import fullbody_variants
 from myosuite.physics.joint_coupling import JointCouplings
 
 GROUND_BODY = "terrain"
@@ -151,20 +152,14 @@ def _build_mimic_models() -> dict[str, MimicModelCfg]:
             muscle_tendon_expr=_TENDON_EXPR,
         )
     }
-    try:
-        import myo_sim  # noqa: PLC0415
-    except ImportError:
-        return models
-    composed = set(getattr(myo_sim, "_COMPOSED_MODELS", ()))
-    for cand in ("myofullbody_rigid", "myofullbody_simple", "myofullbody_simple_rigid"):
-        if cand in composed:
-            models[cand] = MimicModelCfg(
-                name=cand,
-                build_spec=functools.partial(_build_mimic_body_spec, cand),
-                tracked_bodies=_TRACKED_FULLBODY,
-                foot_bodies=_FOOT_BODIES,
-                muscle_tendon_expr=_TENDON_EXPR,
-            )
+    for name in fullbody_variants():
+        models[name] = MimicModelCfg(
+            name=name,
+            build_spec=functools.partial(_build_mimic_body_spec, name),
+            tracked_bodies=_TRACKED_FULLBODY,
+            foot_bodies=_FOOT_BODIES,
+            muscle_tendon_expr=_TENDON_EXPR,
+        )
     return models
 
 

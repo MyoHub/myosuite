@@ -67,6 +67,7 @@ from myosuite.core.model_builder import (
     register_spec_recipe,
     suppress_empty_prefix_attach_warning,
 )
+from myosuite.core.model_names import fullbody_variants
 
 # Root of the myosuite package — used to locate asset files.
 _ASSETS = Path(__file__).parent.parent / "envs" / "assets"
@@ -1988,9 +1989,7 @@ def _available_myo_sim_composed_models() -> set[str]:
 _V1_ACTOR_RECIPES: dict[str, tuple[str, dict[str, object]]] = {
     "myolegs_v1": ("myolegs", {}),
     "myofullbody_v1": ("myofullbody", {}),
-    "myofullbody_rigid": ("myofullbody_rigid", {}),
-    "myofullbody_simple": ("myofullbody_simple", {}),
-    "myofullbody_simple_rigid": ("myofullbody_simple_rigid", {}),
+    **{name: (name, {}) for name in fullbody_variants()},
 }
 
 _AVAILABLE_COMPOSED = _available_myo_sim_composed_models()

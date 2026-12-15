@@ -513,6 +513,42 @@ def test_subject_profiles_and_sarcopenia_end_to_end() -> None:
             mimic_p.close()
 
 
+@pytest.mark.skipif(not _has_v1_myo_sim(), reason="Requires the composed plant")
+@pytest.mark.parametrize("alias", ["myofullbody_simple", "myofullbody_simple_rigid"])
+def test_fullbody_canonical_name(alias: str, tmp_path: Path) -> None:
+    """The model provider's canonical name must work wherever its alias works."""
+    from myo_sim.build.compose import ALIASES
+
+    from myosuite.biomechanics.retarget import check_refit_meta
+    from myosuite.envs.tasks.mimic.tracking.models import (
+        kinematic_fingerprint,
+        model_version,
+    )
+
+    name = ALIASES.get(alias, alias)
+    assert name in MODELS
+    assert kinematic_fingerprint(name) == kinematic_fingerprint(alias)
+    scene = compiled_scene(name)
+    clip = tmp_path / "motion.npz"
+    write_synthetic_clip(clip, scene, 0.5, 1.0, 0.1, 0, model_name=alias)
+    check_refit_meta(clip, name, model_version(name), kinematic_fingerprint(name))
+    if name != alias:
+        with pytest.raises(ValueError, match="refitted on"):
+            check_refit_meta(clip, name, model_version(name))
+    with pytest.raises(ValueError, match="fingerprint"):
+        check_refit_meta(clip, name, model_version(name), "different")
+    with pytest.raises(ValueError, match="refitted on"):
+        check_refit_meta(
+            clip, "other", model_version(name), kinematic_fingerprint(name)
+        )
+    for recipe in (name, alias):
+        model, _ = build_from_recipe(recipe)
+        assert (model.nq, model.nv, model.nu) == (scene.nq, scene.nv, scene.nu)
+        assert [model.actuator(i).name for i in range(model.nu)] == [
+            scene.actuator(i).name for i in range(scene.nu)
+        ]
+
+
 def test_mimic_env_runs_with_synthetic_and_cross_model_clips() -> None:
     """MimicEnv compiles, resets, equilibrates plant, and steps on native and cross-model clips."""
     candidates = ["myofullbody"]
