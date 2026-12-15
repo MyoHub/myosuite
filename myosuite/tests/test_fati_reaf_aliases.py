@@ -125,7 +125,9 @@ def test_pluggable_fatigue_factory_on_wrapper() -> None:
             return 0.5 * ctrl, self.MF, 1.0 - self.MF
 
     base = make_env("myoLegWalk-v0")
-    wrapped = FatigueWrapper(base, fatigue_factory=lambda m, _fs: _HalfEffortModel(m.nu))
+    wrapped = FatigueWrapper(
+        base, fatigue_factory=lambda m, _fs: _HalfEffortModel(m.nu)
+    )
     try:
         wrapped.reset(seed=0)
         wrapped.step(np.ones(wrapped.action_space.shape, dtype=np.float32))

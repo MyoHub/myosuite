@@ -113,9 +113,9 @@ def test_sarcopenia_75_profile_scales_compliant_f0_and_steps(
 
         rng = np.random.default_rng(0)
         for _ in range(50):
-            act = rng.uniform(
-                direct.action_space.low, direct.action_space.high
-            ).astype(direct.action_space.dtype)
+            act = rng.uniform(direct.action_space.low, direct.action_space.high).astype(
+                direct.action_space.dtype
+            )
             obs, rwd, term, trunc, _ = direct.step(act)
             assert np.isfinite(obs).all() and np.isfinite(rwd)
             assert np.isfinite(direct.unwrapped.data.qpos).all()

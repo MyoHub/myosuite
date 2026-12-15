@@ -476,9 +476,7 @@ def _apply_deprecated_env_alias(config: EnvConfig) -> EnvConfig:
     alias_specs = condition_wrapper_specs(feature_name)
     existing_names = {s.name for s in config.features}
     added = tuple(s for s in alias_specs if s.name not in existing_names)
-    return dataclasses.replace(
-        config, env_id=base_id, features=added + config.features
-    )
+    return dataclasses.replace(config, env_id=base_id, features=added + config.features)
 
 
 def make_env(

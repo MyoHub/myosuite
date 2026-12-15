@@ -81,15 +81,9 @@ _SMOKE_CASES = [
     pytest.param("myoLegStandRandom-v0", True, {}, id="myoLegStandRandom-v0"),
     pytest.param("myoSarcLegStandRandom-v0", True, {}, id="myoSarcLegStandRandom-v0"),
     pytest.param("myoFatiLegStandRandom-v0", True, {}, id="myoFatiLegStandRandom-v0"),
-    pytest.param(
-        "myoLegHillyTerrainWalk-v0", True, {}, id="myoLegHillyTerrainWalk-v0"
-    ),
-    pytest.param(
-        "myoLegRoughTerrainWalk-v0", True, {}, id="myoLegRoughTerrainWalk-v0"
-    ),
-    pytest.param(
-        "myoLegStairTerrainWalk-v0", True, {}, id="myoLegStairTerrainWalk-v0"
-    ),
+    pytest.param("myoLegHillyTerrainWalk-v0", True, {}, id="myoLegHillyTerrainWalk-v0"),
+    pytest.param("myoLegRoughTerrainWalk-v0", True, {}, id="myoLegRoughTerrainWalk-v0"),
+    pytest.param("myoLegStairTerrainWalk-v0", True, {}, id="myoLegStairTerrainWalk-v0"),
     pytest.param(
         "myoLegDirectionalForward-v0", True, {}, id="myoLegDirectionalForward-v0"
     ),
@@ -157,18 +151,18 @@ def test_leg_and_fullbody_env_smoke_03(
             if data.ncon > 0:
                 min_dist = min(min_dist, float(np.min(data.contact.dist[: data.ncon])))
             for wi in range(mujoco.mjtWarning.mjNWARNING):
-                assert data.warning[wi].number == 0, (
-                    f"{env_id}: MuJoCo warning {mujoco.mjtWarning(wi).name} at step {step_i}"
-                )
+                assert (
+                    data.warning[wi].number == 0
+                ), f"{env_id}: MuJoCo warning {mujoco.mjtWarning(wi).name} at step {step_i}"
             if _is_done(term, trunc):
                 obs, _ = env.reset(seed=step_i + 1)
                 assert _is_finite(obs)
         ms_per_step = 1e3 * (time.perf_counter() - t0) / max(_SMOKE_STEPS, 1)
         # myoLegStandRandom-v0 randomizes root qpos by +-0.2 m on reset (up to ~75 mm initial floor contact).
         max_pen = 0.08 if "StandRandom" in env_id else _MAX_PENETRATION_M
-        assert min_dist > -max_pen, (
-            f"{env_id}: deep penetration {min_dist * 1e3:.1f} mm"
-        )
+        assert (
+            min_dist > -max_pen
+        ), f"{env_id}: deep penetration {min_dist * 1e3:.1f} mm"
         assert ms_per_step > 0.0
     finally:
         env.close()
@@ -308,7 +302,9 @@ def test_leg_mjlab_twin_parity_03(env_id: str) -> None:
     except AttributeError as exc:
         cpu.close()
         if "site_xmat" in str(exc):
-            pytest.xfail("upstream mjlab site_pos_w accesses removed mujoco_warp 4.1 Data.site_xmat")
+            pytest.xfail(
+                "upstream mjlab site_pos_w accesses removed mujoco_warp 4.1 Data.site_xmat"
+            )
         raise
     try:
         c_obs, _ = cpu.reset(seed=0)
