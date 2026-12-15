@@ -387,7 +387,7 @@ class TableTennisEnv(MuscleActionMixin, MyoGymnasiumEnv, EzPickle):
         self.data.qpos[:] = reset_qpos_local
         self.data.qvel[:] = self._init_qvel
         self._project_joint_couplings()
-        mujoco.mj_forward(self.model, self.data)
+        self._refresh_physics_after_reset()
         self.cur_rally = 0
         self.contact_trajectory = [
             set(get_ball_contact_labels(self.model, self.data, self.id_info))
@@ -417,7 +417,7 @@ class TableTennisEnv(MuscleActionMixin, MyoGymnasiumEnv, EzPickle):
                 self.data.time = 0.0
                 self.contact_trajectory = []
                 self.relaunch_ball()
-                mujoco.mj_forward(self.model, self.data)
+                self._forward_physics()
                 self._accessor = CpuEnvAccessor(self.model, self.data, self._ctrl_dt)
                 self.obs_dict = self._get_obs_dict(self._accessor)
         obs, reward, terminated, truncated, info = self._finalize_step(

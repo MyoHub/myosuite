@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import dataclasses
 import importlib
+import warnings
 import sys
 from collections.abc import Iterable
 from typing import TYPE_CHECKING, Any
@@ -380,6 +381,139 @@ def _register_task_variants(
         )
 
 
+# Generic deprecated condition-prefix aliases.
+# Challenge envs (``myoFatiChallenge*``, ``myoReafChallenge*``, ``myoSarcChallenge*``)
+# stay frozen and are excluded.
+_DEPRECATED_FEATURE_PREFIXES: dict[str, str] = {
+    "myoFati": "fatigue",
+    "myoReaf": "reafferentation",
+}
+_DEPRECATED_PROFILE_PREFIXES: dict[str, str] = {
+    "myoSarc": "sarcopenia_75",
+}
+
+
+def _has_myo_sim_subject_profile(name: str) -> bool:
+    """Return True if ``myo_sim`` exposes *name* in ``SUBJECT_PROFILES``."""
+    try:
+        from myo_sim.physics import body_profiles  # type: ignore[import-not-found]
+    except ImportError:
+        return False
+    return name in getattr(body_profiles, "SUBJECT_PROFILES", {})
+
+
+def _task_supports_subject_profile(env_id: str) -> bool:
+    """Return True if the task class registered as *env_id* accepts ``subject_profile``."""
+    entry = _ENV_REGISTRY.get(env_id)
+    entry_point = (
+        entry["entry_point"]
+        if entry is not None
+        else getattr(gym.registry.get(env_id), "entry_point", None)
+    )
+    if isinstance(entry_point, str):
+        module_name, _, attr = entry_point.partition(":")
+        try:
+            cls = getattr(importlib.import_module(module_name), attr)
+        except (ImportError, AttributeError):
+            return False
+    else:
+        cls = entry_point
+    return bool(
+        getattr(cls, "supports_subject_profile", False)
+        or getattr(cls, "supports_scales", False)
+    )
+
+
+def resolve_deprecated_env_alias(env_id: str) -> tuple[str, str] | None:
+    """Resolve a deprecated non-challenge condition env ID to ``(base_id, target)``.
+
+    For feature aliases (``myoFati*``, ``myoReaf*``), *target* is the feature name
+    (``"fatigue"``, ``"reafferentation"``). For subject-profile aliases
+    (``myoSarc*``), *target* is ``"subject_profile:sarcopenia_75"``.
+    Returns ``None`` if *env_id* is not a deprecated alias, is a frozen challenge
+    env, or has no registered base environment.
+    """
+    for prefix, feature in _DEPRECATED_FEATURE_PREFIXES.items():
+        if not env_id.startswith(prefix):
+            continue
+        tail = env_id[len(prefix) :]
+        if tail.startswith("Challenge"):
+            return None
+        base_id = "myo" + tail
+        if base_id in _ENV_REGISTRY or base_id in gym.registry:
+            return base_id, feature
+    for prefix, profile in _DEPRECATED_PROFILE_PREFIXES.items():
+        if not env_id.startswith(prefix):
+            continue
+        tail = env_id[len(prefix) :]
+        if tail.startswith("Challenge"):
+            return None
+        base_id = "myo" + tail
+        if base_id in _ENV_REGISTRY or base_id in gym.registry:
+            return base_id, f"subject_profile:{profile}"
+    return None
+
+
+def _apply_deprecated_env_alias(config: EnvConfig) -> EnvConfig:
+    """Rewrite a deprecated condition env ID to its canonical ``EnvConfig`` form."""
+    alias = resolve_deprecated_env_alias(config.env_id)
+    if alias is None:
+        return config
+    base_id, target = alias
+    if target.startswith("subject_profile:"):
+        profile = target.split(":", 1)[1]
+        # tasks that cannot build a subject model keep the legacy sarcopenia wrapper
+        profile_available = _has_myo_sim_subject_profile(profile)
+        has_profile = profile_available and _task_supports_subject_profile(base_id)
+        if has_profile:
+            guidance = (
+                "For the literature-based ageing profile, use "
+                f"make_env(EnvConfig({base_id!r}, subject_profile={profile!r})). "
+            )
+        elif profile_available:
+            guidance = f"{base_id!r} does not support subject profiles. "
+        else:
+            guidance = f"The {profile!r} profile is unavailable. "
+        warnings.warn(
+            f"Environment ID {config.env_id!r} is deprecated. {guidance}"
+            "For the legacy uniform force reduction, use "
+            f"make_env(EnvConfig({base_id!r}, features=['sarcopenia'])).",
+            DeprecationWarning,
+            stacklevel=3,
+        )
+        if has_profile:
+            chosen_profile = (
+                config.subject_profile
+                if config.subject_profile is not None
+                else profile
+            )
+            return dataclasses.replace(
+                config, env_id=base_id, subject_profile=chosen_profile
+            )
+        from myosuite.envs.wrappers import condition_wrapper_specs  # noqa: PLC0415
+
+        alias_specs = condition_wrapper_specs("sarcopenia")
+        existing_names = {s.name for s in config.features}
+        added = tuple(s for s in alias_specs if s.name not in existing_names)
+        return dataclasses.replace(
+            config, env_id=base_id, features=added + config.features
+        )
+
+    feature_name = target
+    warnings.warn(
+        f"Environment ID {config.env_id!r} is deprecated; use "
+        f"make_env(EnvConfig({base_id!r}, features=[{feature_name!r}])) instead.",
+        DeprecationWarning,
+        stacklevel=3,
+    )
+    from myosuite.envs.wrappers import condition_wrapper_specs  # noqa: PLC0415
+
+    alias_specs = condition_wrapper_specs(feature_name)
+    existing_names = {s.name for s in config.features}
+    added = tuple(s for s in alias_specs if s.name not in existing_names)
+    return dataclasses.replace(config, env_id=base_id, features=added + config.features)
+
+
 def make_env(
     env_id: str | EnvConfig, backend: str | None = None, **overrides: Any
 ) -> Any:
@@ -421,14 +555,22 @@ def make_env(
         >>> subject = make_env("myoLegWalk-v0", scales={"femur_r": 1.08}, total_mass=72)
     """
     config = env_id if isinstance(env_id, EnvConfig) else EnvConfig(env_id=env_id)
-    # A config edited after construction may hold classes or pairs: normalize again.
+    # A config edited after construction may hold classes, strings or pairs: normalize again.
     config = dataclasses.replace(config, features=normalize_features(config.features))
+    config = _apply_deprecated_env_alias(config)
     # EnvConfig fields given as keywords; a non-string ``model`` (e.g. an MjModel) stays
     # a constructor kwarg of the env
     if isinstance(overrides.get("model"), str):
         config = dataclasses.replace(config, model=overrides.pop("model"))
     if "ctrl_dt" in overrides:
         config = dataclasses.replace(config, ctrl_dt=overrides.pop("ctrl_dt"))
+    if "subject_profile" in overrides and overrides["subject_profile"] is not None:
+        config = dataclasses.replace(
+            config, subject_profile=overrides.pop("subject_profile")
+        )
+    if config.subject_profile is not None:
+        task_kwargs = {**config.task_kwargs, "subject_profile": config.subject_profile}
+        config = dataclasses.replace(config, task_kwargs=task_kwargs)
     config = _with_model(config)
     backend = backend or config.backend
     if backend == "cpu":
@@ -468,6 +610,7 @@ def _substeps(ctrl_dt: float, timestep: float) -> int:
 
 def _make_cpu(config: EnvConfig, overrides: dict[str, Any]) -> Any:
     from myosuite.envs.wrappers import apply_features
+    from myosuite.physics.compliant_plant import check_muscle_model
 
     if config.num_envs not in (None, 1):
         raise ValueError(
@@ -478,6 +621,7 @@ def _make_cpu(config: EnvConfig, overrides: dict[str, Any]) -> Any:
     if config.max_episode_steps is not None:
         kwargs["max_episode_steps"] = config.max_episode_steps
     env = gym.make(config.env_id, **kwargs)
+    check_muscle_model(env.unwrapped.model)
     if config.ctrl_dt is not None:
         host = env.unwrapped
         n_substeps = _substeps(config.ctrl_dt, host.model.opt.timestep)

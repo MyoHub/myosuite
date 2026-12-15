@@ -525,10 +525,11 @@ class LegTerrainEnvV0(LegWalkEnvV0):
     """
 
     supports_scales = False
+    supports_subject_profile = True
 
     def __init__(
         self,
-        model_path: str,
+        model_path: str | None = None,
         obsd_model_path: str | None = None,
         seed: int | None = None,
         terrain: str = "rough",

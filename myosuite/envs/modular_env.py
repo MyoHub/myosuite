@@ -474,7 +474,7 @@ class ModularTaskEnv(CtrlStageHost, MyoGymnasiumEnv, EzPickle):
             # all-zero default.
             mujoco.mj_resetDataKeyframe(self.model, self.data, 0)
         self._project_joint_couplings()
-        mujoco.mj_forward(self.model, self.data)
+        self._refresh_physics_after_reset()
         self._run_reset_stages()
         self._on_target_steps = 0
         self._task_state = self.reset_task(self.np_random)

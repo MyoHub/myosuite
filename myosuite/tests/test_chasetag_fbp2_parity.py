@@ -40,6 +40,7 @@ from myosuite.envs.tasks.mimic.chasetag_obs import (  # noqa: E402
     CHASETAG_OBS_KEYS,
 )
 from myosuite import make_env  # noqa: E402
+from myosuite.physics.compliant_plant import has_dgf_actuators  # noqa: E402
 
 ENV_ID = "myoChallengeChaseTagFBP2-v0"
 ENTITY = "chasetag_agent"
@@ -197,7 +198,7 @@ def _assert_obs_close(cpu, got: np.ndarray, expected: np.ndarray) -> None:
         median_atol = _STEP_MEDIAN_ATOL_BY_KEY.get(key, _STEP_MEDIAN_ATOL)
         assert np.median(diff) <= median_atol, (key, np.median(diff))
         start += size
-    assert start == CHASETAG_OBS_DIM
+    assert start == got.size == expected.size
 
 
 def test_spaces_timing_physics_and_reward_terms_match(pair) -> None:
@@ -207,8 +208,9 @@ def test_spaces_timing_physics_and_reward_terms_match(pair) -> None:
 
     assert list(cpu.obs_keys) == list(CHASETAG_OBS_KEYS)
     assert mj.observation_manager.active_terms[GROUP] == list(CHASETAG_OBS_KEYS)
-    assert cpu.observation_space.shape == (CHASETAG_OBS_DIM,)
-    assert mj.observation_manager.group_obs_dim[GROUP] == (CHASETAG_OBS_DIM,)
+    if not has_dgf_actuators(cpu.model):  # the body of myo_sim 0.2
+        assert cpu.observation_space.shape == (CHASETAG_OBS_DIM,)
+    assert mj.observation_manager.group_obs_dim[GROUP] == cpu.observation_space.shape
     assert np.isinf(cpu.observation_space.low).all()  # unclipped, like mjlab
     assert np.isinf(cpu.observation_space.high).all()
 
@@ -267,8 +269,9 @@ def test_reset_matches_cpu_reset(pair) -> None:
     cpu = cpu_env.unwrapped
     cpu_env.reset(seed=0)
     mj.reset()
-    # Keyframe 0 is 4.2e-4 (qpos) and 0.054 (qvel) off the knee couplings.
-    assert np.abs(cpu.data.qvel - cpu.model.key_qvel[0]).max() > 1e-2
+    if not has_dgf_actuators(cpu.model):
+        # Keyframe 0 of this body is 4.2e-4 (qpos) and 0.054 (qvel) off the couplings.
+        assert np.abs(cpu.data.qvel - cpu.model.key_qvel[0]).max() > 1e-2
     np.testing.assert_allclose(mj.sim.data.qpos[0].numpy(), cpu.data.qpos, atol=1e-6)
     np.testing.assert_allclose(mj.sim.data.qvel[0].numpy(), cpu.data.qvel, atol=1e-6)
     assert not mj.sim.data.act.any()
@@ -332,7 +335,7 @@ def test_terms_match_cpu_on_cpu_states(pair) -> None:
 
 
 def test_one_step_parity(pair) -> None:
-    """Same state + same action -> same obs (all 537 dims), reward and termination."""
+    """Same state + same action -> same obs (all dims), reward and termination."""
     cpu_env, mj = pair
     cpu = cpu_env.unwrapped
     cpu.reset(seed=2)

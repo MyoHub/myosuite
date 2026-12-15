@@ -266,7 +266,7 @@ class ReorientSAREnvV0(MuscleActionMixin, MyoGymnasiumEnv, EzPickle):
         mujoco.mj_resetData(self.model, self.data)
         self.data.qpos[:] = self._init_qpos
         self.data.qvel[:] = self._init_qvel
-        mujoco.mj_forward(self.model, self.data)
+        self._refresh_physics_after_reset()
         self._task_state = self.reset_task(self.np_random)
         self._accessor = CpuEnvAccessor(self.model, self.data, self._ctrl_dt)
         obs_dict = self._get_obs_dict(self._accessor)

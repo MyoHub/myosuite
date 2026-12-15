@@ -42,7 +42,11 @@ from myosuite.core.terms.base_reward import LOCOMOTION_SOLVED_WINDOW_S
 
 
 def _leg_model_path() -> str:
-    """Resolve the bundled rigid-torso myoLeg host XML used by walk/directional tasks."""
+    """Resolve the ``myo_sim`` 0.3 ``myolegs_v1`` recipe when available, else bundled XML."""
+    from myosuite.core.model_recipes import _AVAILABLE_COMPOSED, _HAS_V1_PLANT
+
+    if _HAS_V1_PLANT and "myolegs" in _AVAILABLE_COMPOSED:
+        return "myolegs_v1"
     return str(resolve_leg_xml("myolegs_with_torso.xml"))
 
 

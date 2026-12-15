@@ -244,7 +244,17 @@ def _add_standing_keyframe(spec: mujoco.MjSpec) -> None:
     confirmed empirically. Adding our own key here means it becomes the
     compiled model's ``key_qpos[0]``, which is what ``ChaseTagEnv``'s
     ``reset_type="none"`` (this env's setting) actually reads.
+
+    The frame is a ``qpos`` of the body of ``myo_sim`` 0.2. A body with other joints
+    starts in the standing posture that ``myo_sim`` has for it.
     """
+    sizes = {mujoco.mjtJoint.mjJNT_FREE: 7, mujoco.mjtJoint.mjJNT_BALL: 4}
+    nq = sum(sizes.get(joint.type, 1) for joint in spec.joints)
+    if nq != _STANDING_KEYFRAME_QPOS.size:
+        import myo_sim  # noqa: PLC0415
+
+        myo_sim.add_posture_keyframes(spec, "myofullbody", ["standing"])
+        return
     spec.add_key(
         name="standing",
         qpos=_STANDING_KEYFRAME_QPOS.tolist(),

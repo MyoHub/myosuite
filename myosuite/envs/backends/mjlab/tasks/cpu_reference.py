@@ -262,18 +262,22 @@ def build_cpu_spec(task: CpuTaskSpec) -> mujoco.MjSpec:
     Returns:
         A fresh spec (safe to attach into an mjlab scene).
     """
+    from myosuite.core.model_builder import list_recipes
     from myosuite.physics.compliant_plant import prepare_spec_for_plant
 
     kwargs = task.kwargs
     edit_fn = kwargs.get("edit_fn")
     subject_profile = kwargs.get("subject_profile")
-    if task.uses_recipe:
+    recipe_name = kwargs.get("model_recipe")
+    if recipe_name is None:
+        mp = kwargs.get("model_path")
+        if isinstance(mp, str) and mp in list_recipes():
+            recipe_name = mp
+    if recipe_name is not None:
         recipe_kw = (
             {"subject_profile": subject_profile} if subject_profile is not None else {}
         )
-        _, spec = build_from_recipe(
-            kwargs["model_recipe"], edit_fn=edit_fn, **recipe_kw
-        )
+        _, spec = build_from_recipe(recipe_name, edit_fn=edit_fn, **recipe_kw)
     else:
         builder = ModelBuilder.from_xml_file(kwargs["model_path"])
         if subject_profile is not None:

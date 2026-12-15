@@ -216,6 +216,8 @@ class DirectionalScene:
 
         self.mj = mujoco
         self.model = compiled_scene("myofullbody")
+        if self.model.nq != 89:
+            raise ValueError("The walker was trained on the body of myo_sim 0.2")
         self.data = mujoco.MjData(self.model)
         self._couplings = JointCouplings.from_model(self.model)
         self.frame_skip = frame_skip

@@ -28,6 +28,8 @@ class LegReachEnvV0(CtrlStageHost, MyoGymnasiumEnv, EzPickle):
     Migrated from walk_v0.ReachEnvV0 (BaseV0). Same obs/reward contract.
     """
 
+    supports_subject_profile = True
+
     DEFAULT_OBS_KEYS = ["qpos", "qvel", "tip_pos", "reach_err"]
     DEFAULT_RWD_KEYS_AND_WEIGHTS = {
         "reach": 1.0,
@@ -44,7 +46,7 @@ class LegReachEnvV0(CtrlStageHost, MyoGymnasiumEnv, EzPickle):
 
     def __init__(
         self,
-        model_path: str,
+        model_path: str | None = None,
         obsd_model_path: str | None = None,
         seed: int | None = None,
         target_reach_range: dict | None = None,
@@ -54,6 +56,8 @@ class LegReachEnvV0(CtrlStageHost, MyoGymnasiumEnv, EzPickle):
         weighted_reward_keys: dict[str, float] | None = None,
         normalize_act: bool = True,
         frame_skip: int = 10,
+        model_recipe: str | None = None,
+        subject_profile: Any = None,
         **kwargs: Any,
     ) -> None:
         MyoGymnasiumEnv.__init__(
@@ -72,13 +76,30 @@ class LegReachEnvV0(CtrlStageHost, MyoGymnasiumEnv, EzPickle):
             or self.DEFAULT_RWD_KEYS_AND_WEIGHTS,
             normalize_act=normalize_act,
             frame_skip=frame_skip,
+            model_recipe=model_recipe,
+            subject_profile=subject_profile,
             **kwargs,
         )
 
         if target_reach_range is None:
             raise ValueError("target_reach_range is required")
 
-        self.model, self._mj_spec = ModelBuilder.from_xml_file(model_path).build()
+        if model_recipe is not None:
+            from myosuite.core.model_builder import build_from_recipe
+
+            recipe_kw = (
+                {"subject_profile": subject_profile}
+                if subject_profile is not None
+                else {}
+            )
+            self.model, self._mj_spec = build_from_recipe(model_recipe, **recipe_kw)
+        else:
+            if model_path is None:
+                raise ValueError("Either model_path or model_recipe is required")
+            builder = ModelBuilder.from_xml_file(model_path)
+            if subject_profile is not None:
+                builder = builder.apply_subject_profile(subject_profile)
+            self.model, self._mj_spec = builder.build()
         self.data = mujoco.MjData(self.model)
         self._ctrl_dt = float(self.model.opt.timestep * frame_skip)
 
@@ -261,7 +282,7 @@ class LegReachEnvV0(CtrlStageHost, MyoGymnasiumEnv, EzPickle):
         self._run_reset_stages()
         mujoco.mj_resetData(self.model, self.data)
         self._task_state = self.reset_task(self.np_random)
-        mujoco.mj_forward(self.model, self.data)
+        self._refresh_physics_after_reset()
         self._accessor = CpuEnvAccessor(self.model, self.data, self._ctrl_dt)
         obs = self._obs_dict_to_vec(self._get_obs_dict(self._accessor))
         obs = self._ensure_obs_gymnasium_compliant(obs)

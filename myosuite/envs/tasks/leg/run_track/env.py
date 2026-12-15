@@ -490,13 +490,13 @@ class RunTrackEnv(MuscleActionMixin, MyoGymnasiumEnv, EzPickle):
         self.data.qpos[:] = qpos
         self.data.qvel[:] = qvel
         self._project_joint_couplings()
-        mujoco.mj_forward(self.model, self.data)
+        self._refresh_physics_after_reset()
 
         if self.reset_type != "init":
             new_qpos, new_qvel = self.adjust_model_height()
             self.data.qpos[:] = new_qpos
             self.data.qvel[:] = new_qvel
-            mujoco.mj_forward(self.model, self.data)
+            self._refresh_physics_after_reset()
 
         self.OSL_CTRL.start()
         self._run_reset_stages()

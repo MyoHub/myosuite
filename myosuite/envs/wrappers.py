@@ -460,11 +460,17 @@ class MotorNoiseWrapper(
 class FatigueWrapper(
     _PicklableStage, _ForwardPublicAttributes, RecordConstructorArgs, gym.Wrapper
 ):
-    """3CC-r muscle fatigue on the muscle excitations.
+    """3CC-r muscle fatigue stage on the muscle excitations.
 
-    The fatigue state (``env.muscle_fatigue``, a
-    :class:`~myosuite.physics.fatigue.CumulativeFatigue`) is reset with the env
-    from its seeded ``np_random``, at the place the env reset its muscle state.
+    Note:
+        The default ``3CC-r`` model (:class:`~myosuite.physics.fatigue.CumulativeFatigue`)
+        is a simple effort model, not a validated physiological fatigue model. Pass a
+        custom ``fatigue_factory`` callable ``(model, frame_skip) -> fatigue_model`` to
+        plug in an alternative fatigue model implementing ``reset(rng=...)`` and
+        ``compute_act(ctrl) -> (act, MF, MR)``.
+
+    The fatigue state (``env.muscle_fatigue``) is reset with the env from its seeded
+    ``np_random``, at the place the env resets its muscle state.
 
     Args:
         env: Env whose pipeline runs muscle stages.
@@ -473,6 +479,8 @@ class FatigueWrapper(
         muscles: Fatigue only these muscle actuators (names or ids; the rest
             pass unchanged), indexing the env's actuator ``ctrl``. Default:
             the env's muscle excitations. The mjlab twin fatigues the same muscles.
+        fatigue_factory: Optional callable ``(model, frame_skip) -> fatigue_model``
+            to substitute a custom fatigue model for the default ``3CC-r`` effort model.
     """
 
     def __init__(
@@ -481,6 +489,7 @@ class FatigueWrapper(
         fatigue_reset_vec: Any = None,
         fatigue_reset_random: bool = False,
         muscles: Any = None,
+        fatigue_factory: Any = None,
     ) -> None:
         from myosuite.physics.fatigue import CumulativeFatigue  # noqa: PLC0415
 
@@ -489,15 +498,20 @@ class FatigueWrapper(
             fatigue_reset_vec=fatigue_reset_vec,
             fatigue_reset_random=fatigue_reset_random,
             muscles=muscles,
+            fatigue_factory=fatigue_factory,
         )
         gym.Wrapper.__init__(self, env)
         host = _stage_host(env, "FatigueWrapper")
         self.fatigue_reset_vec = fatigue_reset_vec
         self.fatigue_reset_random = fatigue_reset_random
         self.muscles = muscles
-        self.muscle_fatigue = CumulativeFatigue(
-            host.model, host.frame_skip, seed=None, muscles=muscles
-        )
+        self.fatigue_factory = fatigue_factory
+        if fatigue_factory is not None:
+            self.muscle_fatigue = fatigue_factory(host.model, host.frame_skip)
+        else:
+            self.muscle_fatigue = CumulativeFatigue(
+                host.model, host.frame_skip, seed=None, muscles=muscles
+            )
         apply, reset = muscle_stages.fatigue_stage(
             self.muscle_fatigue,
             lambda: (self.fatigue_reset_vec, self.fatigue_reset_random),
@@ -510,6 +524,7 @@ class FatigueWrapper(
             "fatigue_reset_vec": self.fatigue_reset_vec,
             "fatigue_reset_random": self.fatigue_reset_random,
             "muscles": self.muscles,
+            "fatigue_factory": self.fatigue_factory,
         }
 
     def set_fatigue_reset_random(self, fatigue_reset_random: bool) -> None:
@@ -774,6 +789,15 @@ def normalize_features(features: Iterable[Any]) -> tuple[WrapperSpec, ...]:
     for feature in features:
         if isinstance(feature, WrapperSpec):
             specs.append(feature)
+        elif isinstance(feature, str):
+            specs.extend(condition_wrapper_specs(feature))
+        elif (
+            isinstance(feature, (tuple, list))
+            and len(feature) == 2
+            and isinstance(feature[0], str)
+            and isinstance(feature[1], dict)
+        ):
+            specs.extend(condition_wrapper_specs(feature[0], **feature[1]))
         elif isinstance(feature, type):
             specs.append(wrapper_spec(feature))
         elif (
@@ -785,8 +809,8 @@ def normalize_features(features: Iterable[Any]) -> tuple[WrapperSpec, ...]:
             specs.append(wrapper_spec(feature[0], **feature[1]))
         else:
             raise TypeError(
-                "A feature is a WrapperSpec, a wrapper class, or a (wrapper class, "
-                f"kwargs dict) pair; got {feature!r}."
+                "A feature is a condition name, WrapperSpec, wrapper class, or "
+                f"(condition/wrapper, kwargs dict) pair; got {feature!r}."
             )
     return tuple(specs)
 

@@ -1938,11 +1938,43 @@ def _build_myo_sim_actor_scene_spec(
     pelvis = spec.body("pelvis")
     if pelvis is not None and spec.site("pelvis_mimic") is None:
         pelvis.add_site(name="pelvis_mimic", group=4, pos=[0.0, 0.0, 0.0])
+    if pelvis is not None and spec.site("pelvis") is None:
+        pelvis.add_site(name="pelvis", group=4, pos=[0.0, 0.0, 0.0])
+    if spec.site("pelvis_target") is None:
+        spec.worldbody.add_site(name="pelvis_target", group=4, pos=[0.0, 0.0, 0.0])
     if subject_profile is not None:
         from myosuite.core.body_scaling import apply_subject_profile_to_spec
 
         spec = apply_subject_profile_to_spec(spec, subject_profile)
     return prepare_spec_for_plant(spec)
+
+
+def _build_myolegs_terrain_v1_spec(
+    *, subject_profile: object | None = None
+) -> mujoco.MjSpec:
+    """Build ``myo_sim`` 0.3 ``myolegs`` with a 100x100 height-field terrain geom."""
+    spec = _build_myo_sim_actor_scene_spec(
+        "myolegs", {}, subject_profile=subject_profile
+    )
+    if spec.hfield("terrain") is None:
+        spec.add_hfield(
+            name="terrain",
+            size=[6.0, 6.0, 1.0, 0.001],
+            nrow=100,
+            ncol=100,
+            userdata=[0.0] * 10_000,
+        )
+    if spec.geom("terrain") is None:
+        spec.worldbody.add_geom(
+            name="terrain",
+            type=mujoco.mjtGeom.mjGEOM_HFIELD,
+            hfieldname="terrain",
+            pos=[0.0, 0.0, -0.005],
+            contype=1,
+            conaffinity=1,
+            rgba=[0.9, 0.9, 0.9, 1.0],
+        )
+    return spec
 
 
 def _available_myo_sim_composed_models() -> set[str]:
@@ -1979,6 +2011,16 @@ for _rname, (_mname, _bkw) in _V1_ACTOR_RECIPES.items():
         def _placeholder(b: ModelBuilder) -> ModelBuilder:  # noqa: ARG001
             raise NotImplementedError(f"Use build_from_recipe({rn!r})")
 
-        register_spec_recipe(rn, lambda: _build_myo_sim_actor_scene_spec(mn, bk))
+        register_spec_recipe(
+            rn, lambda **kw: _build_myo_sim_actor_scene_spec(mn, bk, **kw)
+        )
 
     _register_v1_actor(_rname, _mname, _bkw)
+
+if _HAS_V1_PLANT and "myolegs" in _AVAILABLE_COMPOSED:
+
+    @model_recipe("myolegs_terrain_v1")
+    def _placeholder_myolegs_terrain_v1(b: ModelBuilder) -> ModelBuilder:  # noqa: ARG001
+        raise NotImplementedError("Use build_from_recipe('myolegs_terrain_v1')")
+
+    register_spec_recipe("myolegs_terrain_v1", _build_myolegs_terrain_v1_spec)

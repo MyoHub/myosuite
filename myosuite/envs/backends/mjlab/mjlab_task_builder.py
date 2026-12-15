@@ -132,6 +132,10 @@ class MyoMuscleActivationAction(ActionTerm):
         mj_model = getattr(getattr(env, "sim", None), "mj_model", None)
         indexing = getattr(self._entity, "indexing", None)
         scene_act_ids: list[int] | None = None
+        tendon_cols: list[int] = []
+        tendon_targets: list[int] = []
+        joint_cols: list[int] = []
+        joint_targets: list[int] = []
 
         if cfg.tendon_names is not None:
             if len(cfg.tendon_names) != len(cfg.actuator_names):
@@ -154,6 +158,8 @@ class MyoMuscleActivationAction(ActionTerm):
                 raise ValueError(
                     "Resolved tendon order does not match requested tendon order."
                 )
+            tendon_cols = list(range(len(target_ids)))
+            tendon_targets = list(target_ids)
             if (
                 cfg.muscle_fatigue
                 and indexing is not None
@@ -181,10 +187,6 @@ class MyoMuscleActivationAction(ActionTerm):
                 raise ValueError(
                     f"Resolved actuator order does not match requested action order: {resolved_names} vs {cfg.actuator_names}."
                 )
-            tendon_cols: list[int] = []
-            tendon_targets: list[int] = []
-            joint_cols: list[int] = []
-            joint_targets: list[int] = []
             if (
                 mj_model is not None
                 and indexing is not None

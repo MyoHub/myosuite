@@ -65,6 +65,7 @@ from scipy import sparse
 from myosuite.biomechanics.inverse_dynamics import required_qfrc
 from myosuite.core.import_utils import require_extra
 from myosuite.core.muscle_conditions import _peak_force
+from myosuite.physics.compliant_plant import has_dgf_actuators
 
 if TYPE_CHECKING:
     import osqp
@@ -224,6 +225,7 @@ class StaticOptimizer:
             ValueError: If an actuator's force is clamped (``forcelimited``,
                 joint ``actuatorfrcrange``) or has more than one activation, or
                 ``on_failure`` is not one of ``"warn"``, ``"raise"``, ``"nan"``.
+            NotImplementedError: If the body has the muscle model of ``myo_sim`` 0.3.
         """
         self._initialize(copy.deepcopy(model), config)
 
@@ -244,6 +246,11 @@ class StaticOptimizer:
         if cfg.on_failure not in get_args(OnFailure):
             raise ValueError(
                 f"on_failure must be one of {get_args(OnFailure)}: {cfg.on_failure!r}"
+            )
+        if has_dgf_actuators(m):
+            raise NotImplementedError(
+                "Static optimization and computed muscle control use MuJoCo's muscles and "
+                "do not support the muscle model of myo_sim 0.3 yet."
             )
         unsupported = [
             m.actuator(i).name

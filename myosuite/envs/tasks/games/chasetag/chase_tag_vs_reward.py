@@ -13,6 +13,8 @@
 
 from __future__ import annotations
 
+from collections.abc import Sequence
+
 import mujoco
 import numpy as np
 
@@ -219,9 +221,16 @@ def compute_gait_steering_reward(
     w_jpos: float,
     w_jvel: float,
     w_heading: float,
+    gait_joints: Sequence[int] | None = None,
 ) -> tuple[float, dict[str, float]]:
-    """Gait style + live steering toward/away from opponent."""
+    """Gait style + live steering toward/away from opponent.
+
+    *gait_joints* are the agent's joints (without its root) that the columns of the gait
+    clip belong to; ``None`` if the clip has all of them in the same order.
+    """
     local_jids = meta.jnt_ids[agent_id][1:]
+    if gait_joints is not None:
+        local_jids = [local_jids[i] for i in gait_joints]
     cur_qpos_local = qpos_for_joints(model, data, local_jids)
     cur_qvel_local = qvel_for_joints(model, data, local_jids)
     jpos_r = mimic_joint_pos_reward(np, cur_qpos_local, gait_qpos_local[frame])
