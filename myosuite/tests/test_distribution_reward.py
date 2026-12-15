@@ -240,6 +240,34 @@ def test_a_non_finite_frame_is_paid_nothing_and_does_not_poison_the_estimator() 
     assert torch.isfinite(kde.buffer[:3]).all()
 
 
+@pytest.mark.parametrize("backend", ["numpy", "cpu", "cuda"])
+@pytest.mark.parametrize("rejected", [[np.nan, 8.0], [np.nan, 0.0]])
+def test_a_step_without_a_finite_frame_teaches_a_zero_frame(
+    backend: str, rejected: list[float]
+) -> None:
+    """The finite coordinate of a rejected frame does not change the next frame's reward."""
+    xp: Any = np
+    kwargs: dict[str, Any] = {"dtype": np.float32}
+    if backend != "numpy":
+        xp = pytest.importorskip("torch")
+        if backend == "cuda" and not xp.cuda.is_available():
+            pytest.skip("no CUDA device")
+        kwargs = {"dtype": xp.float32, "device": backend}
+    estimator = RunningGaussian(2, decay=1.0, min_samples=1)
+    cfg = DistributionMatchingCfg(
+        feature=lambda a, s: a.x,
+        target=GaussianMixtureSpec.from_gaussian([0.0, 0.0], np.eye(2)),
+        estimator=estimator,
+    )
+    for frame, reward in ((rejected, 0.0), ([0.0, 0.0], -10.0)):
+        accessor = SimpleNamespace(
+            x=xp.asarray([frame], **kwargs), array_module=lambda: xp
+        )
+        out = distribution_matching_reward(accessor, {}, distribution=cfg)
+        assert float(out["dense"][0]) == reward
+        assert not bool(estimator.mean.any())
+
+
 def test_each_context_has_its_own_estimator() -> None:
     """Per context the mean reward is ``-KL(q(x|c) || p*(x|c))``; one estimator pooled over contexts is refused."""
     target = GaussianMixtureSpec.stack(

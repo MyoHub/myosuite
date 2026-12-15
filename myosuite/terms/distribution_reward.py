@@ -537,9 +537,9 @@ def distribution_matching_reward(
     A frame whose feature is not finite (a diverged env, which mjlab scores before it
     resets it) is paid 0 and not learnt. One estimator without a mask learns the batch
     whole, so it learns a copy of a finite frame of the step in that frame's place, or a
-    zero frame when no frame is finite: a negligible bias that keeps the term free of
-    device syncs. Estimators per context select their context's rows, which syncs the
-    device once per context per call.
+    zero frame when no frame is finite. This keeps the term free of device syncs, and the
+    bias is negligible with many envs. Estimators per context select their context's
+    rows, which syncs the device once per context per call.
 
     Args:
         accessor: The env's state.
@@ -585,7 +585,7 @@ def distribution_matching_reward(
         # the whole batch, without selecting rows (a device sync): a non-finite frame is
         # replaced by a copy of a finite one (zeros when none is finite), so that it
         # cannot poison the estimator
-        fill = xp.nan_to_num(x[xp.argmax(finite * 1)], nan=0.0, posinf=0.0, neginf=0.0)
+        fill = xp.where(finite.any(), x[xp.argmax(finite * 1)], xp.zeros_like(x[0]))
         estimator.update(xp, xp.where(finite[:, None], x, fill))
     false = xp.zeros_like(out["dense"], dtype=bool)
     return {**out, "solved": false, "done": false}
