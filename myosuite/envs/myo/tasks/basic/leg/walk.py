@@ -19,7 +19,7 @@ import gymnasium as gym
 from gymnasium.utils import EzPickle
 
 from myosuite.core.model_builder import ModelBuilder
-from myosuite.envs.muscle_stages import CtrlStageHost
+from myosuite.envs.muscle_stages import CtrlStageHost, reject_personalisation_kwargs
 from myosuite.envs.gymnasium_env import CpuEnvAccessor, MyoGymnasiumEnv
 from myosuite.terms.base_reward import (
     locomotion_solved,
@@ -82,6 +82,7 @@ class LegWalkEnvV0(CtrlStageHost, MyoGymnasiumEnv, EzPickle):
         frame_skip: int = 10,
         **kwargs: Any,
     ) -> None:
+        reject_personalisation_kwargs(type(self), kwargs)
         MyoGymnasiumEnv.__init__(
             self, frame_skip=frame_skip, render_mode=kwargs.get("render_mode")
         )
