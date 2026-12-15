@@ -120,55 +120,52 @@ def load_clip(
         )
 
     m = info.m
-    if "qpos" not in data.files:
-        q = np.asarray(data["joint_pos"], np.float64)
-        if q.shape[1] != len(names):
-            raise ValueError(
-                f"{path}: {q.shape[1]} joint columns for {len(names)} names"
-            )
+    native = "qpos" in data.files
+    key = "qpos" if native else "joint_pos"
+    qpos = np.asarray(data[key], np.float64)
+    model_width = {
+        m.joint(j).name: QPOS_WIDTH[int(m.jnt_type[j])] for j in range(m.njnt)
+    }
+    if native and "jnt_type" in data.files:
+        widths = [QPOS_WIDTH[int(t)] for t in data["jnt_type"]]
+        if len(widths) != len(names):
+            raise ValueError(f"{path}: expected one joint type per name")
+    else:
+        widths = [model_width.get(name, 1) for name in names]
+    adr = np.cumsum([0, *widths])
+    if qpos.shape[1] != adr[-1]:
+        raise ValueError(
+            f"{path}: {key} has {qpos.shape[1]} columns, the joints need {adr[-1]}"
+        )
+    q_indep = np.tile(info.qpos0[info.indep_qadr], (len(qpos), 1))
+    col = 0
+    for name in info.indep_names:
+        width = model_width[name]
+        if name in names:
+            i = names.index(name)
+            if widths[i] != width:
+                raise ValueError(f"{path}: incompatible joint width for {name}")
+            values = qpos[:, adr[i] : adr[i + 1]]
+            if width == 4:
+                norm = np.linalg.norm(values, axis=1, keepdims=True)
+                if not np.isfinite(norm).all() or (norm == 0).any():
+                    raise ValueError(f"{path}: invalid quaternion for {name}")
+                values = values / norm
+            q_indep[:, col : col + width] = values
+        col += width
+    if not native:
         R = mt.quat_to_mat(np, np.asarray(data["root_quat"], np.float64)) @ R_off.T
-        T_len = len(q)
-        q_indep = np.tile(info.qpos0[info.indep_qadr], (T_len, 1))
-        col = 0
-        for jid, jname in zip(info.indep_ids, info.indep_names, strict=True):
-            w = 4 if m.jnt_type[jid] == mujoco.mjtJoint.mjJNT_BALL else 1
-            if jname in names and w == 1:
-                q_indep[:, col] = q[:, names.index(jname)]
-            col += w
         return (
             float(data["fps"]),
             np.asarray(data["root_pos"], np.float64),
             mt.mat_to_quat(np, R),
             q_indep,
         )
-    free = int(mujoco.mjtJoint.mjJNT_FREE)
-    types = (
-        data["jnt_type"]
-        if "jnt_type" in data.files
-        else [free] + [1] * (len(names) - 1)
-    )
-    adr = np.cumsum([0] + [QPOS_WIDTH[int(t)] for t in types])
-    qpos = np.asarray(data["qpos"], np.float64)
-    if qpos.shape[1] != adr[-1]:
-        raise ValueError(
-            f"{path}: qpos has {qpos.shape[1]} columns, the joints need {adr[-1]}"
-        )
-    if names[0] != info.root_joint_name or int(types[0]) != free:
+    if not names or names[0] != info.root_joint_name or widths[0] != 7:
         raise ValueError(f"{path}: the first joint must be the root free joint")
     if "split_points" in data.files and len(data["split_points"]) != 2:
         raise ValueError(f"{path}: several trajectories in one file")
     quat = qpos[:, 3:7] / np.linalg.norm(qpos[:, 3:7], axis=-1, keepdims=True)
-    T_len = len(qpos)
-    q_indep = np.tile(info.qpos0[info.indep_qadr], (T_len, 1))
-    col = 0
-    for jid, jname in zip(info.indep_ids, info.indep_names, strict=True):
-        w = 4 if m.jnt_type[jid] == mujoco.mjtJoint.mjJNT_BALL else 1
-        if jname in names:
-            idx_c = names.index(jname)
-            w_c = QPOS_WIDTH[int(types[idx_c])]
-            if w_c == w:
-                q_indep[:, col : col + w] = qpos[:, adr[idx_c] : adr[idx_c] + w]
-        col += w
     return (
         float(data["frequency"]),
         qpos[:, :3].copy(),
@@ -266,6 +263,20 @@ def _process_clip(
 
     qpos, qvel = full_state(j)
     reset_qpos, reset_qvel = full_state(np.clip(j, info.q_lo, info.q_hi))
+    for jid in info.indep_ids:
+        if not m.jnt_limited[jid] or int(m.jnt_type[jid]) != mujoco.mjtJoint.mjJNT_BALL:
+            continue
+        start = m.jnt_qposadr[jid]
+        q = reset_qpos[:, start : start + 4]
+        angle = np.linalg.norm(mt.quat_to_rotvec(np, q), axis=-1)
+        limit = m.jnt_range[jid, 1]
+        over = angle > limit
+        if over.any():
+            identity = np.zeros_like(q[over])
+            identity[:, 0] = np.copysign(1.0, q[over, 0])
+            # Keep the rotation inside the joint limit after float32 storage.
+            target = limit * (1.0 - np.finfo(np.float32).eps)
+            q[over] = _slerp(identity, q[over], target / angle[over])
     # forward kinematics of the tracked bodies
     d = mujoco.MjData(m)
     B = len(tracked)
@@ -495,14 +506,14 @@ def _clip_names(files: Sequence[str]) -> list[str]:
 
 
 def _frame_shapes(m: mujoco.MjModel, n_tracked: int) -> dict[str, tuple[int, ...]]:
-    joints = len(ModelInfo(m).joint_ids)
+    info = ModelInfo(m)
     return {
         "root_pos": (3,),
         "root_rot": (3, 3),
         "root_qvel": (6,),
         "root_vel_local": (6,),
-        "joint_pos": (joints,),
-        "joint_vel": (joints,),
+        "joint_pos": (len(info.joint_qadr),),
+        "joint_vel": (len(info.joint_dadr),),
         "site_rpos": (n_tracked - 1, 3),
         "site_rangles": (n_tracked - 1, 3),
         "site_rvel": (n_tracked - 1, 6),
@@ -631,8 +642,9 @@ def _load_or_build(
     dt: float, bin_s: float, workers: int, cache_dir: str | os.PathLike,
     allow_missing_joints: bool = False,
 ) -> MotionLib:  # fmt: skip
+    mode = "partial" if allow_missing_joints else "strict"
     path = (
-        Path(cache_dir).expanduser() / f"motion-v{_CACHE_SCHEMA}-{key}.npz"
+        Path(cache_dir).expanduser() / f"motion-v{_CACHE_SCHEMA}-{mode}-{key}.npz"
         if cache_dir
         else None
     )
