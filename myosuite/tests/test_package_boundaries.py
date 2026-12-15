@@ -871,6 +871,11 @@ _OPTIONAL_TOP_LEVEL_DEPS = frozenset(
     {"brax", "etils", "flax", "jax", "mink", "mjlab", "onnxruntime", "torch"}
 )
 
+_OPTIONAL_SHIM_DEPS = {
+    "myosuite.viz.html_embed": "IPython",
+    "myosuite.envs.backends.mjlab.tasks.distribution": "rsl_rl",
+}
+
 
 def _runtime_python_files() -> list[Path]:
     """Return runtime ``.py`` files inside ``myosuite/`` (excluding ``tests/`` and ``agents/``)."""
@@ -1229,6 +1234,9 @@ def test_compatibility_shims_are_pure_aliases() -> None:
             encoding="utf-8"
         ), f"Leaf shim {shim_file} must expose TYPE_CHECKING star-imports"
         if missing_mjx and legacy_mod.startswith(f"{mjx_facade}."):
+            continue
+        dependency = _OPTIONAL_SHIM_DEPS.get(canonical_mod)
+        if dependency and importlib.util.find_spec(dependency) is None:
             continue
         try:
             legacy = importlib.import_module(legacy_mod)
