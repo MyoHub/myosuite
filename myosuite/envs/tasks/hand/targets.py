@@ -69,7 +69,8 @@ def hand_postures(
         lengths = data.ten_length[limited]
         if np.any(lengths < tendon_lo) or np.any(lengths > tendon_hi):
             continue
-        if np.any(data.contact.dist < 0):
+        # Negative margins permit overlap until the constraint becomes active.
+        if np.any(data.contact.dist < np.minimum(data.contact.includemargin, 0.0)):
             continue
         valid.append(data.qpos.copy())
         if fixed:

@@ -96,6 +96,25 @@ def test_hand_reach_targets(suffix: str) -> None:
         env.close()
 
 
+def test_inactive_contacts_preserve_hand_target() -> None:
+    """A feasible posture must survive a wider contact detection gap."""
+    with make_env("myoHandPoseRandom-v0") as env:
+        task = env.unwrapped
+        model = task.model
+        if not has_dgf_actuators(model):
+            pytest.skip("Requires the composed hand")
+        from myosuite.envs.tasks.hand.targets import hand_postures
+
+        np.maximum(model.pair_gap, -model.pair_margin, out=model.pair_gap)
+        data = mujoco.MjData(model)
+        data.qpos[:] = task._hand_poses[0]
+        mujoco.mj_fwdPosition(model, data)
+        assert np.any((data.contact.dist < 0) & (data.contact.efc_address < 0))
+        goal = task._hand_poses[0, task._target_qpos_ids]
+        poses, _ = hand_postures(model, goal, goal)
+        np.testing.assert_array_equal(poses[0], task._hand_poses[0])
+
+
 def test_composed_hand_custom_reach_box() -> None:
     """Filter all five tips together even for narrow user supplied bounds."""
     env = make_env("myoHandReachRandom-v0")
