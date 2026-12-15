@@ -234,7 +234,8 @@ def retarget_hoi_mujoco(
 
     Returns:
         Dict with ``qpos`` ``(T, nq)``, ``tip_error_mean_m``, and
-        ``per_frame_tip_error_m``.
+        ``per_frame_tip_error_m``, both measured on the returned (smoothed,
+        coupling-projected) poses.
     """
     tips = np.asarray(tip_targets, dtype=np.float64)
     if tips.ndim != 3 or tips.shape[1:] != (5, 3):
@@ -329,7 +330,6 @@ def retarget_hoi_mujoco(
 
     prev_qpos = d.qpos.copy()
     qpos_traj = np.empty((n_frames, m.nq), dtype=np.float64)
-    errs = np.empty(n_frames, dtype=np.float64)
 
     for t in range(n_frames):
         seed = prev_qpos.copy()
@@ -366,15 +366,6 @@ def retarget_hoi_mujoco(
             if len(couplings.dep_qpos) > 0:
                 project_joint_couplings(couplings, d.qpos)
 
-        mujoco.mj_forward(m, d)
-        errs[t] = float(
-            np.mean(
-                [
-                    np.linalg.norm(d.site_xpos[sid] - tips[t, i])
-                    for i, sid in enumerate(tip_site_ids)
-                ]
-            )
-        )
         qpos_traj[t] = d.qpos
         prev_qpos = d.qpos.copy()
 
@@ -392,8 +383,20 @@ def retarget_hoi_mujoco(
                 project_joint_couplings(couplings, smoothed[t])
         qpos_traj = smoothed
 
+    qpos_out = qpos_traj.astype(np.float32)
+    errs = np.empty(n_frames, dtype=np.float64)
+    for t in range(n_frames):
+        d.qpos[:] = qpos_out[t]
+        mujoco.mj_kinematics(m, d)
+        errs[t] = np.mean(
+            [
+                np.linalg.norm(d.site_xpos[sid] - tips[t, i])
+                for i, sid in enumerate(tip_site_ids)
+            ]
+        )
+
     return {
-        "qpos": qpos_traj.astype(np.float32),
+        "qpos": qpos_out,
         "tip_error_mean_m": float(errs.mean()),
         "per_frame_tip_error_m": errs.astype(np.float32),
     }

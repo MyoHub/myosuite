@@ -274,3 +274,45 @@ def test_retarget_hoi_mujoco_tracks_tips_and_resolves_object_contact() -> None:
     mujoco.mj_kinematics(hoi_model, d_check)
     dist_settled = float(np.linalg.norm(d_check.site_xpos[if_sid] - tips_goal[1]))
     assert dist_settled > dist_unset + 0.005
+
+
+def test_retarget_hoi_mujoco_reported_error_matches_smoothed_poses() -> None:
+    model, spec = ModelBuilder().attach_fragment("hand").build()
+    preset = preset_for_model(model)
+    couplings = JointCouplings.from_model(model)
+    data = mujoco.MjData(model)
+    jid = mujoco.mj_name2id(model, mujoco.mjtObj.mjOBJ_JOINT, "mcp2_flexion_r")
+
+    def tips_for(flexion: float) -> np.ndarray:
+        q = model.qpos0.copy()
+        q[model.jnt_qposadr[jid]] = flexion
+        project_joint_couplings(couplings, q)
+        data.qpos[:] = q
+        mujoco.mj_kinematics(model, data)
+        return np.stack(
+            [
+                data.site_xpos[mujoco.mj_name2id(model, mujoco.mjtObj.mjOBJ_SITE, s)]
+                for s in preset.tip_sites
+            ]
+        )
+
+    rest, bent = tips_for(0.0), tips_for(0.55)
+    tip_seq = np.stack([rest, bent] * 3)
+
+    res = retarget_hoi_mujoco(
+        spec,
+        tip_seq,
+        cfg=HoiPhysicsIKConfig(settle_steps=0, smooth_window=3),
+    )
+    recomputed = np.empty(len(tip_seq))
+    for t, q in enumerate(res["qpos"]):
+        data.qpos[:] = q
+        mujoco.mj_kinematics(model, data)
+        sites = [
+            data.site_xpos[mujoco.mj_name2id(model, mujoco.mjtObj.mjOBJ_SITE, s)]
+            for s in preset.tip_sites
+        ]
+        recomputed[t] = np.mean(np.linalg.norm(np.array(sites) - tip_seq[t], axis=-1))
+    assert recomputed.mean() > 1e-3
+    np.testing.assert_allclose(res["per_frame_tip_error_m"], recomputed, atol=1e-6)
+    assert res["tip_error_mean_m"] == pytest.approx(recomputed.mean(), abs=1e-6)
