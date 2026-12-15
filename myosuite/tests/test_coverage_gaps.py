@@ -17,7 +17,7 @@ import pytest
 pytestmark = pytest.mark.tier1
 
 # Import only available at module level so ClassVar is recognised by @dataclass.
-pytest.importorskip("mujoco", reason="mujoco required for registry tests")
+mujoco = pytest.importorskip("mujoco", reason="mujoco required for registry tests")
 
 from myosuite.core.config import (  # noqa: E402
     ActuatorGroupSpec,
@@ -28,6 +28,7 @@ from myosuite.core.config import (  # noqa: E402
     TaskConfig,
     VariantSpec,
 )
+from myosuite.envs.gymnasium_env import CpuEnvAccessor  # noqa: E402
 
 
 @dataclass
@@ -76,19 +77,8 @@ class _FakeAccessor:
         return np
 
 
-class _FakeAccessorWithModel(_FakeAccessor):
-    """Accessor that also exposes a mock MjModel (for sarcopenia tests)."""
-
-    def __init__(self, n_act: int = 4, n_actuators: int = 4) -> None:
-        super().__init__(n_act)
-        self.model = MagicMock()
-        self.model.actuator_gainprm = np.ones((n_actuators, 10))
-
-
-def _active_muscle_force(model: Any) -> np.ndarray:
+def _active_muscle_force(model: mujoco.MjModel) -> np.ndarray:
     """Active muscle force at qpos0: actuator force at act=1 minus act=0."""
-    import mujoco
-
     data = mujoco.MjData(model)
     forces = []
     for act in (1.0, 0.0):
@@ -98,9 +88,9 @@ def _active_muscle_force(model: Any) -> np.ndarray:
     return forces[0] - forces[1]
 
 
-class TestApplySarcopenia:
-    # One muscle with automatic peak force (force="-1", the default) and one explicit.
-    _XML = """
+def _muscle_spec() -> mujoco.MjSpec:
+    return mujoco.MjSpec.from_string(
+        """
         <mujoco>
           <worldbody>
             <site name="s0" pos="0 0 0"/>
@@ -112,41 +102,51 @@ class TestApplySarcopenia:
           </worldbody>
           <tendon><spatial name="t"><site site="s0"/><site site="s1"/></spatial></tendon>
           <actuator>
-            <muscle name="auto" tendon="t"/>
+            <muscle name="auto" tendon="t" scale="200"/>
             <muscle name="explicit" tendon="t" force="80"/>
           </actuator>
         </mujoco>
         """
+    )
 
+
+def _muscle_accessor() -> CpuEnvAccessor:
+    model = _muscle_spec().compile()
+    return CpuEnvAccessor(model, mujoco.MjData(model))
+
+
+def _assert_peak_forces(model: mujoco.MjModel, scale: float) -> None:
+    expected = scale * np.array([200.0 / model.actuator_acc0[0], 80.0])
+    np.testing.assert_allclose(model.actuator_gainprm[:, 2], expected)
+    np.testing.assert_allclose(model.actuator_biasprm[:, 2], expected)
+
+
+class TestApplySarcopenia:
     def test_apply_sarcopenia_to_model_scales_gainprm(self) -> None:
         from myosuite.core.muscle_conditions import apply_sarcopenia_to_model
 
-        model = MagicMock()
-        model.actuator_gainprm = np.ones((5, 10))
-        apply_sarcopenia_to_model(model, force_scale=0.5)
-        assert np.all(model.actuator_gainprm[:, 2] == pytest.approx(0.5))
+        model = _muscle_spec().compile()
+        apply_sarcopenia_to_model(model, force_scale=0.25)
+        _assert_peak_forces(model, 0.25)
 
     def test_apply_sarcopenia_to_model_default_scale(self) -> None:
         from myosuite.core.muscle_conditions import apply_sarcopenia_to_model
 
-        model = MagicMock()
-        model.actuator_gainprm = np.full((3, 10), 2.0)
+        model = _muscle_spec().compile()
         apply_sarcopenia_to_model(model)
-        assert np.all(model.actuator_gainprm[:, 2] == pytest.approx(1.0))
+        _assert_peak_forces(model, 0.5)
 
     def test_apply_sarcopenia_to_spec_matches_model(self) -> None:
         """Spec-level sarcopenia compiles to the same peak forces as the CPU path."""
-        import mujoco
-
         from myosuite.core.muscle_conditions import (
             apply_sarcopenia_to_model,
             apply_sarcopenia_to_spec,
         )
 
-        cpu_model = mujoco.MjSpec.from_string(self._XML).compile()
+        cpu_model = _muscle_spec().compile()
         apply_sarcopenia_to_model(cpu_model, force_scale=0.5)
 
-        spec = mujoco.MjSpec.from_string(self._XML)
+        spec = _muscle_spec()
         returned = apply_sarcopenia_to_spec(spec, force_scale=0.5)
         assert returned is spec
         np.testing.assert_allclose(
@@ -156,19 +156,17 @@ class TestApplySarcopenia:
 
     def test_apply_sarcopenia_scales_auto_peak_force(self) -> None:
         """Both paths halve the active force, including force="-1" muscles."""
-        import mujoco
-
         from myosuite.core.muscle_conditions import (
             apply_sarcopenia_to_model,
             apply_sarcopenia_to_spec,
         )
 
-        healthy = _active_muscle_force(mujoco.MjSpec.from_string(self._XML).compile())
+        healthy = _active_muscle_force(_muscle_spec().compile())
         assert np.all(np.abs(healthy) > 1.0)
 
-        cpu_model = mujoco.MjSpec.from_string(self._XML).compile()
+        cpu_model = _muscle_spec().compile()
         apply_sarcopenia_to_model(cpu_model, force_scale=0.5)
-        spec = mujoco.MjSpec.from_string(self._XML)
+        spec = _muscle_spec()
         apply_sarcopenia_to_spec(spec, force_scale=0.5)
 
         for model in (cpu_model, spec.compile()):
@@ -184,10 +182,10 @@ class TestApplySarcopeniaEventTerm:
     def test_apply_sarcopenia_scales_model(self) -> None:
         from myosuite.terms.base_event import apply_sarcopenia
 
-        acc = _FakeAccessorWithModel(n_actuators=4)
+        acc = _muscle_accessor()
         state: dict = {}
-        apply_sarcopenia(acc, state, force_scale=0.5)
-        assert np.all(acc.model.actuator_gainprm[:, 2] == pytest.approx(0.5))
+        apply_sarcopenia(acc, state, force_scale=0.25)
+        _assert_peak_forces(acc.model, 0.25)
 
     def test_apply_sarcopenia_no_model_attr_is_noop(self) -> None:
         from myosuite.terms.base_event import apply_sarcopenia
@@ -200,11 +198,12 @@ class TestApplySarcopeniaEventTerm:
     def test_apply_sarcopenia_returns_state(self) -> None:
         from myosuite.terms.base_event import apply_sarcopenia
 
-        acc = _FakeAccessorWithModel()
+        acc = _muscle_accessor()
         state = {"key": 42}
         result = apply_sarcopenia(acc, state)
         assert result is state
         assert result["key"] == 42
+        _assert_peak_forces(acc.model, 0.5)
 
 
 # ---------------------------------------------------------------------------
