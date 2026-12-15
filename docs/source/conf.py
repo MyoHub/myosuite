@@ -69,6 +69,7 @@ if "autoapi.extension" in extensions:
         "*myosuite/core/playback_contract.py",
         "*myosuite/core/retargeting.py",
         "*myosuite/core/tensor_utils.py",
+        "*myosuite/core/terms/base_action.py",
         "*myosuite/core/trajectory_io.py",
         "*myosuite/core/trajectory_yaw.py",
     ]

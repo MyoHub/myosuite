@@ -188,6 +188,8 @@ def demo_dict_util():
 
 
 class TestMain(unittest.TestCase):
+    """Check that the dictionary conversion example runs to completion."""
+
     def test_main(self):
         # Call your function and test its output/assertions
         self.assertEqual(demo_dict_util(), None)

@@ -5,3 +5,12 @@ Muscle Action Term
    :members:
    :undoc-members:
    :show-inheritance:
+
+.. autodata:: DEFAULT_BUCHANAN_SHAPE_A
+
+.. autodata:: MuscleExcitationMode
+
+.. autodata:: MUSCLE_EXCITATION_MODES
+
+.. py:attribute:: MuscleActionTerm.cfg
+   :type: MuscleActionTermCfg
