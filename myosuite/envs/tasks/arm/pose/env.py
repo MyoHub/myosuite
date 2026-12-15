@@ -41,7 +41,8 @@ class PoseEnvV0(MuscleActionMixin, MyoGymnasiumEnv, EzPickle):
         viz_site_targets: Site names used for target visualisation (tip +
             ``<name>_target`` sites must exist in the model).
         target_jnt_range: Dict ``{joint_name: (min, max)}`` defining the
-            random target range.  Mutually exclusive with *target_jnt_value*.
+            random target range. Hand pose requires all scored joints.
+            Mutually exclusive with *target_jnt_value*.
         target_jnt_value: Fixed target joint vector.
         reset_type: One of ``"none"``, ``"init"``, or ``"random"``.
         target_type: One of ``"fixed"`` or ``"generate"``.
@@ -136,6 +137,10 @@ class PoseEnvV0(MuscleActionMixin, MyoGymnasiumEnv, EzPickle):
         self.pose_thd = pose_thd
 
         if target_jnt_range is not None:
+            if model_recipe == "hand_pose":
+                from myosuite.envs.tasks.hand.targets import ordered_hand_ranges
+
+                target_jnt_range = ordered_hand_ranges(target_jnt_range)
             jnt_ids, jnt_ranges = [], []
             for jnt_name, jnt_range in target_jnt_range.items():
                 jnt_ids.append(self.model.joint(jnt_name).id)

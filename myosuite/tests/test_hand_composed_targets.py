@@ -144,3 +144,26 @@ def test_composed_hand_reset_is_independent_of_target_ranges() -> None:
     with make_env("myoHandPoseRandom-v0", target_jnt_range=bounds) as env:
         env.reset(seed=42)
         np.testing.assert_array_equal(env.unwrapped.data.qpos, start)
+
+
+@pytest.mark.parametrize("target_type", ["generate", "fixed"])
+def test_hand_range_order(target_type: str) -> None:
+    """Named bounds define the same poses in any insertion order."""
+    env_id = "myoHandPoseRandom-v0"
+    with make_env(env_id, target_type=target_type) as reference:
+        reference.reset(seed=42)
+        target = reference.unwrapped.target_jnt_value.copy()
+        poses = reference.unwrapped._hand_poses
+
+    bounds = dict(reversed(list(Rpos.items())))
+    with make_env(env_id, target_type=target_type, target_jnt_range=bounds) as env:
+        env.reset(seed=42)
+        np.testing.assert_array_equal(env.unwrapped.target_jnt_value, target)
+        if poses is not None:
+            np.testing.assert_array_equal(env.unwrapped._hand_poses, poses)
+
+
+def test_hand_range_requires_all_scored_joints() -> None:
+    """A single named range must never broadcast to all hand joints."""
+    with pytest.raises(ValueError, match="target_jnt_range"):
+        make_env("myoHandPoseRandom-v0", target_jnt_range={"pro_sup_r": (0.0, 0.0)})

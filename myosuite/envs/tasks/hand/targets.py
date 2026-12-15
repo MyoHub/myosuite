@@ -6,13 +6,28 @@
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 
 import mujoco
 import numpy as np
 
 from myosuite.core.reach_workspace import site_positions
 from myosuite.physics.joint_coupling import JointCouplings, project_joint_couplings
+
+
+def ordered_hand_ranges(
+    ranges: Mapping[str, tuple[float, float]],
+) -> dict[str, tuple[float, float]]:
+    """Bind one target range to each scored hand joint in pose vector order."""
+    from myosuite.envs.tasks.suites.basic import jnt_namesHand
+
+    names = set(jnt_namesHand)
+    if ranges.keys() != names:
+        raise ValueError(
+            f"Invalid hand target_jnt_range. Missing joints {sorted(names - ranges.keys())}. "
+            f"Unknown joints {sorted(ranges.keys() - names)}."
+        )
+    return {name: ranges[name] for name in jnt_namesHand}
 
 
 def hand_postures(
@@ -68,7 +83,8 @@ def random_hand_postures(model: mujoco.MjModel) -> np.ndarray:
     """Sample reset and reach postures independently of fixed pose goals."""
     from myosuite.envs.tasks.suites.basic import Rpos
 
-    return hand_postures(model, *np.asarray(list(Rpos.values())).T)[0]
+    ranges = ordered_hand_ranges(Rpos)
+    return hand_postures(model, *np.asarray(list(ranges.values())).T)[0]
 
 
 def hand_workspace(

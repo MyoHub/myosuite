@@ -848,3 +848,22 @@ def test_twin_rejects_unknown_obs_key(monkeypatch: pytest.MonkeyPatch) -> None:
     )
     with pytest.raises(KeyError, match="no_such_obs_key"):
         make_pose_env_cfg(env_id)
+
+
+@pytest.mark.parametrize("target_type", ["generate", "fixed"])
+def test_hand_range_command_order(target_type: str) -> None:
+    """The pose command binds each range to the named hand joint."""
+    from myosuite.envs.backends.mjlab.tasks.cpu_reference import feature_overrides
+    from myosuite.envs.backends.mjlab.tasks.pose.pose_env_cfg import make_pose_env_cfg
+    from myosuite.envs.tasks.suites.basic import Rpos, jnt_namesHand
+
+    bounds = dict(reversed(list(Rpos.items())))
+    kwargs = {"target_type": target_type, "target_jnt_range": bounds}
+    with feature_overrides(task_kwargs=kwargs):
+        command = make_pose_env_cfg("myoHandPoseRandom-v0").commands["pose"]
+    expected = np.array([Rpos[name] for name in jnt_namesHand])
+    low, high = expected.T
+    if target_type == "fixed":
+        low = high = expected.mean(axis=1)
+    np.testing.assert_array_equal(command.low, low)
+    np.testing.assert_array_equal(command.high, high)

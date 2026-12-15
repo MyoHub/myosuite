@@ -81,11 +81,16 @@ _TORSO_ENV = _PoseVariant(
 def _target_bounds(
     task: ref.CpuTaskSpec, variant: _PoseVariant
 ) -> tuple[tuple[float, ...], tuple[float, ...]]:
-    """CPU target: ``target_jnt_range`` (positional, dict order) or fixed value."""
+    """Return target bounds in the CPU pose vector order."""
     kw = task.kwargs
     fixed = variant.target_always_mean or kw.get("target_type", "generate") == "fixed"
-    if kw.get("target_jnt_range") is not None:
-        rng = np.array(list(kw["target_jnt_range"].values()), dtype=float)
+    ranges = kw.get("target_jnt_range")
+    if ranges is not None:
+        if kw.get("model_recipe") == "hand_pose":
+            from myosuite.envs.tasks.hand.targets import ordered_hand_ranges
+
+            ranges = ordered_hand_ranges(ranges)
+        rng = np.array(list(ranges.values()), dtype=float)
         low, high = rng[:, 0], rng[:, 1]
         if fixed:
             low = high = rng.mean(axis=1)
