@@ -11,6 +11,8 @@ are the CPU ones, so policies transfer between the backends.
 
 from __future__ import annotations
 
+from dataclasses import replace
+
 from mjlab.envs import ManagerBasedRlEnvCfg
 from mjlab.managers.event_manager import EventTermCfg
 from mjlab.managers.metrics_manager import MetricsTermCfg
@@ -134,7 +136,9 @@ def make_leg_directional_env_cfg(
         ),
     }
 
-    step_dt = info.opt_timestep * task.frame_skip
+    # ModularTaskEnv applies the task timestep after compiling the model.
+    mujoco_cfg = replace(info.mujoco_cfg, timestep=config.backend.sim_dt)
+    step_dt = mujoco_cfg.timestep * task.frame_skip
     return ManagerBasedRlEnvCfg(
         scene=SceneCfg(
             entities={ENTITY: ref.robot_entity_cfg(task, init_qpos=info.key_qpos[0])},
@@ -151,7 +155,7 @@ def make_leg_directional_env_cfg(
         terminations=terminations,
         metrics=metrics,
         events=events,
-        sim=SimulationCfg(mujoco=info.mujoco_cfg, njmax=_NJMAX, nconmax=_NCONMAX),
+        sim=SimulationCfg(mujoco=mujoco_cfg, njmax=_NJMAX, nconmax=_NCONMAX),
         decimation=task.frame_skip,
         episode_length_s=ref.episode_length_s(task.max_episode_steps, step_dt),
         scale_rewards_by_dt=False,

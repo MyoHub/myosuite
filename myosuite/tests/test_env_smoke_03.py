@@ -290,10 +290,12 @@ def test_reafferentation_muscle_names_present_on_03_bodies() -> None:
         "myoLegStandRandom-v0",
         "myoLegHillyTerrainWalk-v0",
         "myoLegDirectionalForward-v0",
+        "myoLegDirectionalBackward-v0",
+        "myoLegDirectionalRandom-v0",
     ],
 )
 def test_leg_mjlab_twin_parity_03(env_id: str) -> None:
-    """CPU and ``mjlab`` twins agree on obs/action shapes and step cleanly on ``myo_sim`` 0.3."""
+    """Check observation shape, action size and elapsed time on both leg twins."""
     import torch
 
     cpu = make_env(env_id)
@@ -312,6 +314,9 @@ def test_leg_mjlab_twin_parity_03(env_id: str) -> None:
         m_actor = m_obs["actor"] if isinstance(m_obs, dict) else m_obs
         assert m_actor.shape == (1, c_obs.shape[0])
         act = torch.zeros((1, cpu.action_space.shape[0]), dtype=torch.float32)
+        t0 = cpu.unwrapped.data.time
+        cpu.step(act[0].numpy())
+        assert mj.step_dt == pytest.approx(cpu.unwrapped.data.time - t0)
         m_obs2, m_rew, _, _, _ = mj.step(act)
         m_actor2 = m_obs2["actor"] if isinstance(m_obs2, dict) else m_obs2
         assert bool(torch.isfinite(m_actor2).all())
