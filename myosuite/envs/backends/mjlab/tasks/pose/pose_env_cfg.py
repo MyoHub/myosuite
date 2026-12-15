@@ -28,7 +28,7 @@ from myosuite.envs.gymnasium_env import check_obs_keys
 from myosuite.envs.backends.mjlab.tasks import cpu_reference as ref
 from myosuite.envs.backends.mjlab.tasks.pose import mdp
 from myosuite.envs.tasks.arm.pose.env import PoseEnvV0
-from myosuite.envs.tasks.torso.pose.env import TorsoEnvV0
+from myosuite.envs.tasks.torso.pose.env import TorsoEnvV0, torso_rest_pose
 
 ENTITY = "robot"
 COMMAND = "pose"
@@ -89,6 +89,9 @@ def _target_bounds(
         low, high = rng[:, 0], rng[:, 1]
         if fixed:
             low = high = rng.mean(axis=1)
+    elif variant.target_always_mean and kw.get("target_jnt_value") is None:
+        info = ref.compiled_info(task)
+        low = high = torso_rest_pose(np.asarray(info.qpos0), np.asarray(info.jnt_type))
     else:
         low = high = np.asarray(kw["target_jnt_value"], dtype=float)
     return tuple(low.tolist()), tuple(high.tolist())

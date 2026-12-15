@@ -8,6 +8,8 @@ Changes since **v3.1.0** (2026-11-11).
 
 ### Added
 
+* The experimental torso pose tasks use the composed torso and its muscle parameters when the model package provides De Groote and Fregly muscles. Both tasks track the trunk at rest. The control interval remains 10 ms.
+
 * **Deprecated condition-prefix aliases and `subject_profile` routing for `myo_sim` 0.3:** Non-challenge `myoSarc*` IDs now emit a `DeprecationWarning` recommending `make_env(EnvConfig('<base_id>', subject_profile='sarcopenia_75'))` (and `older_adult_75` is available via `subject_profile`), routing to `myo_sim` 0.3 subject profiles when available while keeping `myoSarcChallenge*` frozen. Non-challenge `myoFati*` and `myoReaf*` IDs similarly resolve as deprecated aliases to `make_env(EnvConfig('<base_id>', features=['fatigue' | 'reafferentation']))`.
 * **Standalone reference PPO training package (`training/ppo/`) ([#941]).**
   Extracted MyoSuite's Stable-Baselines3 CPU (`myosuite_ppo.sb3_train`) and RSL-RL `mjlab` GPU (`myosuite_ppo.mjlab_train`)

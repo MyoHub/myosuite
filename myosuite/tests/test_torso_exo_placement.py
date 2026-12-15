@@ -73,3 +73,50 @@ def test_exo_shell_covers_the_back_of_the_rib_cage() -> None:
     assert along(shell, anterior).mean() < along(ribs, anterior).mean()
     # and it does not float away from the trunk
     assert along(shell, anterior).min() > along(ribs, anterior).min() - 0.1
+
+
+@pytest.mark.parametrize("suffix", ["PoseFixed", "ExoPoseFixed"])
+def test_fixed_torso_pose_tracks_the_trunk(suffix: str) -> None:
+    """The target covers every trunk joint and excludes the free exosuit."""
+    import myo_sim
+
+    from myosuite.physics.compliant_plant import has_dgf_actuators
+
+    env = make_env(f"myoTorso{suffix}-v0")
+    try:
+        task = env.unwrapped
+        model = task.model
+        trunk = myo_sim.load_spec("myotorso").compile()
+        np.testing.assert_array_equal(task.target_jnt_value, trunk.qpos0)
+        assert task.dt == pytest.approx(0.01)
+        if hasattr(myo_sim, "compliant"):
+            assert has_dgf_actuators(model)
+            np.testing.assert_array_equal(model.actuator_user, trunk.actuator_user)
+        else:
+            assert model.nu == 216
+        initial, _ = env.reset(seed=42)
+        obs, reward, _, _, info = env.step(np.full(env.action_space.shape, 0.5))
+        assert np.isfinite(obs).all() and np.isfinite(reward)
+        assert not info["mj_unstable"]
+        assert np.any(task.data.actuator_force)
+        np.testing.assert_allclose(
+            info["obs_dict"]["pose_err"], trunk.qpos0 - task.data.qpos[: trunk.nq]
+        )
+        np.testing.assert_array_equal(env.reset(seed=42)[0], initial)
+    finally:
+        env.close()
+
+
+def test_named_pose_target_uses_the_named_coordinates() -> None:
+    """Targets can select a subset of trunk joints in a different order."""
+    names = ("axial_rotation", "lat_bending")
+    env = make_env(
+        "myoTorsoPoseFixed-v0", target_jnt_range={name: (0, 0) for name in names}
+    )
+    try:
+        env.reset(seed=42)
+        _, _, _, _, info = env.step(np.full(env.action_space.shape, 0.5))
+        expected = [-env.unwrapped.data.joint(name).qpos[0] for name in names]
+        np.testing.assert_allclose(info["obs_dict"]["pose_err"], expected)
+    finally:
+        env.close()

@@ -13,6 +13,7 @@ import pathlib
 import numpy as np
 
 import myosuite.core.registry as _registry
+from myosuite.physics.compliant_plant import _has_later_myo_sim
 from myosuite.envs.wrappers import condition_wrapper_specs
 from myosuite.envs.assets._resolve import (
     resolve_elbow_xml as _resolve_elbow_xml,
@@ -677,68 +678,42 @@ _reg(
 
 ##### MyoTorso Env
 
-_reg(
-    env_id="myoTorsoPoseFixed-v0",
-    entry_point="myosuite.envs.tasks.torso.pose.env:TorsoEnvV0",
-    max_episode_steps=200,
-    kwargs={
-        "model_path": str(_resolve_torso_xml("myotorso.xml")),
-        "target_jnt_range": {
-            "flex_extension": (0.0, 0.0),
-            "lat_bending": (-0.1, 0.1),
-            "axial_rotation": (0, 0),
-            "Abs_t1": (0, 0),
-            "Abs_t2": (0, 0),
-            "Abs_r3": (0, 0),
-            "L4_L5_FE": (0, 0),
-            "L4_L5_LB": (0, 0),
-            "L4_L5_AR": (0, 0),
-            "L3_L4_FE": (0, 0),
-            "L3_L4_LB": (0, 0),
-            "L3_L4_AR": (0, 0),
-            "L2_L3_FE": (0, 0),
-            "L2_L3_LB": (0, 0),
-            "L2_L3_AR": (0, 0),
-            "L1_L2_FE": (0, 0),
-            "L1_L2_LB": (0, 0),
-            "L1_L2_AR": (0, 0),
-        },
-        "normalize_act": True,
-        "frame_skip": 5,
-    },
-)
-
-
-_reg(
-    env_id="myoTorsoExoPoseFixed-v0",
-    entry_point="myosuite.envs.tasks.torso.pose.env:TorsoEnvV0",
-    max_episode_steps=200,
-    kwargs={
-        "model_path": str(_resolve_torso_xml("myotorso_exosuit.xml")),
-        "target_jnt_range": {
-            "flex_extension": (0, 0),
-            "lat_bending": (-0.1, 0.1),
-            "axial_rotation": (0, 0),
-            "Abs_t1": (0, 0),
-            "Abs_t2": (0, 0),
-            "Abs_r3": (0, 0),
-            "L4_L5_FE": (0, 0),
-            "L4_L5_LB": (0, 0),
-            "L4_L5_AR": (0, 0),
-            "L3_L4_FE": (0, 0),
-            "L3_L4_LB": (0, 0),
-            "L3_L4_AR": (0, 0),
-            "L2_L3_FE": (0, 0),
-            "L2_L3_LB": (0, 0),
-            "L2_L3_AR": (0, 0),
-            "L1_L2_FE": (0, 0),
-            "L1_L2_LB": (0, 0),
-            "L1_L2_AR": (0, 0),
-        },
-        "normalize_act": True,
-        "frame_skip": 5,
-    },
-)
+for _torso_id, _xml, _recipe in (
+    ("myoTorsoPoseFixed-v0", "myotorso.xml", "torso_pose"),
+    ("myoTorsoExoPoseFixed-v0", "myotorso_exosuit.xml", "torso_exo_pose"),
+):
+    if _has_later_myo_sim():
+        _torso_kwargs = {"model_recipe": _recipe}
+    else:
+        _torso_kwargs = {
+            "model_path": str(_resolve_torso_xml(_xml)),
+            "target_jnt_range": {
+                "flex_extension": (0.0, 0.0),
+                "lat_bending": (-0.1, 0.1),
+                "axial_rotation": (0, 0),
+                "Abs_t1": (0, 0),
+                "Abs_t2": (0, 0),
+                "Abs_r3": (0, 0),
+                "L4_L5_FE": (0, 0),
+                "L4_L5_LB": (0, 0),
+                "L4_L5_AR": (0, 0),
+                "L3_L4_FE": (0, 0),
+                "L3_L4_LB": (0, 0),
+                "L3_L4_AR": (0, 0),
+                "L2_L3_FE": (0, 0),
+                "L2_L3_LB": (0, 0),
+                "L2_L3_AR": (0, 0),
+                "L1_L2_FE": (0, 0),
+                "L1_L2_LB": (0, 0),
+                "L1_L2_AR": (0, 0),
+            },
+        }
+    _reg(
+        env_id=_torso_id,
+        entry_point="myosuite.envs.tasks.torso.pose.env:TorsoEnvV0",
+        max_episode_steps=200,
+        kwargs={**_torso_kwargs, "normalize_act": True, "frame_skip": 5},
+    )
 
 
 # SAR REORIENT: 8-object ==============================

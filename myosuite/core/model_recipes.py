@@ -1892,6 +1892,45 @@ for _mm_spec_name in _MUSCLEMIMIC_NAMES:
     register_spec_recipe(_mm_spec_name, _make_mm_spec_builder(_mm_spec_name))
 
 
+def _torso_spec(*, exosuit: bool) -> mujoco.MjSpec:
+    import myo_sim
+
+    from myosuite.core.builder.asset_path_resolver import resolve_model_xml_path
+
+    spec = myo_sim.load_spec("myotorso")
+    root = spec.body("Full Body")
+    if not exosuit:
+        root.name, root.pos = "Torso", [-0.025, 0.1, 0.9]
+        return spec
+
+    root.name, root.pos = "full_body", [0.005, 0.1, 0.93]
+    path = resolve_model_xml_path(_ASSETS / "torso" / "exosuit.xml")
+    exo = mujoco.MjSpec.from_file(str(path))
+    with suppress_empty_prefix_attach_warning():
+        spec.attach(exo, prefix="", suffix="", frame=spec.worldbody.add_frame())
+    for body in ("torso", "lumbar4"):
+        weld = spec.add_equality(
+            type=mujoco.mjtEq.mjEQ_WELD,
+            objtype=mujoco.mjtObj.mjOBJ_BODY,
+            name1=body,
+            name2=f"exo_{body}",
+        )
+        if body == "torso":
+            weld.data[:3] = [-0.1, 0.2, 0.0]
+        weld.data[10] = 1.0
+    return spec
+
+
+@model_recipe("torso_pose")
+def _torso_pose(b: ModelBuilder) -> ModelBuilder:
+    return b.from_spec(_torso_spec(exosuit=False))
+
+
+@model_recipe("torso_exo_pose")
+def _torso_exo_pose(b: ModelBuilder) -> ModelBuilder:
+    return b.from_spec(_torso_spec(exosuit=True))
+
+
 def _build_myo_sim_actor_scene_spec(
     model_name: str,
     build_kwargs: dict[str, object] | None = None,

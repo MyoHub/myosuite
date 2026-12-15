@@ -10,23 +10,29 @@ from typing import Any
 
 import mujoco
 import numpy as np
-
 from gymnasium.utils import EzPickle
 
-from myosuite.core.model_builder import ModelBuilder
-from myosuite.envs.muscle_stages import CtrlStageHost
-from myosuite.envs.gymnasium_env import CpuEnvAccessor, MyoGymnasiumEnv
+from myosuite.core.model_builder import ModelBuilder, build_from_recipe
 from myosuite.envs.assets._resolve import warn_torso_pip_calibration_divergence
+from myosuite.envs.gymnasium_env import CpuEnvAccessor, MyoGymnasiumEnv
+from myosuite.envs.muscle_stages import CtrlStageHost
+
+
+def torso_rest_pose(qpos0: np.ndarray, joint_types: np.ndarray) -> np.ndarray:
+    """Return the trunk coordinates before any free exosuit bodies."""
+    free = np.flatnonzero(joint_types == mujoco.mjtJoint.mjJNT_FREE)
+    return qpos0[: free[0]] if free.size else qpos0
 
 
 class TorsoEnvV0(CtrlStageHost, MyoGymnasiumEnv, EzPickle):
     """Pose-tracking task for the musculoskeletal torso model.
 
-    The environment presents a target joint configuration for the first 18
+    The environment presents a target joint configuration for the trunk
     joints and rewards the agent for minimising the angular distance.
 
     Args:
-        model_path: Absolute path to the MuJoCo XML model.
+        model_path: Explicit XML path. Takes precedence over the recipe.
+        model_recipe: Recipe for the composed torso.
         obsd_model_path: Unused (kept for API compatibility).
         seed: Random seed.
         viz_site_targets: Site names for target visualisation.
@@ -57,7 +63,7 @@ class TorsoEnvV0(CtrlStageHost, MyoGymnasiumEnv, EzPickle):
 
     def __init__(
         self,
-        model_path: str,
+        model_path: str = "",
         obsd_model_path: str | None = None,
         seed: int | None = None,
         viz_site_targets: tuple | None = None,
@@ -69,6 +75,7 @@ class TorsoEnvV0(CtrlStageHost, MyoGymnasiumEnv, EzPickle):
         pose_thd: float = 0.25,
         normalize_act: bool = True,
         frame_skip: int = 10,
+        model_recipe: str | None = None,
         **kwargs: Any,
     ) -> None:
         MyoGymnasiumEnv.__init__(
@@ -90,12 +97,18 @@ class TorsoEnvV0(CtrlStageHost, MyoGymnasiumEnv, EzPickle):
             pose_thd=pose_thd,
             normalize_act=normalize_act,
             frame_skip=frame_skip,
+            model_recipe=model_recipe,
             **kwargs,
         )
 
         # ── Load model ─────────────────────────────────────────────────────
-        warn_torso_pip_calibration_divergence()
-        self.model, self._mj_spec = ModelBuilder.from_xml_file(model_path).build()
+        if model_path:
+            warn_torso_pip_calibration_divergence()
+            self.model, self._mj_spec = ModelBuilder.from_xml_file(model_path).build()
+        elif model_recipe:
+            self.model, self._mj_spec = build_from_recipe(model_recipe)
+        else:
+            raise ValueError("Specify model_path or model_recipe for the torso.")
         self.data = mujoco.MjData(self.model)
         self._ctrl_dt = float(self.model.opt.timestep * frame_skip)
 
@@ -111,18 +124,17 @@ class TorsoEnvV0(CtrlStageHost, MyoGymnasiumEnv, EzPickle):
             for jnt_name, jnt_range in target_jnt_range.items():
                 jnt_ids.append(self.model.joint(jnt_name).id)
                 jnt_ranges.append(jnt_range)
-            self._target_jnt_ids: list[int] | None = jnt_ids
+            self._pose_qpos = self.model.jnt_qposadr[jnt_ids]
             self._target_jnt_range: np.ndarray | None = np.array(jnt_ranges)
             self.target_jnt_value = np.mean(self._target_jnt_range, axis=1)
         else:
-            self._target_jnt_ids = None
             self._target_jnt_range = None
             self.target_jnt_value = (
-                np.array(target_jnt_value) if target_jnt_value is not None else None
+                np.array(target_jnt_value)
+                if target_jnt_value is not None
+                else torso_rest_pose(self.model.qpos0, self.model.jnt_type).copy()
             )
-
-        # Number of torso joints tracked in pose_err (first 18)
-        self._n_pose_jnts = 18
+            self._pose_qpos = slice(len(self.target_jnt_value))
 
         # ── Reward / obs config ────────────────────────────────────────────
         self.rwd_keys_wt = weighted_reward_keys
@@ -206,7 +218,7 @@ class TorsoEnvV0(CtrlStageHost, MyoGymnasiumEnv, EzPickle):
             "qpos": qpos,
             "qvel": accessor.joint_vel() * accessor.dt(),
             "act": accessor.muscle_act(),
-            "pose_err": self.target_jnt_value - qpos[: self._n_pose_jnts],
+            "pose_err": self.target_jnt_value - qpos[self._pose_qpos],
         }
         return self._select_obs_keys(obs)
 
