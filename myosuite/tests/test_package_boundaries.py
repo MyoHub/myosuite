@@ -1214,13 +1214,22 @@ def test_compatibility_shims_are_pure_aliases() -> None:
     """Every migrated leaf shim resolves to the identical module object, and package facades preserve __file__/resources."""
     import importlib
     import importlib.resources as resources
+    import importlib.util
     import runpy
     import sys
     import types
 
+    # MuJoCo ships mujoco.mjx separately. Importing any MJX shim loads it.
+    missing_mjx = importlib.util.find_spec("mujoco.mjx") is None
+    mjx_facade = "myosuite.envs.myo.backends.mjx"
     for legacy_mod, canonical_mod in _COMPATIBILITY_MODULE_SHIMS:
         shim_file = _REPO / f"{legacy_mod.replace('.', '/')}.py"
         assert shim_file.is_file(), f"Missing shim file: {shim_file}"
+        assert "TYPE_CHECKING" in shim_file.read_text(
+            encoding="utf-8"
+        ), f"Leaf shim {shim_file} must expose TYPE_CHECKING star-imports"
+        if missing_mjx and legacy_mod.startswith(f"{mjx_facade}."):
+            continue
         try:
             legacy = importlib.import_module(legacy_mod)
             canonical = importlib.import_module(canonical_mod)
@@ -1229,9 +1238,6 @@ def test_compatibility_shims_are_pure_aliases() -> None:
             if missing_top in _OPTIONAL_TOP_LEVEL_DEPS:
                 continue
             raise
-        assert "TYPE_CHECKING" in shim_file.read_text(
-            encoding="utf-8"
-        ), f"Leaf shim {shim_file} must expose TYPE_CHECKING star-imports"
         assert (
             legacy is canonical
         ), f"{legacy_mod} ({legacy!r}) is not identical to {canonical_mod} ({canonical!r})"
@@ -1239,6 +1245,8 @@ def test_compatibility_shims_are_pure_aliases() -> None:
     for legacy_pkg_name, canonical_mod_name in _COMPATIBILITY_PACKAGE_FACADES:
         pkg_init = _REPO / f"{legacy_pkg_name.replace('.', '/')}/__init__.py"
         assert pkg_init.is_file(), f"Missing package facade: {pkg_init}"
+        if missing_mjx and legacy_pkg_name == mjx_facade:
+            continue
         try:
             legacy_pkg = importlib.import_module(legacy_pkg_name)
             canonical_mod = importlib.import_module(canonical_mod_name)
@@ -1302,10 +1310,12 @@ def test_compatibility_shims_are_pure_aliases() -> None:
         ), f"Compatibility facade {facade_file} must not define new logic: {defs}"
 
     for runnable_legacy in (
-        "myosuite.envs.myo.backends.mjx.train_jax_ppo",
-        "myosuite.envs.myo.backends.mjx.visu_mjx_env",
+        f"{mjx_facade}.train_jax_ppo",
+        f"{mjx_facade}.visu_mjx_env",
         "myosuite.envs.myo.backends.mjlab.configs.asset_configs.muscle_mimic_body.full_body_constants",
     ):
+        if missing_mjx and runnable_legacy.startswith(f"{mjx_facade}."):
+            continue
         sys.modules.pop(runnable_legacy, None)
         try:
             _, spec, code = runpy._get_module_details(runnable_legacy)
