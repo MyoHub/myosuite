@@ -179,8 +179,18 @@ def _calibrate_compose_arm_root(spec: mujoco.MjSpec) -> mujoco.MjSpec:
     return spec
 
 
+def _require_actor(name: str) -> None:
+    if not _HAS_V1_PLANT or name in _AVAILABLE_COMPOSED:
+        return
+    import myo_sim  # type: ignore[import-untyped]
+
+    if name not in myo_sim.REGISTRY:
+        raise ImportError(f"This task requires a myo_sim build that includes {name!r}.")
+
+
 def _arm_builder() -> ModelBuilder:
     """Return a ModelBuilder seeded with myo_sim's composed myoarm_r, or static fallback."""
+    _require_actor("myoarm_r")
     try:
         import myo_sim  # type: ignore[import-untyped]
 
@@ -292,6 +302,7 @@ def _hand_builder() -> ModelBuilder:
     p = _myohand_r_path()
     if p is not None:
         return ModelBuilder.from_xml_file(p)
+    _require_actor("myohand_r")
     try:
         from myo_sim.build.compose import build_right_hand_from_arm_spec  # type: ignore[import-untyped]
 

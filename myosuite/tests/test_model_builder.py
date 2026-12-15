@@ -49,6 +49,29 @@ def test_recipes_registered():
         assert callable(fn), f"recipe {name!r} is not callable"
 
 
+@_REQUIRES_MYO_SIM
+@pytest.mark.parametrize(
+    "env_id, model_name",
+    [
+        ("myoArmReachFixed-v0", "myoarm_r"),
+        ("myoHandPoseFixed-v0", "myohand_r"),
+        ("myoHandReachFixed-v0", "myohand_r"),
+        ("myoHandReorient8-v0", "myohand_r"),
+    ],
+)
+def test_missing_actor_reports_required_model(
+    env_id: str, model_name: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A partial provider must identify the unavailable actor before assembly."""
+    from myosuite.core import model_recipes
+
+    monkeypatch.setenv("MYOSUITE_SPEC_CACHE", "0")
+    monkeypatch.setattr(model_recipes, "_HAS_V1_PLANT", True)
+    monkeypatch.setattr(model_recipes, "_AVAILABLE_COMPOSED", {"myolegs"})
+    with pytest.raises(ImportError, match=f"myo_sim.*{model_name}"):
+        make_env(env_id)
+
+
 def test_get_recipe_unknown_raises():
     """get_recipe raises KeyError for unknown recipe names."""
     import myosuite.core.model_recipes  # noqa: F401
