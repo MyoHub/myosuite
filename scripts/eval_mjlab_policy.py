@@ -62,7 +62,6 @@ import numpy as np
 import tyro
 from myosuite import make_env
 from myosuite.core.config import EnvConfig
-from myosuite.utils.checkpoint_utils import checkpoint_step
 from myosuite.utils.feature_cli import parse_feature_args
 from myosuite.utils.policy_mixture import (
     PolicyMixture,
@@ -82,8 +81,9 @@ class EvalConfig:
     else the env's default policy downloaded from the Hugging Face baselines repo (see
     ``myosuite.utils.checkpoint_utils.find_checkpoint``)."""
     mixture: int = 1
-    """Above 1: run each episode with one of this many snapshots of the run directory
-    (``--checkpoint``), spread evenly over the last ``--mixture-last`` of training
+    """Above 1: run each episode with one of this many snapshots of the run, spread evenly
+    over the last ``--mixture-last`` of training up to ``--checkpoint``, which is the run
+    directory or one of its ``model_<iteration>.pt``
     (see ``myosuite.utils.policy_mixture``)."""
     mixture_last: float = 0.5
     """Share of training the ``--mixture`` snapshots are taken from."""
@@ -151,6 +151,13 @@ class EvalConfig:
     relative to the grid centre)."""
 
 
+_SB3_SNAPSHOTS = (
+    "Load SB3 snapshots (train_sb3.py --snapshot-freq) with "
+    "myosuite.utils.checkpoint_utils.load_policy and run them with "
+    "myosuite.utils.policy_mixture.PolicyMixture."
+)
+
+
 def _resolve_checkpoint(env_id: str, path: Path | None) -> Path:
     """A checkpoint file, the newest ``model_<iter>.pt`` in a run directory, or (when *path*
     is ``None``) the newest local run / local baseline / Hugging Face default policy for
@@ -173,7 +180,8 @@ def _resolve_checkpoint(env_id: str, path: Path | None) -> Path:
         key=snapshot_step,
     )
     if not ckpts:
-        raise FileNotFoundError(f"No model_<iter>.pt in {path}")
+        hint = f". {_SB3_SNAPSHOTS}" if any(path.glob("*_steps.zip")) else ""
+        raise FileNotFoundError(f"No model_<iter>.pt in {path}{hint}")
     return ckpts[-1]
 
 
@@ -923,20 +931,22 @@ def _snapshots(cfg: EvalConfig, checkpoint: Path) -> list[Path]:
         return [checkpoint]
     paths = [checkpoint]
     if checkpoint.suffix == ".pt":
+        until = snapshot_step(checkpoint)
+        if until is None:  # later snapshots would join the mixture
+            raise SystemExit(
+                f"--mixture: {checkpoint.name} does not name its iteration. Pass the "
+                "run's model_<iteration>.pt, or the run directory for its newest one."
+            )
         try:  # the snapshots of the checkpoint's run, up to the checkpoint
             paths = select_snapshots(
-                checkpoint.parent,
-                cfg.mixture,
-                cfg.mixture_last,
-                until=checkpoint_step(checkpoint),
+                checkpoint.parent, cfg.mixture, cfg.mixture_last, until
             )
         except ValueError as err:
             raise SystemExit(f"--mixture: {err}") from err
     if any(p.suffix != ".pt" for p in paths):
         raise SystemExit(
-            "--mixture evaluates RSL-RL model_<iteration>.pt snapshots. Load SB3 snapshots "
-            "(train_sb3.py --snapshot-freq) with myosuite.utils.checkpoint_utils.load_policy "
-            "and run them with myosuite.utils.policy_mixture.PolicyMixture."
+            "--mixture evaluates RSL-RL model_<iteration>.pt snapshots. "
+            + _SB3_SNAPSHOTS
         )
     return paths
 

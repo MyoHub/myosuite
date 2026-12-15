@@ -7,6 +7,7 @@
 from __future__ import annotations
 
 import importlib.util
+import shutil
 import sys
 from pathlib import Path
 from types import ModuleType
@@ -99,9 +100,22 @@ def test_the_mixture_runs_on_torch() -> None:
 
 
 @pytest.mark.tier2
-def test_the_evaluation_script_mixes_the_snapshots_of_a_run(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture
+@pytest.mark.parametrize(
+    "name, mixed",
+    [
+        (".", ["model_300.pt", "model_400.pt"]),
+        ("model_200.pt", ["model_150.pt", "model_200.pt"]),
+        ("model_best.pt", None),  # a copy of model_200.pt
+    ],
+)
+def test_the_evaluation_script_mixes_the_snapshots_up_to_the_checkpoint(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture,
+    name: str,
+    mixed: list[str] | None,
 ) -> None:
+    """A name without an iteration gives no upper bound, so it is refused."""
     torch = pytest.importorskip("torch")
     pytest.importorskip("tyro")
     from myosuite import make_env
@@ -111,14 +125,16 @@ def test_the_evaluation_script_mixes_the_snapshots_of_a_run(
     env = make_env(env_id)
     obs_dim, act_dim = env.observation_space.shape[0], env.action_space.shape[0]
     env.close()
-    for k, step in enumerate((100, 200, 300, 400)):
+    for k, step in enumerate((100, 150, 200, 300, 400)):
         actor = {
             "mlp.0.weight": torch.zeros(4, obs_dim),
             "mlp.0.bias": torch.zeros(4),
             "mlp.2.weight": torch.zeros(act_dim, 4),
-            "mlp.2.bias": torch.full((act_dim,), float(k)),
+            "mlp.2.bias": torch.full((act_dim,), k / 4),
         }
-        torch.save({"actor_state_dict": actor}, tmp_path / f"model_{step}.pt")
+        state = {"actor_state_dict": actor, "iter": step}
+        torch.save(state, tmp_path / f"model_{step}.pt")
+    shutil.copy(tmp_path / "model_200.pt", tmp_path / "model_best.pt")
     loaded: list[str] = []
     load = rslrl_policy.load_rslrl_policy
 
@@ -128,16 +144,23 @@ def test_the_evaluation_script_mixes_the_snapshots_of_a_run(
 
     monkeypatch.setattr(rslrl_policy, "load_rslrl_policy", recording)
     script = _load("eval_mjlab_policy")
-    cfg = script.EvalConfig(env_id, checkpoint=tmp_path, mixture=2, episodes=4)
-    script.evaluate_cpu(cfg, script._resolve_checkpoint(env_id, tmp_path))
-    assert loaded == ["model_300.pt", "model_400.pt"]
+    argv = [env_id, "--checkpoint", str(tmp_path / name), "--mixture", "2"]
+    monkeypatch.setattr(sys, "argv", ["eval_mjlab_policy.py", *argv, "--episodes", "4"])
+    if mixed is None:
+        with pytest.raises(SystemExit, match="model_best.pt .* iteration"):
+            script.main()
+        assert not loaded
+        return
+    script.main()
+    assert loaded == mixed
     assert "episodes: 4" in capsys.readouterr().out
 
 
 @pytest.mark.tier2
 @pytest.mark.parametrize("count", ["2", "5"])
+@pytest.mark.parametrize("name", [".", "model_4_steps.zip"])
 def test_the_evaluation_script_names_the_loader_for_sb3_snapshots(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, count: str
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, name: str, count: str
 ) -> None:
     """The format is refused before the files are read or counted."""
     pytest.importorskip("torch")
@@ -145,10 +168,12 @@ def test_the_evaluation_script_names_the_loader_for_sb3_snapshots(
     for step in (2, 4):
         (tmp_path / f"model_{step}_steps.zip").write_bytes(b"")
     script = _load("eval_mjlab_policy")
-    checkpoint = str(tmp_path / "model_4_steps.zip")
+    checkpoint = str(tmp_path / name)
     argv = ["myoElbowPose1D6MRandom-v0", "--checkpoint", checkpoint, "--mixture", count]
     monkeypatch.setattr(sys, "argv", ["eval_mjlab_policy.py", *argv])
-    with pytest.raises(SystemExit, match="checkpoint_utils.load_policy"):
+    with pytest.raises(
+        (SystemExit, FileNotFoundError), match="checkpoint_utils.load_policy"
+    ):
         script.main()
 
 
