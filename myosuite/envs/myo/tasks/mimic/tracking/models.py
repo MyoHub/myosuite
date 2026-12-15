@@ -28,6 +28,7 @@ import mujoco
 import numpy as np
 
 from myosuite.physics.joint_coupling import JointCouplings
+from myosuite.utils.mujoco_joint_utils import joint_qpos_width
 
 GROUND_BODY = "terrain"
 """Name of the ground body and geom (mjlab's plane terrain)."""
@@ -400,16 +401,30 @@ class ModelInfo:
             j for j in range(m.njnt) if m.jnt_type[j] != mujoco.mjtJoint.mjJNT_FREE
         ]
         self.joint_names = [m.joint(j).name for j in self.joint_ids]
-        self.joint_qadr = m.jnt_qposadr[self.joint_ids].copy()
-        self.joint_dadr = m.jnt_dofadr[self.joint_ids].copy()
         self.indep_ids = [j for j in self.joint_ids if j not in coupled]
         self.indep_names = [m.joint(j).name for j in self.indep_ids]
-        self.indep_cols = [self.joint_ids.index(j) for j in self.indep_ids]
-        self.indep_qadr = m.jnt_qposadr[self.indep_ids].copy()
-        self.indep_dadr = m.jnt_dofadr[self.indep_ids].copy()
-        if not m.jnt_limited[self.indep_ids].all():
-            raise ValueError("every independent joint needs a range")
-        self.q_lo, self.q_hi = m.jnt_range[self.indep_ids].T.copy()
+        widths = [joint_qpos_width(m, j) for j in range(m.njnt)]
+        self.qpos_width = {m.joint(j).name: w for j, w in enumerate(widths)}
+        qpos_jntid = np.repeat(np.arange(m.njnt), widths)
+        self.joint_qadr = np.flatnonzero(np.isin(qpos_jntid, self.joint_ids))
+        self.joint_dadr = np.flatnonzero(np.isin(m.dof_jntid, self.joint_ids))
+        self.indep_qadr = np.flatnonzero(np.isin(qpos_jntid, self.indep_ids))
+        self.indep_dadr = np.flatnonzero(np.isin(m.dof_jntid, self.indep_ids))
+        scalar = [j for j in self.indep_ids if widths[j] == 1]
+        if not m.jnt_limited[scalar].all():
+            raise ValueError("every independent scalar joint needs a range")
+        # The joint error metrics compare independent scalar coordinates.
+        self.indep_cols = np.flatnonzero(
+            np.isin(qpos_jntid[self.joint_qadr], scalar)
+        ).tolist()
+        independent = qpos_jntid[self.indep_qadr]
+        self.q_lo, self.q_hi = m.jnt_range[independent].T.copy()
+        # A ball's angular limit does not bound its individual quaternion components.
+        ball = m.jnt_type[independent] == mujoco.mjtJoint.mjJNT_BALL
+        self.q_lo[ball], self.q_hi[ball] = -1.0, 1.0
+        self.limited_ball_ids = [
+            j for j in self.indep_ids if widths[j] == 4 and m.jnt_limited[j]
+        ]
         names = [m.actuator(a).name for a in range(m.nu)]
         is_muscle = m.actuator_dyntype == mujoco.mjtDyn.mjDYN_MUSCLE
         if motor_expr is None:

@@ -11,13 +11,16 @@ A clip is one ``.npz`` in one of these formats:
   ``jnt_type``), the root free joint first, and ``frequency``, as MuscleMimic's
   retargeted MyoFullBody clips (``MyoFullBody/gmr/KIT/<subject>/<clip>.npz``);
 * **canonical**: ``fps``, ``root_pos`` (T, 3), ``root_quat`` (T, 4, wxyz, canonical
-  root frame: x forward, z up), ``joint_pos`` (T, J) and ``joint_names``.
+  root frame: x forward, z up), ``joint_pos`` (T, Q) and ``joint_names``.
+
+Each joint has one name. A ball joint occupies four consecutive position columns
+(wxyz) and three local angular velocity columns (rad/s). Scalar joints occupy one each.
 
 A body with a fixed root needs no root data (a trajectory without a free joint, or a
 canonical clip without ``root_pos`` / ``root_quat``); its root arrays have width 0.
 
 Coupled joints in a clip are ignored (they follow from the independent ones). Clips are
-resampled to the control step (linear, slerp for the root), velocities are central
+resampled to the control step (linear, slerp for quaternions), velocities are central
 differences, and the tracked bodies' poses and velocities are MuJoCo's forward
 kinematics of each frame on the task body. Arrays are NumPy (float32);
 :meth:`MotionLib.map` converts them (e.g. to torch tensors on a device).
@@ -101,49 +104,50 @@ def _model_names(names: Sequence[str], info: ModelInfo) -> list[str]:
 
 def load_clip(
     path: str, info: ModelInfo, R_off: np.ndarray
-) -> tuple[float, np.ndarray, np.ndarray, np.ndarray]:
-    """``(fps, root_pos (T,3), root_quat (T,4) of the free-joint body, indep. joints (T,J))``;
+) -> tuple[float, np.ndarray | None, np.ndarray | None, np.ndarray]:
+    """``(fps, root_pos (T,3), root_quat (T,4) of the free-joint body, indep. qpos (T,Q))``;
     the root entries are ``None`` for a fixed root."""
     data = np.load(path, allow_pickle=False)
     names = _model_names(data["joint_names"], info)
     missing = [n for n in info.indep_names if n not in names]
     if missing:
         raise ValueError(f"{path}: no data for joints {missing}")
-    if "qpos" not in data.files:
-        q = np.asarray(data["joint_pos"], np.float64)
-        if q.shape[1] != len(names):
-            raise ValueError(
-                f"{path}: {q.shape[1]} joint columns for {len(names)} names"
-            )
-        cols = q[:, [names.index(n) for n in info.indep_names]]
+    native = "qpos" in data.files
+    key = "qpos" if native else "joint_pos"
+    qpos = np.asarray(data[key], np.float64)
+    if native and "jnt_type" in data.files:
+        widths = [QPOS_WIDTH[int(t)] for t in data["jnt_type"]]
+        if len(widths) != len(names):
+            raise ValueError(f"{path}: expected one joint type per name")
+    else:
+        widths = [info.qpos_width.get(n, 1) for n in names]
+    adr = np.cumsum([0, *widths])
+    if qpos.shape[1] != adr[-1]:
+        raise ValueError(
+            f"{path}: {key} has {qpos.shape[1]} columns, the joints need {adr[-1]}"
+        )
+    cols = []
+    for name in info.indep_names:
+        i = names.index(name)
+        if widths[i] != info.qpos_width[name]:
+            raise ValueError(f"{path}: incompatible joint width for {name}")
+        cols.extend(range(adr[i], adr[i + 1]))
+    joints = qpos[:, cols]
+    if not native:
         if info.fixed_root:
-            return float(data["fps"]), None, None, cols
+            return float(data["fps"]), None, None, joints
         R = mt.quat_to_mat(np, np.asarray(data["root_quat"], np.float64)) @ R_off.T
         return (
             float(data["fps"]),
             np.asarray(data["root_pos"], np.float64),
             mt.mat_to_quat(np, R),
-            cols,
-        )
-    free = int(mujoco.mjtJoint.mjJNT_FREE)
-    types = (
-        data["jnt_type"]
-        if "jnt_type" in data.files
-        else ([] if info.fixed_root else [free])
-        + [1] * (len(names) - (not info.fixed_root))
-    )
-    adr = np.cumsum([0] + [QPOS_WIDTH[int(t)] for t in types])
-    qpos = np.asarray(data["qpos"], np.float64)
-    if qpos.shape[1] != adr[-1]:
-        raise ValueError(
-            f"{path}: qpos has {qpos.shape[1]} columns, the joints need {adr[-1]}"
+            joints,
         )
     if "split_points" in data.files and len(data["split_points"]) != 2:
         raise ValueError(f"{path}: several trajectories in one file")
-    joints = qpos[:, [adr[names.index(n)] for n in info.indep_names]]
     if info.fixed_root:
         return float(data["frequency"]), None, None, joints
-    if names[0] != info.root_joint_name or int(types[0]) != free:
+    if not names or names[0] != info.root_joint_name or widths[0] != 7:
         raise ValueError(f"{path}: the first joint must be the root free joint")
     quat = qpos[:, 3:7] / np.linalg.norm(qpos[:, 3:7], axis=-1, keepdims=True)
     return (
@@ -198,8 +202,33 @@ def _process_clip(
     t = np.arange(n) * dt * fps
     i0 = np.minimum(np.floor(t).astype(np.int64), T_src - 2)
     a = np.clip(t - i0, 0.0, 1.0)[:, None]
-    j = j[i0] * (1 - a) + j[i0 + 1] * a
-    jd = _gradient(j, dt)
+    src = j
+    j = src[i0] * (1 - a) + src[i0 + 1] * a
+    if len(info.indep_qadr) == len(info.indep_dadr):
+        jd = _gradient(j, dt)
+    else:
+        rates = []
+        col = 0
+        for name in info.indep_names:
+            width = info.qpos_width[name]
+            span = slice(col, col + width)
+            col += width
+            if width == 1:
+                rates.append(_gradient(j[:, span], dt))
+                continue
+            q = src[:, span]
+            norm = np.linalg.norm(q, axis=-1, keepdims=True)
+            if not np.isfinite(norm).all() or (norm == 0).any():
+                raise ValueError(f"{path}: invalid quaternion for {name}")
+            q = q / norm
+            # Keep the same sign convention across adjacent slerp intervals.
+            flip = (q[1:] * q[:-1]).sum(-1) < 0
+            q[1:] *= np.cumprod(np.where(flip, -1, 1))[:, None]
+            j[:, span] = _slerp(q[i0], q[i0 + 1], a[:, 0])
+            rot = mt.quat_to_mat(np, j[:, span])
+            w = _angular_velocity(rot, dt)
+            rates.append((rot.swapaxes(-1, -2) @ w[..., None])[..., 0])
+        jd = np.concatenate(rates, axis=-1)
     if fixed:  # zero-width root, identity rotation
         p, v, w_body = np.zeros((n, 0)), np.zeros((n, 0)), np.zeros((n, 0))
         R = np.broadcast_to(np.eye(3), (n, 3, 3)).copy()
@@ -225,6 +254,18 @@ def _process_clip(
 
     qpos, qvel = full_state(j)
     reset_qpos, reset_qvel = full_state(np.clip(j, info.q_lo, info.q_hi))
+    for jid in info.limited_ball_ids:
+        start = m.jnt_qposadr[jid]
+        q = reset_qpos[:, start : start + 4]
+        angle = np.linalg.norm(mt.quat_to_rotvec(np, q), axis=-1)
+        limit = m.jnt_range[jid, 1]
+        over = angle > limit
+        if over.any():
+            identity = np.zeros_like(q[over])
+            identity[:, 0] = np.copysign(1.0, q[over, 0])
+            # Keep the projected rotation inside the limit after float32 storage.
+            target = limit * (1.0 - np.finfo(np.float32).eps)
+            q[over] = _slerp(identity, q[over], target / angle[over])
     # forward kinematics of the tracked bodies
     d = mujoco.MjData(m)
     B = len(tracked)
@@ -457,14 +498,14 @@ def _clip_names(files: Sequence[str]) -> list[str]:
 
 def _frame_shapes(m: mujoco.MjModel, n_tracked: int) -> dict[str, tuple[int, ...]]:
     info = ModelInfo(m)
-    joints, root = len(info.joint_ids), 0 if info.fixed_root else 1  # fixed: width 0
+    root = 0 if info.fixed_root else 1
     return {
         "root_pos": (3 * root,),
         "root_rot": (3, 3),
         "root_qvel": (6 * root,),
         "root_vel_local": (6 * root,),
-        "joint_pos": (joints,),
-        "joint_vel": (joints,),
+        "joint_pos": (len(info.joint_qadr),),
+        "joint_vel": (len(info.joint_dadr),),
         "site_rpos": (n_tracked - 1, 3),
         "site_rangles": (n_tracked - 1, 3),
         "site_rvel": (n_tracked - 1, 6),
@@ -614,7 +655,7 @@ def write_synthetic_clip(
     amp: float, seed: int, climb: float = 0.0, model_name: str = "myofullbody",
 ) -> None:  # fmt: skip
     """A clip for tests: the default pose moving along x at *speed* (and up at *climb*;
-    both ignored for a fixed root), each independent joint oscillating by *amp* of its
+    both ignored for a fixed root), each independent scalar joint oscillating by *amp* of its
     half range at 1 Hz, sampled at 100 Hz, with the metadata of a clip fitted on
     *model_name* (its current version and kinematic fingerprint)."""
     from myosuite.biomechanics.retarget import REFIT_META_KEY  # noqa: PLC0415
@@ -630,6 +671,8 @@ def write_synthetic_clip(
         qpos[:, 2] += climb * t
     rng = np.random.default_rng(seed)
     for j in info.indep_ids:
+        if m.jnt_type[j] == mujoco.mjtJoint.mjJNT_BALL:
+            continue
         adr, (lo, hi) = m.jnt_qposadr[j], m.jnt_range[j]
         wave = amp * 0.5 * (hi - lo) * np.sin(2 * np.pi * t + rng.uniform(0, 2 * np.pi))
         qpos[:, adr] = np.clip(m.qpos0[adr] + wave, lo, hi)
