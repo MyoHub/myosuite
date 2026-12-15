@@ -95,7 +95,8 @@ def describe_action_transform(transform: Any) -> dict[str, Any]:
 
     Raises:
         ValueError: If the transform cannot be recorded: a lambda, a local function,
-            a partial with positional arguments, or arguments that are not JSON.
+            a method bound to an
+            instance, a partial with positional arguments, or arguments that are not JSON.
     """
     from myosuite.terms.base_action import (  # noqa: PLC0415
         ACTION_TRANSFORMS,
@@ -113,6 +114,11 @@ def describe_action_transform(transform: Any) -> dict[str, Any]:
         fn, keywords = fn.func, dict(fn.keywords)
     name = next((n for n, f in ACTION_TRANSFORMS.items() if f is fn), None)
     if name is None:
+        if inspect.ismethod(fn) and not isinstance(fn.__self__, type):
+            raise ValueError(
+                f"{fn!r} is bound to an instance whose state a contract cannot "
+                "record: use a module-level function or functools.partial."
+            )
         module, qualname = (
             getattr(fn, "__module__", None),
             getattr(fn, "__qualname__", ""),

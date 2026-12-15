@@ -643,8 +643,19 @@ class MyoGymnasiumEnv(gym.Env):
         n_actuators: int | None = None,
     ) -> gym.spaces.Box:
         """Build the float32 ``action_space`` for ``normalize_act`` and ``action_transform``."""
+        import mujoco
+
         from myosuite.terms.base_action import normalized_action_bounds
 
+        if (
+            normalize_act
+            and self._action_transform_fn is not None
+            and not np.any(self.model.actuator_dyntype == mujoco.mjtDyn.mjDYN_MUSCLE)
+        ):
+            raise ValueError(
+                f"{type(self).__name__} was given action_transform but its model has "
+                "no muscle actuators, so it would have no effect."
+            )
         low, high = normalized_action_bounds(
             self.model,
             normalize_act=normalize_act,

@@ -23,6 +23,7 @@ are accepted; the result has the input's backend.
 
 from __future__ import annotations
 
+import functools
 import math
 import sys
 from collections.abc import Callable
@@ -146,10 +147,15 @@ def muscle_saturation_bounds(
     if action_transform is None:
         action_transform = "sigmoid" if sigmoid is None or sigmoid else "linear"
     fn = resolve_action_transform(action_transform)
-    if fn is sigmoid_muscle_activation:
+    named = fn
+    while (
+        isinstance(named, functools.partial) and not named.args and not named.keywords
+    ):
+        named = named.func
+    if named is sigmoid_muscle_activation:
         half = math.log((1.0 - margin) / margin) / 5.0
         lo, hi = 0.5 - half, 0.5 + half
-    elif fn is linear_excitation:
+    elif named is linear_excitation:
         lo, hi = margin, 1.0 - margin
     else:
         targets = np.array([margin, 1.0 - margin])

@@ -483,3 +483,37 @@ def test_term_configs_reject_the_opt_in_without_normalization() -> None:
         MyoActionCfg(
             entity_name="robot", normalize_act=False, action_transform="buchanan"
         )
+
+
+def test_action_transform_rejected_on_a_model_without_muscles() -> None:
+    with pytest.raises(ValueError, match="no muscle actuators"):
+        make_env("motorFingerPoseFixed-v0", action_transform="buchanan")
+    make_env("motorFingerPoseFixed-v0").close()
+
+
+class _Adapt:
+    def __init__(self, k: float) -> None:
+        self.k = k
+
+    def scale(self, action, xp):
+        return xp.clip(self.k * action, 0.0, 1.0)
+
+
+def test_contract_rejects_instance_bound_transforms() -> None:
+    from myosuite.utils.checkpoint_manifest import describe_action_transform
+
+    with pytest.raises(ValueError, match="bound to an instance"):
+        describe_action_transform(_Adapt(0.5).scale)
+    with pytest.raises(ValueError, match="bound to an instance"):
+        describe_action_transform(_Adapt(1.0).scale)
+
+
+def test_muscle_saturation_bounds_see_through_partials() -> None:
+    from myosuite.biomechanics.effort import muscle_saturation_bounds
+    from myosuite.terms.base_action import sigmoid_muscle_activation
+
+    named = muscle_saturation_bounds(action_transform=sigmoid_muscle_activation)
+    wrapped = muscle_saturation_bounds(
+        action_transform=functools.partial(sigmoid_muscle_activation)
+    )
+    assert wrapped == pytest.approx(named)
