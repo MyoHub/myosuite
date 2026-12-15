@@ -741,12 +741,12 @@ def test_twin_resets_on_the_joint_couplings(env_id: str) -> None:
         mj.reset()
         qpos = mj.sim.data.qpos[:].cpu().numpy().astype(np.float64)
         qvel = mj.sim.data.qvel[:].cpu().numpy().astype(np.float64)
-        assert _joint_equality_count(mj.sim.mj_model) == _joint_equality_count(
-            cpu.model
-        )
+        count = _joint_equality_count(cpu.model)
+        assert _joint_equality_count(mj.sim.mj_model) == count
         for i in range(cfg.scene.num_envs):
             pos, vel = joint_equality_residuals(mj.sim.mj_model, qpos[i], qvel[i])
-            worst = (np.abs(pos).max(), np.abs(vel).max())
+            assert pos.size == vel.size == count
+            worst = (np.abs(pos).max(initial=0), np.abs(vel).max(initial=0))
             assert max(worst) < _TWIN_COUPLING_ATOL, f"env {i}: {worst}"
 
         cpu.reset(seed=0)
