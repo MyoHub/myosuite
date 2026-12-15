@@ -45,6 +45,7 @@ def test_snapshots_are_spread_over_the_last_part_of_the_run(
         (tmp_path / other).write_bytes(b"")
     names = [p.name for p in select_snapshots(tmp_path, 3, last=0.5)]
     assert names == [pattern.format(s) for s in (600, 800, 1000)]
+    assert select_snapshots(tmp_path, 1) == [tmp_path / pattern.format(1000)]
     names = [p.name for p in select_snapshots(tmp_path, 2, last=0.5, until=800)]
     assert names == [pattern.format(s) for s in (500, 800)]
     assert len(select_snapshots(tmp_path, 10, last=1.0)) == 10
@@ -131,6 +132,24 @@ def test_the_evaluation_script_mixes_the_snapshots_of_a_run(
     script.evaluate_cpu(cfg, script._resolve_checkpoint(env_id, tmp_path))
     assert loaded == ["model_300.pt", "model_400.pt"]
     assert "episodes: 4" in capsys.readouterr().out
+
+
+@pytest.mark.tier2
+@pytest.mark.parametrize("count", ["2", "5"])
+def test_the_evaluation_script_names_the_loader_for_sb3_snapshots(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, count: str
+) -> None:
+    """The format is refused before the files are read or counted."""
+    pytest.importorskip("torch")
+    pytest.importorskip("tyro")
+    for step in (2, 4):
+        (tmp_path / f"model_{step}_steps.zip").write_bytes(b"")
+    script = _load("eval_mjlab_policy")
+    checkpoint = str(tmp_path / "model_4_steps.zip")
+    argv = ["myoElbowPose1D6MRandom-v0", "--checkpoint", checkpoint, "--mixture", count]
+    monkeypatch.setattr(sys, "argv", ["eval_mjlab_policy.py", *argv])
+    with pytest.raises(SystemExit, match="checkpoint_utils.load_policy"):
+        script.main()
 
 
 def test_one_policy_for_all_envs_gets_the_observations_as_they_are() -> None:

@@ -86,6 +86,38 @@ def test_train_sb3_saves_snapshots_for_a_mixture(tmp_path: Path) -> None:
             obs, _ = env.reset()
 
 
+def test_a_second_run_to_the_same_path_does_not_mix_with_the_first(
+    tmp_path: Path,
+) -> None:
+    from myosuite import make_env
+    from myosuite.utils.checkpoint_utils import load_policy
+
+    train_sb3 = _load()
+    env_id = "myoElbowPose1D6MRandom-v0"
+    argv = [env_id, "--algo", "sac", "--eval-episodes", "0"]
+    argv += ["--out", str(tmp_path / "model")]
+    snapshots = ["--snapshot-freq", "2"]
+    train_sb3.main([*argv, *snapshots, "--normalize", "--timesteps", "8"])
+
+    def written() -> dict[Path, int]:
+        return {p: p.stat().st_mtime_ns for p in tmp_path.rglob("*")}
+
+    second = [*argv, "--seed", "1", "--timesteps", "4"]
+    first = written()
+    with pytest.raises(SystemExit, match="earlier run"):
+        train_sb3.main([*second, *snapshots])
+    assert written() == first
+
+    # without snapshots the policy is replaced, and the first run's statistics with it
+    path = train_sb3.main(second)
+    env = make_env(env_id)
+    obs, _ = env.reset(seed=3)
+    expected, _ = train_sb3.SAC.load(path).predict(obs, deterministic=True)
+    action = load_policy(env, path, strict=True)(obs)
+    np.testing.assert_allclose(action, expected, atol=1e-5)
+    env.close()
+
+
 @pytest.mark.parametrize("normalize", [False, True])
 def test_cli_vectorizers_preserve_seeded_episodes(normalize: bool) -> None:
     script = _load()

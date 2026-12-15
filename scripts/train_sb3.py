@@ -10,7 +10,8 @@ Saves ``<out>.zip`` (default ``logs/sb3/<env_id>/model``) and, with ``--normaliz
 and the share of episodes that are solved on their final step.
 
 ``--snapshot-freq N`` also saves the policy every N steps to ``<out>_snapshots/``, for a
-mixture of snapshots (``myosuite.utils.policy_mixture``).
+mixture of snapshots (``myosuite.utils.policy_mixture``). The folder must be new or
+empty, so that it holds one run.
 """
 
 from __future__ import annotations
@@ -85,7 +86,8 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         "--snapshot-freq",
         type=int,
         default=0,
-        help="Save a snapshot every this many steps to <out>_snapshots/ (0: off).",
+        help="Save a snapshot every this many steps to <out>_snapshots/, which must be "
+        "new or empty (0: off).",
     )
     args = p.parse_args(argv)
     if args.n_envs < 1:
@@ -142,6 +144,12 @@ def main(argv: list[str] | None = None) -> Path:
     """Train, save and evaluate; returns the path of the saved ``.zip``."""
     args = parse_args(argv)
     out = args.out or Path("logs") / "sb3" / args.env_id / "model"
+    snapshot_dir = Path(f"{out}_snapshots")
+    if args.snapshot_freq > 0 and snapshot_dir.is_dir() and any(snapshot_dir.iterdir()):
+        raise SystemExit(
+            f"{snapshot_dir} holds the snapshots of an earlier run: choose another "
+            "--out or remove it."
+        )
     out.parent.mkdir(parents=True, exist_ok=True)
     set_random_seed(args.seed)
 
@@ -160,7 +168,7 @@ def main(argv: list[str] | None = None) -> Path:
         snapshots = (
             CheckpointCallback(
                 save_freq=max(args.snapshot_freq // args.n_envs, 1),
-                save_path=f"{out}_snapshots",
+                save_path=str(snapshot_dir),
                 name_prefix=out.name,
                 save_vecnormalize=True,
             )
@@ -169,8 +177,11 @@ def main(argv: list[str] | None = None) -> Path:
         )
         model.learn(total_timesteps=args.timesteps, callback=snapshots)
         model.save(out)
+        statistics = Path(f"{out}_vecnormalize.pkl")
         if args.normalize:
-            env.save(str(out) + "_vecnormalize.pkl")
+            env.save(str(statistics))
+        else:  # an earlier run's would be applied to this policy
+            statistics.unlink(missing_ok=True)
         print(f"Saved {out}.zip")
 
         if args.eval_episodes > 0:

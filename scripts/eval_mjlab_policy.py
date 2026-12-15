@@ -921,15 +921,17 @@ def _snapshots(cfg: EvalConfig, checkpoint: Path) -> list[Path]:
     """The checkpoints to mix: *checkpoint* alone, or ``--mixture`` snapshots of its run."""
     if cfg.mixture <= 1:
         return [checkpoint]
-    try:  # the snapshots of the checkpoint's run, up to the checkpoint
-        paths = select_snapshots(
-            checkpoint.parent,
-            cfg.mixture,
-            cfg.mixture_last,
-            until=checkpoint_step(checkpoint),
-        )
-    except ValueError as err:
-        raise SystemExit(f"--mixture: {err}") from err
+    paths = [checkpoint]
+    if checkpoint.suffix == ".pt":
+        try:  # the snapshots of the checkpoint's run, up to the checkpoint
+            paths = select_snapshots(
+                checkpoint.parent,
+                cfg.mixture,
+                cfg.mixture_last,
+                until=checkpoint_step(checkpoint),
+            )
+        except ValueError as err:
+            raise SystemExit(f"--mixture: {err}") from err
     if any(p.suffix != ".pt" for p in paths):
         raise SystemExit(
             "--mixture evaluates RSL-RL model_<iteration>.pt snapshots. Load SB3 snapshots "
@@ -1142,6 +1144,7 @@ def main() -> None:
         print("features: " + ", ".join(spec.name for spec in features))
     from myosuite.utils.action_map import trained_action_map  # noqa: PLC0415
 
+    snapshots = _snapshots(cfg, checkpoint)  # refuses SB3 files before they are read
     trained = trained_action_map(checkpoint)
     if trained is not None:
         print(
@@ -1154,7 +1157,7 @@ def main() -> None:
                 "--mixture: the action map is frozen at one training step, so "
                 "snapshots of a run with an action map cannot be mixed."
             )
-        names = ", ".join(p.name for p in _snapshots(cfg, checkpoint))
+        names = ", ".join(p.name for p in snapshots)
         print(f"mixture of {cfg.mixture} snapshots: {names}")
     if cfg.backend == "cpu":
         evaluate_cpu(cfg, checkpoint, features, trained)

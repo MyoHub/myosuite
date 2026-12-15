@@ -83,6 +83,8 @@ def select_snapshots(
             f"{count} were asked for; "
             "save more often or lower the count"
         )
+    if count == 1:
+        return [late[-1]]
     picks = np.linspace(0, len(late) - 1, count).round().astype(int)
     return [late[i] for i in picks]
 
