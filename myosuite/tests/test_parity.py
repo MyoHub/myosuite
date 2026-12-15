@@ -98,6 +98,11 @@ def _get_baseline_env_ids() -> list[str]:
     return [p.stem for p in sorted(BASELINE_DIR.glob("*.pkl"))]
 
 
+def _recording_profiles(env_id: str, version: str) -> tuple[str, ...]:
+    profiles = BUCHANAN_RECORDINGS[env_id]
+    return (*profiles, "darwin") if version == "3.11.0" else profiles
+
+
 def _buchanan_reference(
     env_id: str, records: list[dict], version: str
 ) -> dict[str, np.ndarray] | None:
@@ -110,7 +115,7 @@ def _buchanan_reference(
         [np.expm1(-2.0 * row["action"]) / math.expm1(-2.0) for row in records]
     )
     reference = None
-    for profile in BUCHANAN_RECORDINGS[env_id]:
+    for profile in _recording_profiles(env_id, version):
         path = BASELINE_DIR / f"mujoco-{version}" / profile / f"{env_id}.npz"
         with np.load(path, allow_pickle=False) as data:
             if np.array_equal(controls, data["ctrl"]):
@@ -131,7 +136,7 @@ def test_buchanan_recordings(env_id: str, version: str) -> None:
     exact = np.expm1(-2.0 * actions) / math.expm1(-2.0)
     obs = np.stack([row["obs"] for row in records])
     profiles = set()
-    for profile in BUCHANAN_RECORDINGS[env_id]:
+    for profile in _recording_profiles(env_id, version):
         path = BASELINE_DIR / f"mujoco-{version}" / profile / f"{env_id}.npz"
         with np.load(path, allow_pickle=False) as data:
             assert data["source_sha256"].item() == hashlib.sha256(source).hexdigest()
@@ -141,7 +146,7 @@ def test_buchanan_recordings(env_id: str, version: str) -> None:
             assert ctrl.shape == actions.shape
             np.testing.assert_allclose(ctrl, exact, rtol=0, atol=1e-6)
             profiles.add(ctrl.tobytes())
-    assert len(profiles) == len(BUCHANAN_RECORDINGS[env_id])
+    assert len(profiles) == len(_recording_profiles(env_id, version))
 
 
 @pytest.mark.parametrize("env_id", _get_baseline_env_ids())

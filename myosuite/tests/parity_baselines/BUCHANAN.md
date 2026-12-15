@@ -18,6 +18,8 @@ Each recording uses the CPU environments from dbfe9892, myo-sim 0.2.5, seed 42 a
 
 The `glibc` recordings use glibc 2.39. The `glibc243` recordings use the same Python and NumPy versions with Ubuntu's glibc 2.43. The scalar results differ on 70 of 500 finger controls and 897 of 7800 Baoding controls. With glibc 2.43, the historical replay first exceeded tolerance at step 12 for both finger tasks and step 21 for Baoding. Both scalar profiles require a NumPy build and CPU configuration that use the scalar implementation of `expm1`. Verify the complete control array when reproducing either recording.
 
+The `darwin` recordings use macOS 26 on Apple Silicon, Python 3.11.9, NumPy 2.4.6 and MuJoCo 3.11.0. Two [independent runs of the historical code](https://github.com/MyoHub/myosuite/actions/runs/49642600509/attempts/2) produced identical files. The scalar controls differ from glibc 2.43 on one of 500 values for each finger task and 30 of 7800 for Baoding. The test identifies this profile from the control values alone.
+
 The `svml` recordings used software emulation of NumPy's X86_V4 float32 `expm1`. The same control sequence reproduced all 400 historical observations exactly on Linux with MuJoCo 3.8.1, 3.9.0 and 3.10.0. A native X86_V4 reproduction remains pending.
 
 Place a checkout of dbfe9892 in `../capture` relative to the proposed checkout. Copy the updated `scripts/generate_parity_baselines.py` into the same location in that historical checkout. Run the commands below from the proposed checkout. The generator loads the historical environments and checks every action, episode RNG state and flag against the original pickle.
