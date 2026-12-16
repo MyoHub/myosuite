@@ -427,7 +427,7 @@ def _visible_bounds(
         j
         for j in range(model.njnt)
         if model.jnt_limited[j]
-        and model.jnt_type[j]
+        and int(model.jnt_type[j])
         in (mujoco.mjtJoint.mjJNT_HINGE, mujoco.mjtJoint.mjJNT_SLIDE)
     ]
     rng = np.random.default_rng(0)

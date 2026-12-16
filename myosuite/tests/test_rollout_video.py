@@ -39,6 +39,25 @@ def test_offscreen_size_clamps_to_the_framebuffer(model: mujoco.MjModel) -> None
 
 
 @pytest.mark.tier1
+def test_policy_video_floor_covers_sampled_hinge_and_slide() -> None:
+    pytest.importorskip("tyro")
+    from scripts.eval_mjlab_policy import POSE_SAMPLES, _visible_bounds
+
+    model = mujoco.MjModel.from_xml_string(
+        '<mujoco><worldbody><body><joint type="slide" range="-.2 0"/>'
+        '<joint axis="0 1 0" range="0 90"/><geom pos=".2 0 0" size=".01"/>'
+        "</body></worldbody></mujoco>"
+    )
+    center, size, lowest = _visible_bounds(model, mujoco.MjvOption())
+    np.testing.assert_allclose(center, [0.2, 0.0, 0.0])
+    assert size == pytest.approx(0.02)
+    slide, angle = (
+        np.random.default_rng(0).uniform(*model.jnt_range.T, size=(POSE_SAMPLES, 2)).T
+    )
+    assert lowest == pytest.approx(np.min(slide - 0.2 * np.sin(angle)) - 0.01)
+
+
+@pytest.mark.tier1
 def test_tracking_camera_follows_the_free_root_by_default(
     model: mujoco.MjModel,
 ) -> None:
