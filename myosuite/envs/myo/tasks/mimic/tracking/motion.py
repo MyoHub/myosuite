@@ -640,8 +640,11 @@ def load_motion_lib(
         workers: Threads preprocessing clips.
         cache_dir: Optional directory for persistent, data-only NumPy archives.
 
-    Repeated calls whose clip files keep their size, modification time and inode reuse
-    the clips' content key without reading them.
+    The process reuses the content key while the path, size, modification time
+    and inode stay unchanged. An external edit that preserves all four can
+    return stale motion. Replace the file with a new inode or advance its
+    modification time before reloading. A call to :func:`write_synthetic_clip`
+    invalidates the file stamps in the writing process.
 
     Returns:
         The library (NumPy; do not modify).
@@ -682,8 +685,7 @@ def _checked_motion_key(
 
     Hashing reads every clip (about 9 ms per 0.7 MB), which each env paid again before
     it could reuse the library in memory. A stamp is a file's path, size, modification
-    time and inode (Python's bytecode cache checks size and modification time): an
-    edited clip gets a new stamp and is checked and hashed again.
+    time and inode. A changed stamp triggers validation and hashing.
     """
     from myosuite.biomechanics.retarget import check_refit_meta  # noqa: PLC0415
 
