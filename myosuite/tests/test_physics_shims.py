@@ -62,3 +62,11 @@ def test_jax_shim_reexports_myo_sim() -> None:
 
     assert shim.cumulative_fatigue_step is fatigue_jax.cumulative_fatigue_step
     assert shim.CumulativeFatigue is fatigue_jax.CumulativeFatigue
+
+
+def test_hill_muscle_reexports_myo_sim() -> None:
+    provider = pytest.importorskip("myo_sim.physics.hill_muscle")
+    from myosuite.physics import hill_muscle
+
+    for name in provider.__all__:
+        assert getattr(hill_muscle, name) is getattr(provider, name), name
