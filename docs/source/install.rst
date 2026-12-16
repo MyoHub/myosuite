@@ -3,11 +3,11 @@ Installation
 
 Python 3.11+ is recommended (Python 3.10–3.14 is supported; the GPU ``[mjlab]`` extra needs Python ≤3.13).
 
-MyoSuite needs MuJoCo 3.11 or newer, which publishes wheels for Linux (x86_64 and aarch64), Windows (x86_64)
-and Apple-silicon Macs. Intel Macs get MuJoCo 3.10, the last release with Intel macOS wheels. MuJoCo 3.10
-crashes when code reads a tendon wrap's target on a copied spec (google-deepmind/mujoco#3406). On Intel Macs,
-the ``[mjlab]`` and ``[mjx]`` extras do not install, and MyoSuite needs Python 3.13 or older, because
-onnxruntime publishes no Intel macOS wheels for Python 3.14.
+MyoSuite requires MuJoCo 3.11 or newer on Linux (x86_64 and aarch64), Windows (x86_64) and Apple silicon Macs.
+
+Intel Macs use MuJoCo 3.10, the last release with Intel macOS wheels. Use Python 3.10 to 3.13 and install the base package with ``pip install myosuite``. ONNX Runtime has no Intel macOS wheel for Python 3.14. Reading a tendon wrap's target on a copied spec crashes MuJoCo 3.10 (google-deepmind/mujoco#3406).
+
+On Intel Macs, ``pip install 'myosuite[mjx]'`` and ``pip install 'myosuite[mjlab]'`` can succeed while leaving the requested backend unavailable. The platform markers exclude ``mujoco-mjx``, ``mjlab`` and ``mujoco-warp`` because these versions require MuJoCo 3.11 or newer. Use the CPU environments on Intel Macs.
 
 Security updates
 ~~~~~~~~~~~~~~~~
@@ -59,7 +59,7 @@ From source
 GPU training (mjlab)
 ~~~~~~~~~~~~~~~~~~~~
 
-An NVIDIA GPU on Linux (tested) or Windows; on macOS mjlab runs on the CPU only. The torch and Warp wheels on PyPI are built for the newest CUDA; on an
+An NVIDIA GPU on Linux (tested) or Windows; on Apple silicon Macs mjlab runs on the CPU only. The torch and Warp wheels on PyPI are built for the newest CUDA; on an
 older driver they install but cannot use the GPU. `uv <https://docs.astral.sh/uv/>`_ picks the torch
 build that matches your driver:
 
