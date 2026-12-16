@@ -264,3 +264,31 @@ jobs:
       - name: Execute tutorials (discovered; HF-heavy notebooks skipped in CI)
         if: ${{ runner.os == 'Linux' && matrix.python-version == '3.11' && matrix.group == 'cpu' && (github.base_ref != 'dev' || steps.changes.outputs.tutorials == 'true') }}
         run: source myosuite/tests/test_tutorials.sh
+
+  native-parity:
+    name: CPU parity (${{ matrix.os }}, MuJoCo ${{ matrix.mujoco }})
+    if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        os: ${{ fromJSON(github.base_ref == 'dev' && '["ubuntu-latest"]' || '["ubuntu-latest","windows-latest"]') }}
+        mujoco: ["3.16.0", "3.17.0"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: astral-sh/setup-uv@v4
+        with:
+          version: "latest"
+      # The core matrix installs mjlab, which requires an older MuJoCo.
+      - name: Replay native CPU baselines
+        shell: bash
+        run: |
+          uv venv --python 3.12
+          uv pip install -e . "mujoco==${{ matrix.mujoco }}" pytest
+          uv pip check
+          uv pip list
+          uv run --no-sync python -m pytest -v myosuite/tests/test_parity.py
