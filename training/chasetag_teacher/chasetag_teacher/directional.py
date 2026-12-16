@@ -104,7 +104,7 @@ def directional_obs_torch(qpos: torch.Tensor, qvel: torch.Tensor, act: torch.Ten
     hx, hy = heading[:, 0], heading[:, 1]
     tail = torch.stack((c * vx + s * vy, -s * vx + c * vy, c * hx + s * hy, -s * hx + c * hy, roll, pitch,
                         qvel[:, 3], qvel[:, 4], qvel[:, 5], qvel[:, 2]), -1)  # fmt: skip
-    return torch.cat((qpos[:, 7:], qvel[:, 6:], act, tail), -1)
+    return torch.cat((qpos[:, 7:_NQ], qvel[:, 6:_NV], act, tail), -1)
 
 
 def directional_obs(

@@ -93,6 +93,13 @@ def test_directional_state_shape(name, shape) -> None:
         directional_obs_torch(**state)
 
 
+def test_traced_directional_state_uses_checkpoint_widths() -> None:
+    state = tuple(torch.zeros(1, width) for width in (89, 88, 354, 2))
+    traced = torch.jit.trace(directional_obs_torch, state)
+    wider = tuple(torch.zeros(2, width) for width in (90, 89, 354, 2))
+    assert traced(*wider).shape == (2, DIR_OBS_DIM)
+
+
 def test_adapter_rejects_extra_columns() -> None:
     with pytest.raises(ValueError, match="546"):
         ChaseTagHeadingAdapter()(torch.zeros(2, 547))
