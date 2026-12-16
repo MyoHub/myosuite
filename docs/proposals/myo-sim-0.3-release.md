@@ -28,7 +28,8 @@ include it for the CPU as well as for the GPU.
 | CPU envs (`MyoGymnasiumEnv`) | `myosuite/physics/compliant_plant.py` steps, resets and forwards through `myo_sim.compliant`. A `reset` override ends with `_refresh_physics_after_reset()`, not `mj_forward` | in this branch |
 | mjlab | `compliant_hook.py` installs `myo_sim.warp` in every simulation | in this branch, needs `install_plant` of `myo_sim` |
 | Two-player ChaseTag (`multi_agent_modular_env.py`), clip tracking (`mimic/clip_env.py`) | have their own step loops, which use the same code | in this branch |
-| Computed muscle control, static optimization, muscle uncertainty (`myosuite/biomechanics`) | call MuJoCo's muscle functions, so they raise for bodies with records | support for the new muscles is **to do** |
+| Static optimization and strength uncertainty (`myosuite/biomechanics`) | Each trial activation starts at fiber equilibrium. The solver checks generalized force balance against the resulting forces. Strength samples scale the stored peak force through the provider API. | Requires `myo_sim.compliant` and `myo_sim.physics.muscle_strength` for models with muscle records. |
+| Computed muscle control (`myosuite/biomechanics`) | The controller rejects models with De Groote and Fregly muscle records. | Support for these models remains pending. |
 | Scripts and notebooks | step with `env.step`, or with `CpuPhysics` of `myosuite.physics.compliant_plant` outside an env. A test lists the files that may call `mj_step` themselves | in this branch |
 
 ## Tasks

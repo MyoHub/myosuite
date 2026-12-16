@@ -8,13 +8,13 @@
 At every frame the activations ``a`` minimise ``sum(a**2) + sum((r / F_opt)**2)``
 subject to::
 
-    AM^T (g * a + b) + r + J_eq^T lam = tau
+    AM^T f(a) + r + J_eq^T lam = tau
 
 ``tau`` is the inverse dynamics (:mod:`myosuite.biomechanics.inverse_dynamics`), ``AM``
-the actuator moment arms, and ``g`` and ``b`` each actuator's force per unit
-activation and its activation-independent (passive) force, taken from MuJoCo's own
-actuator model at the frame's state: for muscles, force-length-velocity with a
-rigid tendon. ``r`` are reserve actuators on every dof, penalised by their optimal
+the actuator moment arms and ``f(a)`` the actuator forces. Native MuJoCo muscles
+use the affine response at the frame's length and velocity. The provider evaluates
+De Groote and Fregly forces at each trial activation. Compliant fibers start each
+trial at equilibrium. ``r`` are reserve actuators on every dof, penalised by their optimal
 force as in OpenSim's static optimization; on a free joint they are the residual
 actuators that carry the wrench ground reactions would supply (not penalised: no
 actuator acts on a free root, so they equal its rows of ``tau``). ``lam`` are the
@@ -90,6 +90,16 @@ class StaticOptimizationError(RuntimeError):
 
 
 @dataclass(frozen=True)
+class _RootBalance:
+    """Independent contact equations and prescribed normalized residual."""
+
+    active: np.ndarray
+    basis: np.ndarray
+    target: np.ndarray
+    residual: np.ndarray
+
+
+@dataclass(frozen=True)
 class StaticOptimizationConfig:
     """Weights, bounds and solver tolerances.
 
@@ -108,7 +118,8 @@ class StaticOptimizationConfig:
         max_iter: OSQP's iteration limit per frame.
         contact_forces: Estimate contact forces with world-fixed bodies.
         contact_distance: Gap up to which a contact can push [m]. It must cover
-            the error of the clip's foot heights: 1 cm suits clips solved on this
+            the clip's foot height error. Zero accepts only touching surfaces.
+            A distance of 1 cm suits clips solved on this
             model (IK, retargeting onto it); unscaled clips can leave a stance
             foot several centimetres above the floor, and then no contact pushes.
             Raise it with care: human toe clearance in swing is about 1-2 cm, so a
@@ -155,9 +166,10 @@ class StaticOptimizationResult:
             and contacts.
         joint_torque: ``(..., nv)`` inverse dynamics ``tau``, the sum of the actuator,
             reserve and constraint generalized forces.
-        status: ``(...)`` OSQP status, ``"solved"`` when converged.
-        iterations: ``(...)`` OSQP iteration count.
-        primal_residual: ``(...)`` OSQP primal residual of the QP.
+        status: ``(...)`` OSQP or equilibrium status, ``"solved"`` when converged.
+        iterations: ``(...)`` total OSQP iterations across all QPs for each frame.
+        primal_residual: ``(...)`` OSQP primal residual. For compliant models
+            this also includes the maximum absolute torque balance error.
         dual_residual: ``(...)`` OSQP dual residual of the QP.
         contact_force: ``(..., nbody, 3)`` world-frame contact force on each body
             (zero without ``contact_forces``); body 0 holds the reaction on the world.
@@ -204,6 +216,11 @@ def _near_optimal(
 class StaticOptimizer:
     """Static optimization of one model, frame by frame.
 
+    For De Groote and Fregly muscles, each frame starts at fiber equilibrium.
+    Successive quadratic programs approximate the local activation response.
+    Convergence requires stable activations and torque balance under the full
+    muscle model. Iterations count all OSQP steps across the frame.
+
     Attributes:
         model: The working copy of the model.
         data: Its data, at the last solved state.
@@ -225,7 +242,6 @@ class StaticOptimizer:
             ValueError: If an actuator's force is clamped (``forcelimited``,
                 joint ``actuatorfrcrange``) or has more than one activation, or
                 ``on_failure`` is not one of ``"warn"``, ``"raise"``, ``"nan"``.
-            NotImplementedError: If the body has the muscle model of ``myo_sim`` 0.3.
         """
         self._initialize(copy.deepcopy(model), config)
 
@@ -247,11 +263,11 @@ class StaticOptimizer:
             raise ValueError(
                 f"on_failure must be one of {get_args(OnFailure)}: {cfg.on_failure!r}"
             )
+        self._plant = None
         if has_dgf_actuators(m):
-            raise NotImplementedError(
-                "Static optimization and computed muscle control use MuJoCo's muscles and "
-                "do not support the muscle model of myo_sim 0.3 yet."
-            )
+            from myo_sim.compliant import CompliantTendons
+
+            self._plant = CompliantTendons(m, install=False)
         unsupported = [
             m.actuator(i).name
             for i in range(m.nu)
@@ -273,9 +289,13 @@ class StaticOptimizer:
         ) | int(flags.mjDSBL_CLAMPCTRL)
         if cfg.contact_forces:
             m.opt.cone = mujoco.mjtCone.mjCONE_PYRAMIDAL
-            m.geom_margin[:] = np.maximum(m.geom_margin, cfg.contact_distance)
+            if not np.isfinite(cfg.contact_distance) or cfg.contact_distance < 0:
+                raise ValueError("contact_distance must be finite and nonnegative")
+            # MuJoCo can exclude exact contact with zero detection margin.
+            margin = max(cfg.contact_distance, np.finfo(float).eps)
+            m.geom_margin[:] = np.maximum(m.geom_margin, margin)
             m.geom_gap[:] = 0.0
-            m.pair_margin[:] = np.maximum(m.pair_margin, cfg.contact_distance)
+            m.pair_margin[:] = np.maximum(m.pair_margin, margin)
             m.pair_gap[:] = 0.0
         else:
             m.opt.disableflags |= int(flags.mjDSBL_CONTACT)
@@ -319,12 +339,13 @@ class StaticOptimizer:
         # acts on a free root); leaving them out of the cost keeps the large ground
         # reaction from swamping the solver's relative tolerance.
         self._reserve_weight = np.ones(m.nv)
-        for j in np.flatnonzero(m.jnt_type == mujoco.mjtJoint.mjJNT_FREE):
-            root = slice(m.jnt_dofadr[j], m.jnt_dofadr[j] + 6)
-            if cfg.contact_forces:
-                self._optimal_force[root] = residual
-            else:
-                self._reserve_weight[root] = 0.0
+        self._root = np.flatnonzero(
+            m.jnt_type[m.dof_jntid] == mujoco.mjtJoint.mjJNT_FREE
+        )
+        if cfg.contact_forces:
+            self._optimal_force[self._root] = residual
+        else:
+            self._reserve_weight[self._root] = 0.0
         # The settings as solved, with the model-derived defaults filled in.
         self.config = replace(
             cfg,
@@ -356,6 +377,9 @@ class StaticOptimizer:
         force = np.maximum(np.abs(f_hi), np.abs(f_lo))
         muscle = m.actuator_gaintype == mujoco.mjtGain.mjGAIN_MUSCLE
         force[muscle] = np.abs(_peak_force(m)[muscle])
+        if self._plant is not None:
+            for records in (self._plant.rec, self._plant.rigid):
+                force[records.actuator] = records.f0
         moment = np.zeros((m.nu, m.nv))
         mujoco.mju_sparse2dense(
             moment, d.actuator_moment, d.moment_rownnz, d.moment_rowadr, d.moment_colind
@@ -368,10 +392,19 @@ class StaticOptimizer:
         d.act[m.actuator_actadr[self._stateful]] = value[self._stateful]
         d.ctrl[~self._stateful] = value[~self._stateful]
         mujoco.mj_fwdActuation(m, d)
+        if self._plant is not None:
+            self._plant.equilibrate(m, d)
+            self._plant.update(m, d)
         return d.actuator_force.copy()
 
     def _solve_qp(
-        self, A: np.ndarray, lower: np.ndarray, upper: np.ndarray, weight: np.ndarray
+        self,
+        A: np.ndarray,
+        lower: np.ndarray,
+        upper: np.ndarray,
+        weight: np.ndarray,
+        *,
+        max_iter: int | None = None,
     ) -> tuple[np.ndarray | None, Any]:
         """Minimise the cost subject to ``lower <= A x <= upper``, warm-started.
 
@@ -384,6 +417,8 @@ class StaticOptimizer:
         same_shape = previous_pattern is not None and previous_pattern.shape == A.shape
         if same_shape and not (pattern & ~previous_pattern).any():
             self._solver.update(Ax=A.T[previous_pattern.T], l=lower, u=upper)
+            if max_iter is not None:
+                self._solver.update_settings(max_iter=max_iter)
         else:
             if same_shape:
                 pattern |= previous_pattern
@@ -400,7 +435,7 @@ class StaticOptimizer:
                 verbose=False,
                 eps_abs=self.config.tolerance,
                 eps_rel=self.config.tolerance,
-                max_iter=self.config.max_iter,
+                max_iter=self.config.max_iter if max_iter is None else max_iter,
                 polishing=True,
                 warm_starting=True,
             )
@@ -419,6 +454,94 @@ class StaticOptimizer:
         )
         return res.x, res.info
 
+    def _project_root(
+        self,
+        tau: np.ndarray,
+        moment: np.ndarray,
+        equality: np.ndarray,
+        contacts: np.ndarray,
+    ) -> _RootBalance:
+        """Find the closest attainable root wrench in the residual cost metric."""
+        from scipy.linalg import orth
+        from scipy.optimize import nnls
+
+        root = self._root
+        if np.any(np.abs(moment[:, root]) > 1e-12) or np.any(
+            np.abs(equality[:, root]) > 1e-12
+        ):
+            raise ValueError(
+                "balance_root requires zero actuator and equality forces on free roots"
+            )
+        scale = self._optimal_force[root]
+        if not np.all(np.isfinite(scale) & (scale > 0.0)):
+            raise ValueError(
+                "balance_root requires finite positive residual optimal forces"
+            )
+        edges = contacts[root] / scale[:, None]
+        demand = tau[root] / scale
+        if not edges.shape[1]:
+            return _RootBalance(np.empty(0, bool), edges[:0], np.empty(0), demand)
+        force, _ = nnls(edges, demand)
+        residual = demand - edges @ force
+        # Complementarity forces edges with a strictly positive reduced cost
+        # to zero in every representation of the projected wrench.
+        roundoff = np.finfo(float).eps * max(edges.shape) * np.linalg.norm(demand)
+        active = (force > 0) | (
+            -edges.T @ residual <= roundoff * np.linalg.norm(edges, axis=0)
+        )
+        basis = orth(edges[:, active].T).T
+        return _RootBalance(active, basis, basis @ force[active], residual)
+
+    def _solve_equilibrium_qp(
+        self,
+        A: np.ndarray,
+        lower: np.ndarray,
+        upper: np.ndarray,
+        weight: np.ndarray,
+        max_iter: int,
+        balance: _RootBalance | None,
+    ) -> tuple[np.ndarray | None, Any]:
+        """Eliminate free or prescribed residuals before solving a linearization.
+
+        Each such variable occurs in just one balance equation and has no
+        bounds. Recover it from that equation so the root wrench does not
+        affect OSQP's scaling or stopping criteria.
+        """
+        root = (
+            self._root
+            if balance is not None
+            else np.flatnonzero(
+                (self._reserve_weight == 0) & (self._optimal_force != 0)
+            )
+        )
+        if not root.size:
+            return self._solve_qp(A, lower, upper, weight, max_iter=max_iter)
+        residual = self.model.nu + root
+        rows = np.delete(np.arange(A.shape[0]), root)
+        cols = np.delete(np.arange(A.shape[1]), residual)
+        matrix, lo, hi = A[np.ix_(rows, cols)], lower[rows], upper[rows]
+        if balance is not None and balance.target.size:
+            rank, count = balance.basis.shape
+            equations = np.zeros((rank, cols.size))
+            equations[:, -count:] = balance.basis
+            matrix = np.vstack((matrix, equations))
+            lo, hi = np.r_[lo, balance.target], np.r_[hi, balance.target]
+        reduced, info = self._solve_qp(matrix, lo, hi, weight[cols], max_iter=max_iter)
+        if reduced is None or reduced.dtype == object:
+            return None, info
+        if balance is not None and info.status == "solved" and self._solver is not None:
+            # Reuse OSQP's penalty estimate for the next contact linearization.
+            self._solver.update_settings(rho=info.rho_estimate)
+        x = np.empty_like(weight)
+        x[cols] = reduced
+        if balance is not None:
+            x[residual] = balance.residual
+        else:
+            x[residual] = (
+                lower[root] - A[np.ix_(root, cols)] @ reduced
+            ) / self._optimal_force[root]
+        return x, info
+
     def solve(
         self,
         qpos: np.ndarray,
@@ -427,6 +550,8 @@ class StaticOptimizer:
         external_qfrc: np.ndarray | None = None,
         max_activation: np.ndarray | None = None,
         min_activation: np.ndarray | None = None,
+        *,
+        balance_root: bool = False,
     ) -> StaticOptimizationResult:
         """Activations for one state.
 
@@ -441,11 +566,17 @@ class StaticOptimizer:
             min_activation: Optional ``(nu,)`` lower activation bounds for this
                 frame (e.g. the activations reachable under activation
                 dynamics), within the actuators' ranges and the upper bounds.
+            balance_root: With contact estimation, use only touching or
+                penetrating contacts. Exclude separating surfaces at zero gap.
+                Minimize the free-root residual first. Then minimize effort
+                among distributions that generate the closest feasible wrench.
 
         Returns:
             The solution of this frame.
 
         Raises:
+            ValueError: If root balancing involves actuators or equalities
+                that act on a free root, or invalid residual optimal forces.
             StaticOptimizationError: If OSQP did not solve it and
                 ``on_failure="raise"``.
 
@@ -467,7 +598,8 @@ class StaticOptimizer:
             tau -= external_qfrc
 
         f0, f1 = (self._actuator_force(p) for p in self._probe)
-        gain = (f1 - f0) / (self._probe[1] - self._probe[0])
+        width = self._probe[1] - self._probe[0]
+        gain = np.divide(f1 - f0, width, out=np.zeros(m.nu), where=width != 0)
         bias = f0 - gain * self._probe[0]
         moment = np.zeros((m.nu, m.nv))
         mujoco.mju_sparse2dense(
@@ -476,6 +608,21 @@ class StaticOptimizer:
         efc_J = d.efc_J[: d.nefc * m.nv].reshape(d.nefc, m.nv)
         J_eq = efc_J[d.efc_type[: d.nefc] == mujoco.mjtConstraint.mjCNSTR_EQUALITY]
         rows, capacity = self._contact_rows()
+        balance = None
+        if balance_root and self.config.contact_forces:
+            contacts = d.efc_id[rows]
+            gap = d.contact.dist[contacts]
+            # Opposite friction edges cancel in the sum, leaving the normal speed sign.
+            speed = np.bincount(contacts, weights=d.efc_vel[rows])
+            touching = (gap < 0) | ((gap == 0) & (speed[contacts] <= 0))
+            rows, capacity = rows[touching], capacity[touching]
+            if self._root.size:
+                balance = self._project_root(
+                    tau, moment, J_eq, efc_J[rows].T * capacity
+                )
+                rows, capacity = rows[balance.active], capacity[balance.active]
+            if not rows.size:
+                d.efc_force[: d.nefc] = 0.0
         nu, nv, n_eq, n_c = m.nu, m.nv, len(J_eq), len(rows)
 
         # Variables: activations, reserves, equality forces, contact edge forces
@@ -496,16 +643,74 @@ class StaticOptimizer:
             np.full(n_eq, _CONSTRAINT_WEIGHT),
             np.ones(n_c),
         ]
-        x, solver = self._solve_qp(A, lower, upper, weight)
-        status = solver if isinstance(solver, str) else solver.status
-        iterations = 0 if isinstance(solver, str) else solver.iter
-        primal_residual = np.nan if isinstance(solver, str) else solver.prim_res
-        dual_residual = np.nan if isinstance(solver, str) else solver.dual_res
+        iterations = 0
+        previous = None
+        while True:
+            if self._plant is None and (balance is None or not n_c):
+                x, solver = self._solve_qp(A, lower, upper, weight)
+            else:
+                x, solver = self._solve_equilibrium_qp(
+                    A,
+                    lower,
+                    upper,
+                    weight,
+                    max_iter=self.config.max_iter - iterations,
+                    balance=balance,
+                )
+            status = solver if isinstance(solver, str) else solver.status
+            iterations += 0 if isinstance(solver, str) else solver.iter
+            primal_residual = np.nan if isinstance(solver, str) else solver.prim_res
+            dual_residual = np.nan if isinstance(solver, str) else solver.dual_res
+            if self._plant is None:
+                break
+            if x is None or x.dtype == object or not np.isfinite(x).all():
+                if status in ("solved", "solved inaccurate"):
+                    status = "invalid equilibrium solution"
+                break
+
+            current = np.clip(x[:nu], lo, hi)
+            force = self._actuator_force(current)
+            output = x[nu:].copy()
+            output[nv + n_eq :] = np.maximum(output[nv + n_eq :], 0.0)
+            residual = moment.T @ force + A[:nv, nu:] @ output - tau
+            error = float(np.max(np.abs(residual), initial=0.0))
+            primal_residual = max(primal_residual, error)
+            if status != "solved":
+                # The inaccurate QP status alone cannot certify nonlinear equilibrium.
+                if status == "solved inaccurate":
+                    status = "equilibrium unverified (solved inaccurate)"
+                break
+            tol = self.config.tolerance
+            scale = 1.0 + np.max(np.abs(tau), initial=0.0)
+            # OSQP's tolerance controls each local quadratic solve. Converge
+            # the fiber equilibrium to the default activation precision.
+            if (
+                previous is not None
+                and np.max(np.abs(current - previous), initial=0.0) <= min(tol, 1e-7)
+                and error <= tol * scale
+            ):
+                break
+            if iterations >= self.config.max_iter:
+                status = "equilibrium iteration limit"
+                break
+
+            # At a fixed pose each muscle depends only on its own activation.
+            # Two evaluations therefore give every diagonal derivative.
+            left = np.maximum(current - 1e-5, self._lo)
+            right = np.minimum(current + 1e-5, self._hi)
+            delta = self._actuator_force(right) - self._actuator_force(left)
+            gain = np.divide(delta, right - left, out=np.zeros(nu), where=right > left)
+            bias = force - gain * current
+            A[:nv, :nu] = moment.T * gain
+            lower[:nv] = upper[:nv] = tau - moment.T @ bias
+            previous = current
         if x is None or x.dtype == object or not np.all(np.isfinite(x)):
             zero_a = np.clip(np.zeros(nu), lo, hi)
             failed = StaticOptimizationResult(
                 activation=zero_a,
-                actuator_force=gain * zero_a + bias,
+                actuator_force=self._actuator_force(zero_a)
+                if self._plant is not None
+                else gain * zero_a + bias,
                 reserve=np.zeros(nv),
                 constraint_force=np.zeros(nv),
                 joint_torque=tau,
@@ -523,7 +728,9 @@ class StaticOptimizer:
         contact_qfrc = efc_J[rows].T @ f
         result = StaticOptimizationResult(
             activation=a,
-            actuator_force=gain * a + bias,
+            actuator_force=self._actuator_force(a)
+            if self._plant is not None
+            else gain * a + bias,
             reserve=self._optimal_force * x[nu : nu + nv],
             constraint_force=J_eq.T @ (_CONSTRAINT_SCALE * x[nu + nv : nu + nv + n_eq])
             + contact_qfrc,
@@ -538,17 +745,19 @@ class StaticOptimizer:
         return self._apply_failure_policy(result)
 
     def _apply_failure_policy(
-        self, result: StaticOptimizationResult
+        self, result: StaticOptimizationResult, *, solver_name: str = "OSQP"
     ) -> StaticOptimizationResult:
-        """*result* as ``config.on_failure`` says, if OSQP did not solve its frame."""
+        """Apply the configured failure policy to an unsolved frame."""
         status = str(result.status)
         if status == "solved":
             return result
         if self.config.on_failure == "raise":
-            raise StaticOptimizationError(f"OSQP did not solve the frame: {status}")
+            raise StaticOptimizationError(
+                f"{solver_name} did not solve the frame: {status}"
+            )
         if self.config.on_failure == "warn":
             warnings.warn(
-                f"OSQP did not solve the frame ({status}); its activations are not optimal",
+                f"{solver_name} did not solve the frame ({status}); its activations are not optimal",
                 StaticOptimizationWarning,
                 stacklevel=3,
             )
@@ -579,6 +788,9 @@ class StaticOptimizer:
         weld = m.body_weldid[m.geom_bodyid]
         ground = (weld[d.contact.geom1[con]] == 0) | (weld[d.contact.geom2[con]] == 0)
         rows, con = rows[ground], con[ground]
+        if self.config.contact_distance == 0:
+            touching = rows[d.contact.dist[con] <= 0]
+            return touching, np.full(touching.size, self._contact_force)
         reach = np.maximum(d.contact.dist[con], 0.0) / self.config.contact_distance
         return rows, self._contact_force * np.clip(1.0 - reach, 1e-3, 1.0)
 

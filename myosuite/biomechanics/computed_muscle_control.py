@@ -49,6 +49,7 @@ from myosuite.biomechanics.static_optimization import (
     StaticOptimizationResult,
     StaticOptimizer,
 )
+from myosuite.physics.compliant_plant import has_dgf_actuators
 
 
 @dataclass(frozen=True)
@@ -123,6 +124,7 @@ class ComputedMuscleControl:
             config: Gains and settings (defaults if ``None``).
 
         Raises:
+            NotImplementedError: If the model has De Groote and Fregly muscle records.
             ValueError: If *model* does not use ``mjINT_EULER``, has an actuator
                 with activation state and no ``ctrlrange`` (other than a muscle),
                 or is rejected by :class:`~myosuite.biomechanics.static_optimization.StaticOptimizer`.
@@ -131,6 +133,10 @@ class ComputedMuscleControl:
             integrator = mujoco.mjtIntegrator(int(model.opt.integrator)).name
             raise ValueError(
                 f"ComputedMuscleControl requires mjINT_EULER, got {integrator}"
+            )
+        if has_dgf_actuators(model):
+            raise NotImplementedError(
+                "Computed muscle control does not support the muscle model of myo_sim 0.3 yet."
             )
         self.model, self.config = model, config or ComputedMuscleControlConfig()
         # No contacts in the simulation: the estimated ones are applied (as OpenSim

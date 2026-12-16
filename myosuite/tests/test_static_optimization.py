@@ -16,15 +16,18 @@ import numpy as np
 import pytest
 
 from myosuite import make_env
-from myosuite.core.model_builder import build_from_recipe
-from myosuite.core.muscle_conditions import _peak_force
-from myosuite.envs.tasks.suites.edits import edit_fn_arm_reaching
-from myosuite.physics.joint_coupling import JointCouplings, project_joint_couplings
 from myosuite.biomechanics.static_optimization import (
     StaticOptimizationConfig,
     StaticOptimizer,
     static_optimization,
 )
+from myosuite.core.model_builder import build_from_recipe
+from myosuite.core.muscle_conditions import _peak_force
+from myosuite.core.muscle_strength import scale_muscle_strength
+from myosuite.envs.tasks.suites.edits import edit_fn_arm_reaching
+from myosuite.physics.compliant_plant import CpuPhysics, has_dgf_actuators
+from myosuite.physics.joint_coupling import JointCouplings, project_joint_couplings
+from myosuite.tests.support.elbow import elbow_model
 
 pytestmark = pytest.mark.tier1
 
@@ -51,65 +54,120 @@ def test_same_size_qp_rebuild_retains_fast_convergence() -> None:
 def test_native_solver_diagnostics_are_returned(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    env = make_env("myoElbowPose1D6MRandom-v0")
-    try:
-        optimizer = StaticOptimizer(env.unwrapped.model)
-        qpos, zero = np.array([1.0]), np.zeros(1)
-        optimizer.solve(qpos, zero, zero)
-        native = []
-        solve = optimizer._solver.solve
+    model = elbow_model()
+    optimizer = StaticOptimizer(model)
+    qpos, zero = np.array([1.0]), np.zeros(1)
+    optimizer.solve(qpos, zero, zero)
+    native = []
+    solve = optimizer._solver.solve
 
-        def capture(*args, **kwargs):
-            result = solve(*args, **kwargs)
-            native.append(result.info)
-            return result
+    def capture(*args, **kwargs):
+        result = solve(*args, **kwargs)
+        native.append(result.info)
+        return result
 
-        monkeypatch.setattr(optimizer._solver, "solve", capture)
-        result = optimizer.solve(qpos, zero, zero)
-        assert result.iterations == native[0].iter
-        assert result.primal_residual == native[0].prim_res
-        assert result.dual_residual == native[0].dual_res
-        assert result.status == native[0].status == "solved"
-        clip = static_optimization(
-            env.unwrapped.model,
-            np.tile(qpos, (2, 1)),
-            np.zeros((2, 1)),
-            np.zeros((2, 1)),
+    monkeypatch.setattr(optimizer._solver, "solve", capture)
+    result = optimizer.solve(qpos, zero, zero)
+    assert result.iterations == sum(info.iter for info in native)
+    if has_dgf_actuators(model):
+        assert len(native) > 1
+        force = _qfrc_actuator(model, qpos, zero, result.activation)
+        error = np.abs(
+            force + result.reserve + result.constraint_force - result.joint_torque
         )
-        assert clip.iterations.shape == clip.primal_residual.shape == (2,)
-    finally:
-        env.close()
+        np.testing.assert_allclose(
+            result.primal_residual,
+            max(native[-1].prim_res, error.max()),
+            atol=1e-12,
+        )
+    else:
+        assert len(native) == 1
+        assert result.primal_residual == native[0].prim_res
+    assert result.dual_residual == native[-1].dual_res
+    assert result.status == native[-1].status == "solved"
+    clip = static_optimization(
+        model,
+        np.tile(qpos, (2, 1)),
+        np.zeros((2, 1)),
+        np.zeros((2, 1)),
+    )
+    assert clip.iterations.shape == clip.primal_residual.shape == (2,)
 
 
 def _qfrc_actuator(model: mujoco.MjModel, qpos, qvel, activation) -> np.ndarray:
     """Generalized actuator force MuJoCo computes for these activations."""
+    compliant = has_dgf_actuators(model)
+    if compliant:
+        model = copy.deepcopy(model)
     data = mujoco.MjData(model)
     data.qpos[:], data.qvel[:], data.act[:] = qpos, qvel, activation
-    mujoco.mj_fwdPosition(model, data)
-    mujoco.mj_fwdVelocity(model, data)
-    mujoco.mj_fwdActuation(model, data)
+    if compliant:
+        CpuPhysics(model).reset(data)
+    else:
+        mujoco.mj_fwdPosition(model, data)
+        mujoco.mj_fwdVelocity(model, data)
+        mujoco.mj_fwdActuation(model, data)
     return data.qfrc_actuator.copy()
+
+
+def _torque_gradient(
+    model: mujoco.MjModel, qpos: np.ndarray, activation: np.ndarray
+) -> np.ndarray:
+    """Differentiate at the fitted activation, using endpoints for affine forces."""
+    zero = np.zeros(model.nv)
+    if not has_dgf_actuators(model):
+        base = _qfrc_actuator(model, qpos, zero, np.zeros(model.nu))
+        return np.array(
+            [
+                _qfrc_actuator(model, qpos, zero, direction)[0] - base[0]
+                for direction in np.eye(model.nu)
+            ]
+        )
+    gradient = np.empty(model.nu)
+    for i, direction in enumerate(np.eye(model.nu)):
+        left = np.maximum(activation - 1e-5 * direction, 0.0)
+        right = np.minimum(activation + 1e-5 * direction, 1.0)
+        delta = _qfrc_actuator(model, qpos, zero, right) - _qfrc_actuator(
+            model, qpos, zero, left
+        )
+        gradient[i] = delta[0] / (right[i] - left[i])
+    return gradient
 
 
 @pytest.fixture(scope="module")
 def arm_motion() -> tuple[mujoco.MjModel, dict[str, np.ndarray]]:
     """myoArm driven by known activations, without contacts or limits."""
-    # The myoArmReach model (50 muscles, 11 joint equalities), built directly: two
-    # modules register its env id with different models, so the id is order-dependent.
+    # Build myoArmReach directly because its registered model depends on import order.
     model = build_from_recipe("full_arm", edit_fn=edit_fn_arm_reaching)[0]
     sim_model = copy.deepcopy(model)
     sim_model.opt.disableflags |= int(mujoco.mjtDisableBit.mjDSBL_CONTACT)
     sim_model.opt.disableflags |= int(mujoco.mjtDisableBit.mjDSBL_LIMIT)
     data = mujoco.MjData(sim_model)
+    physics = CpuPhysics(sim_model) if has_dgf_actuators(sim_model) else None
+    measured = data
+    if physics is not None:
+        physics.reset(data)
+        measured = mujoco.MjData(sim_model)
     rng = np.random.default_rng(0)
     rec = {k: [] for k in ("qpos", "qvel", "qacc", "act")}
     for _ in range(40):
         data.ctrl[:] = rng.uniform(0.0, 0.6, model.nu)
-        mujoco.mj_forward(sim_model, data)
-        for k in rec:
-            rec[k].append(getattr(data, k).copy())
-        for _ in range(5):
-            mujoco.mj_step(sim_model, data)
+        if physics is None:
+            mujoco.mj_forward(sim_model, data)
+        else:
+            # Measure equilibrium accelerations without resetting the moving fibers.
+            measured.qpos[:] = data.qpos
+            measured.qvel[:] = data.qvel
+            measured.act[:] = data.act
+            measured.ctrl[:] = data.ctrl
+            physics.reset(measured)
+        for k, values in rec.items():
+            values.append(getattr(measured, k).copy())
+        if physics is None:
+            for _ in range(5):
+                mujoco.mj_step(sim_model, data)
+        else:
+            physics.step(data, 5)
     return model, {k: np.array(v) for k, v in rec.items()}
 
 
@@ -130,15 +188,36 @@ def test_activations_reproduce_the_inverse_dynamics(arm_motion) -> None:
     c = JointCouplings.from_model(model)
     coupled[np.r_[c.dep_dof, c.master_dof, c.locked_dof]] = True
     assert np.abs(res.constraint_force[:, ~coupled]).max() < 1e-9
-    assert np.abs(res.constraint_force[:, coupled]).max() > 1e-2
+    if has_dgf_actuators(model):
+        assert model.neq == 0
+        np.testing.assert_array_equal(res.constraint_force, 0.0)
+    else:
+        assert np.abs(res.constraint_force[:, coupled]).max() > 1e-2
 
 
 def test_optimum_is_no_worse_than_the_true_activations(arm_motion) -> None:
     model, rec = arm_motion
     res = static_optimization(model, rec["qpos"], rec["qvel"], rec["qacc"])
-    # The true activations are feasible without reserves; the optimum costs at most as much.
     cost = (res.activation**2).sum(axis=1) + (res.reserve**2).sum(axis=1)
     assert (cost <= (rec["act"] ** 2).sum(axis=1) + 1e-6).all()
+    if has_dgf_actuators(model):
+        # Shoulder slides have force reserves in N. Check the stated unit
+        # reserve objective explicitly as well as the model-derived cost.
+        scale = StaticOptimizer(model).config.reserve_optimal_force
+        cost = (res.activation**2).sum(axis=1) + ((res.reserve / scale) ** 2).sum(
+            axis=1
+        )
+        assert (cost <= (rec["act"] ** 2).sum(axis=1) + 1e-6).all()
+        res = static_optimization(
+            model,
+            rec["qpos"],
+            rec["qvel"],
+            rec["qacc"],
+            config=StaticOptimizationConfig(reserve_optimal_force=1.0),
+        )
+        assert (res.status == "solved").all()
+        cost = (res.activation**2).sum(axis=1) + (res.reserve**2).sum(axis=1)
+        assert (cost <= (rec["act"] ** 2).sum(axis=1) + 1e-6).all()
     # Reserves trade off against activations (r = F^2 mu / 2 at the optimum): with
     # F = 1 N m they stay under 0.2 N m while joint torques reach 20 N m.
     assert np.abs(res.reserve).max() < 0.2
@@ -146,19 +225,12 @@ def test_optimum_is_no_worse_than_the_true_activations(arm_motion) -> None:
 
 
 def test_elbow_meets_the_optimality_conditions() -> None:
-    env = make_env("myoElbowPose1D6MRandom-v0")
-    model = env.unwrapped.model
+    model = elbow_model()
     qpos, zero = np.array([1.0]), np.zeros(1)
     so = StaticOptimizer(model)
     frame = so.solve(qpos, zero, zero)  # hold the forearm against gravity at 57 degrees
     # Torque per unit activation of each muscle, from MuJoCo's generalized forces.
-    base = _qfrc_actuator(model, qpos, zero, np.zeros(model.nu))
-    c = np.array(
-        [
-            _qfrc_actuator(model, qpos, zero, np.eye(model.nu)[i])[0] - base[0]
-            for i in range(model.nu)
-        ]
-    )
+    c = _torque_gradient(model, qpos, frame.activation)
     mu = (
         2 * frame.reserve[0] / so.config.reserve_optimal_force[0] ** 2
     )  # multiplier of the torque row
@@ -167,7 +239,6 @@ def test_elbow_meets_the_optimality_conditions() -> None:
         frame.activation, np.clip(mu * c / 2, 0.0, 1.0), atol=1e-5
     )
     assert (frame.activation > 1e-3).sum() >= 2 and (frame.activation < 1e-6).sum() >= 1
-    env.close()
 
 
 @pytest.mark.parametrize("reserve", [None, 1.0])
@@ -245,9 +316,12 @@ def test_servo_reserves_match_the_biased_closed_form(fraction: float) -> None:
 def _scaled_strength(model: mujoco.MjModel, k: float) -> mujoco.MjModel:
     """*model* without gravity or joint springs, its muscles *k* times as strong."""
     m = copy.deepcopy(model)
-    muscle = m.actuator_gaintype == mujoco.mjtGain.mjGAIN_MUSCLE
-    force = _peak_force(m)[muscle] * k
-    m.actuator_gainprm[muscle, 2] = m.actuator_biasprm[muscle, 2] = force
+    if has_dgf_actuators(m):
+        scale_muscle_strength(m, k)
+    else:
+        muscle = m.actuator_gaintype == mujoco.mjtGain.mjGAIN_MUSCLE
+        force = _peak_force(m)[muscle] * k
+        m.actuator_gainprm[muscle, 2] = m.actuator_biasprm[muscle, 2] = force
     m.opt.gravity[:] = 0.0
     m.jnt_stiffness[:] = 0.0
     return m
@@ -257,12 +331,12 @@ def _scaled_strength(model: mujoco.MjModel, k: float) -> mujoco.MjModel:
 def test_default_reserves_follow_the_muscle_strength(reserve: float | None) -> None:
     """A 100 times weaker elbow under a 100 times smaller load: scaled reserves give
     the same activations; OpenSim's fixed 1 N m reserve takes over the load."""
-    env = make_env("myoElbowPose1D6MRandom-v0")
+    model = elbow_model()
     qpos, zero, load = np.array([1.2]), np.zeros(1), np.array([-20.0])
     config = StaticOptimizationConfig(reserve_optimal_force=reserve)
     frames, optimizers = [], []
     for k in (1.0, 0.01):
-        so = StaticOptimizer(_scaled_strength(env.unwrapped.model, k), config)
+        so = StaticOptimizer(_scaled_strength(model, k), config)
         frames.append(so.solve(qpos, zero, zero, k * load))
         optimizers.append(so)
     strong, weak = frames
@@ -282,7 +356,12 @@ def test_default_reserves_follow_the_muscle_strength(reserve: float | None) -> N
             data.moment_rowadr,
             data.moment_colind,
         )
-        peak = np.abs(arms[:, 0]) @ np.abs(model.actuator_gainprm[:, 2])
+        f0 = (
+            model.actuator_user[:, 1]
+            if has_dgf_actuators(model)
+            else model.actuator_gainprm[:, 2]
+        )
+        peak = np.abs(arms[:, 0]) @ np.abs(f0)
         assert (model.actuator_gainprm[:, 2] > 0).all()  # explicit forces
         np.testing.assert_allclose(
             optimizers[0].config.reserve_optimal_force, [0.005 * peak], rtol=1e-12
@@ -296,11 +375,10 @@ def test_default_reserves_follow_the_muscle_strength(reserve: float | None) -> N
     else:
         assert share[1] > 0.5
     # The resolved settings carry the weights to another model unchanged.
-    again = StaticOptimizer(env.unwrapped.model, optimizers[0].config)
+    again = StaticOptimizer(model, optimizers[0].config)
     assert (
         again.config.reserve_optimal_force == optimizers[0].config.reserve_optimal_force
     )
-    env.close()
 
 
 def test_floating_base_residuals_carry_the_root_wrench() -> None:
@@ -366,8 +444,7 @@ def test_config_reserve_weight_trades_off_activations(arm_motion) -> None:
 
 
 def test_max_activation_bounds_one_frame() -> None:
-    env = make_env("myoElbowPose1D6MRandom-v0")
-    model = env.unwrapped.model
+    model = elbow_model()
     qpos, zero, load = np.array([1.2]), np.zeros(1), np.array([-20.0])
     so = StaticOptimizer(model)
     free = so.solve(qpos, zero, zero, load)
@@ -381,13 +458,7 @@ def test_max_activation_bounds_one_frame() -> None:
     assert bounded.activation[rest].sum() > free.activation[rest].sum() + 0.05
     np.testing.assert_array_equal(bounded.joint_torque, free.joint_torque)
     # Optimality with the bound: a_j = clip(mu c_j / 2, 0, cap_j) for every muscle.
-    base = _qfrc_actuator(model, qpos, zero, np.zeros(model.nu))
-    c = np.array(
-        [
-            _qfrc_actuator(model, qpos, zero, np.eye(model.nu)[j])[0] - base[0]
-            for j in range(model.nu)
-        ]
-    )
+    c = _torque_gradient(model, qpos, bounded.activation)
     mu = 2 * bounded.reserve[0] / so.config.reserve_optimal_force[0] ** 2
     np.testing.assert_allclose(
         bounded.activation, np.clip(mu * c / 2, 0.0, np.minimum(cap, 1.0)), atol=1e-5
@@ -400,6 +471,7 @@ def test_max_activation_bounds_one_frame() -> None:
     np.testing.assert_allclose(lifted.activation[j], 0.3, atol=1e-6)
     np.testing.assert_allclose(lifted.joint_torque, free.joint_torque)
     # Optimality with the floor: a_k = clip(mu c_k / 2, floor_k, 1).
+    c = _torque_gradient(model, qpos, lifted.activation)
     mu = 2 * lifted.reserve[0] / so.config.reserve_optimal_force[0] ** 2
     np.testing.assert_allclose(
         lifted.activation, np.clip(mu * c / 2, floor, 1.0), atol=1e-5
@@ -420,28 +492,21 @@ def test_max_activation_bounds_one_frame() -> None:
     np.testing.assert_allclose(
         so.solve(qpos, zero, zero, load).activation, free.activation, atol=1e-6
     )
-    env.close()
 
 
 def test_public_optimizer_keeps_caller_model_unchanged() -> None:
-    env = make_env("myoElbowPose1D6MRandom-v0")
-    try:
-        model = env.unwrapped.model
-        original = copy.deepcopy(model)
-        optimizer = StaticOptimizer(
-            model, StaticOptimizationConfig(contact_forces=True, contact_distance=0.05)
-        )
-        optimizer.solve(np.array([1.0]), np.zeros(1), np.zeros(1))
-        assert optimizer.model is not model
-        assert (optimizer.model.geom_margin >= 0.05).all()
-        np.testing.assert_array_equal(model.geom_margin, original.geom_margin)
-        np.testing.assert_array_equal(
-            model.actuator_actearly, original.actuator_actearly
-        )
-        assert model.opt.jacobian == original.opt.jacobian
-        assert model.opt.disableflags == original.opt.disableflags
-    finally:
-        env.close()
+    model = elbow_model()
+    original = copy.deepcopy(model)
+    optimizer = StaticOptimizer(
+        model, StaticOptimizationConfig(contact_forces=True, contact_distance=0.05)
+    )
+    optimizer.solve(np.array([1.0]), np.zeros(1), np.zeros(1))
+    assert optimizer.model is not model
+    assert (optimizer.model.geom_margin >= 0.05).all()
+    np.testing.assert_array_equal(model.geom_margin, original.geom_margin)
+    np.testing.assert_array_equal(model.actuator_actearly, original.actuator_actearly)
+    assert model.opt.jacobian == original.opt.jacobian
+    assert model.opt.disableflags == original.opt.disableflags
 
 
 def test_unsolved_frames_warn_once_per_clip(arm_motion) -> None:

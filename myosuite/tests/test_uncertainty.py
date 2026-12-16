@@ -14,7 +14,6 @@ import mujoco
 import numpy as np
 import pytest
 
-from myosuite import make_env
 from myosuite.biomechanics.inverse_dynamics import clip_kinematics
 from myosuite.biomechanics import uncertainty
 from myosuite.biomechanics.static_optimization import (
@@ -28,6 +27,8 @@ from myosuite.biomechanics.uncertainty import (
     perturbed_model,
     static_optimization_bands,
 )
+from myosuite.physics.compliant_plant import CpuPhysics, has_dgf_actuators
+from myosuite.tests.support.elbow import elbow_model
 
 pytestmark = pytest.mark.tier1
 
@@ -37,15 +38,16 @@ _CLIP = (1.0 + 0.6 * np.sin(2.5 * np.arange(0.0, 1.2, _DT)))[:, None]  # elbow f
 
 @pytest.fixture(scope="module")
 def elbow() -> mujoco.MjModel:
-    env = make_env("myoElbowPose1D6MRandom-v0")
-    yield env.unwrapped.model
-    env.close()
+    return elbow_model()
 
 
-def _force_at_full_activation(model: mujoco.MjModel, qpos: np.ndarray) -> np.ndarray:
+def _force_at(
+    model: mujoco.MjModel, qpos: np.ndarray, level: float = 1.0
+) -> np.ndarray:
+    model = copy.deepcopy(model)
     data = mujoco.MjData(model)
-    data.qpos[:], data.act[:] = qpos, 1.0
-    mujoco.mj_forward(model, data)
+    data.qpos[:], data.act[:] = qpos, level
+    CpuPhysics(model).reset(data)
     return data.actuator_force.copy()
 
 
@@ -75,6 +77,8 @@ def test_bands_cover_the_truth(elbow: mujoco.MjModel) -> None:
         )
         subject.actuator_gainprm[:, 2] *= k
         subject.actuator_biasprm[:, 2] *= k
+        if has_dgf_actuators(subject):
+            subject.actuator_user[:, 1] *= k
         kin = clip_kinematics(subject, clip, _DT)
         truth = static_optimization(subject, kin.qpos, kin.qvel, kin.qacc).activation
         config = UncertaintyConfig(samples=15, strength_cv=0.2, seed=trial)
@@ -138,14 +142,14 @@ def test_perturbed_model_scales_strength_and_mass_and_keeps_the_original() -> No
         heavy.body_mass[1] / model.body_mass[1],
     )
     np.testing.assert_allclose(
-        _force_at_full_activation(heavy, q),
-        _force_at_full_activation(model, q),
+        _force_at(heavy, q),
+        _force_at(model, q),
         rtol=1e-12,
     )
     strong = perturbed_model(
         model, np.random.default_rng(0), UncertaintyConfig(strength_cv=0.5)
     )
-    ratio = _force_at_full_activation(strong, q) / _force_at_full_activation(model, q)
+    ratio = _force_at(strong, q) / _force_at(model, q)
     assert abs(ratio[0] - 1) > 0.01
     np.testing.assert_array_equal(model.body_mass, original.body_mass)
     np.testing.assert_array_equal(model.actuator_gainprm, original.actuator_gainprm)
@@ -156,23 +160,19 @@ def test_strength_scales_active_and_passive_force_alike(elbow: mujoco.MjModel) -
         elbow, np.random.default_rng(1), UncertaintyConfig(strength_cv=0.3)
     )
     q = np.array([0.1])  # extensors stretched: passive force present
-    active = (_force_at_full_activation(strong, q) - _force_at(strong, q, 0.0)) / (
-        _force_at_full_activation(elbow, q) - _force_at(elbow, q, 0.0)
-    )
-    stretched = np.abs(_force_at(elbow, q, 0.0)) > 1.0
+    passive = _force_at(elbow, q, 0.0)
+    scaled = _force_at(strong, q, 0.0)
+    active = (_force_at(strong, q) - scaled) / (_force_at(elbow, q) - passive)
+    sigma = np.sqrt(np.log1p(0.3**2))
+    expected = np.random.default_rng(1).lognormal(-0.5 * sigma**2, sigma, elbow.nu)
+    np.testing.assert_allclose(active, expected)
+    stretched = np.abs(passive) > 1.0
     assert stretched.any()
     np.testing.assert_allclose(
-        _force_at(strong, q, 0.0)[stretched] / _force_at(elbow, q, 0.0)[stretched],
+        scaled[stretched] / passive[stretched],
         active[stretched],
     )
     assert np.ptp(active) > 0.1  # one factor per muscle
-
-
-def _force_at(model: mujoco.MjModel, qpos: np.ndarray, level: float) -> np.ndarray:
-    data = mujoco.MjData(model)
-    data.qpos[:], data.act[:] = qpos, level
-    mujoco.mj_forward(model, data)
-    return data.actuator_force.copy()
 
 
 def test_bands_are_reproducible(elbow: mujoco.MjModel) -> None:
@@ -339,6 +339,7 @@ def test_owned_samples_match_copying_path_and_preserve_input(
         "body_inertia",
         "actuator_gainprm",
         "actuator_biasprm",
+        "actuator_user",
         "actuator_actearly",
         "geom_margin",
     ):

@@ -166,9 +166,11 @@ def test_gait_clip_is_matched_by_joint_name() -> None:
 
 
 @pytest.mark.skipif(not _has_v1_myo_sim(), reason="Requires myo_sim >= 0.3.0")
-def test_static_optimization_refuses_the_new_muscles() -> None:
-    with pytest.raises(NotImplementedError, match="muscle model of myo_sim 0.3"):
-        StaticOptimizer(build_from_recipe("myolegs_v1")[0])
+def test_static_optimization_uses_the_new_muscles() -> None:
+    model = build_from_recipe("myolegs_v1")[0]
+    optimizer = StaticOptimizer(model)
+    assert np.all(np.isfinite(optimizer.peak_actuator_qfrc()))
+    np.testing.assert_array_equal(optimizer.model.actuator_user, model.actuator_user)
 
 
 def test_leg_walk_default_and_task_only_modes() -> None:
