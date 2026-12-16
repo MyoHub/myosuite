@@ -17,6 +17,24 @@ from myosuite.physics.compliant_plant import has_dgf_actuators
 pytestmark = pytest.mark.tier1
 
 
+@pytest.mark.parametrize("env_id", ["myoHandPoseFixed-v0", "myoHandReachFixed-v0"])
+def test_hand_contact_defaults(env_id: str) -> None:
+    """Pose and reach use the provider's default contacts on the standalone hand."""
+    env = make_env(env_id)
+    try:
+        model = env.unwrapped.model
+        assert model.body("myoarm_r_root").parentid[0] == 0
+        if has_dgf_actuators(model):
+            from myo_sim.contacts import DEFAULT_CONTACTS, contacts_mode
+
+            assert contacts_mode(model) == DEFAULT_CONTACTS
+        else:
+            assert model.opt.cone == mujoco.mjtCone.mjCONE_PYRAMIDAL
+            assert model.opt.impratio == 1.0
+    finally:
+        env.close()
+
+
 @pytest.mark.parametrize(
     "suffix", ["Random", "Fixed", *(f"{i}Fixed" for i in range(10))]
 )

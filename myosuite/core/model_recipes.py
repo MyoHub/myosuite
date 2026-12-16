@@ -308,6 +308,10 @@ def _hand_builder(*, use_fragment: bool = False) -> ModelBuilder:
             import myo_sim
 
             spec = myo_sim.FRAGMENT_SPEC_BUILDERS["hand"]()
+            if _HAS_V1_PLANT:
+                from myo_sim.contacts import set_contacts
+
+                set_contacts(spec)
             return ModelBuilder.from_spec(_calibrate_compose_hand_root(spec))
 
         from myo_sim.build.compose import build_right_hand_from_arm_spec  # type: ignore[import-untyped]

@@ -205,12 +205,12 @@ def _basic_suite_ids(entry_points: tuple[str, ...]) -> list[str]:
     return ids
 
 
-def _make_pair(env_id: str) -> tuple[gym.Env, ManagerBasedRlEnv]:
+def _make_pair(env_id: str, device: str = "cpu") -> tuple[gym.Env, ManagerBasedRlEnv]:
     import myosuite.envs.backends.mjlab.bootstrap  # noqa: F401, PLC0415 (registers twins)
 
     cpu = make_env(env_id).unwrapped
     cpu.reset(seed=0)
-    mj = ManagerBasedRlEnv(cfg=load_env_cfg(env_id), device="cpu")
+    mj = ManagerBasedRlEnv(cfg=load_env_cfg(env_id), device=device)
     mj.reset()
     return cpu, mj
 
@@ -219,13 +219,15 @@ def _sync(cpu: gym.Env, mj: ManagerBasedRlEnv) -> None:
     """Copy CPU state (physics, task target, fatigue, perturbations) into mjlab."""
 
     def _t(x: np.ndarray) -> torch.Tensor:
-        return torch.as_tensor(np.asarray(x)[None], dtype=torch.float32)
+        return torch.as_tensor(
+            np.asarray(x)[None], dtype=torch.float32, device=mj.device
+        )
 
     robot = mj.scene["robot"]
     write_cpu_state(  # CPU layout: a free root joint first, if any
         mj,
         "robot",
-        torch.zeros(1, dtype=torch.long),
+        torch.zeros(1, dtype=torch.long, device=mj.device),
         _t(cpu.data.qpos),
         _t(cpu.data.qvel),
     )
@@ -241,7 +243,8 @@ def _sync(cpu: gym.Env, mj: ManagerBasedRlEnv) -> None:
     elif "heading" in mj.command_manager.active_terms:
         heading = np.asarray(
             cpu._task_state.get(
-                "heading_dir", mj.command_manager.get_command("heading")[0].numpy()
+                "heading_dir",
+                mj.command_manager.get_command("heading")[0].cpu().numpy(),
             )
         )
         mj.command_manager.get_term("heading")._target[:] = _t(heading)
@@ -273,7 +276,18 @@ def _sync(cpu: gym.Env, mj: ManagerBasedRlEnv) -> None:
 @pytest.mark.parametrize("env_id", PARITY_IDS)
 def test_one_step_parity(env_id: str) -> None:
     """Same state + same action -> same obs, reward and termination."""
-    cpu, mj = _make_pair(env_id)
+    _check_one_step_parity(env_id, "cpu")
+
+
+@pytest.mark.skipif(not torch.cuda.is_available(), reason="CUDA unavailable")
+@pytest.mark.parametrize("env_id", [name for name in PARITY_IDS if "Hand" in name])
+def test_hand_one_step_parity_cuda(env_id: str) -> None:
+    """Compare the same hand contacts on native MuJoCo and CUDA."""
+    _check_one_step_parity(env_id, "cuda:0")
+
+
+def _check_one_step_parity(env_id: str, device: str) -> None:
+    cpu, mj = _make_pair(env_id, device)
     assert mj.action_manager.total_action_dim == cpu.action_space.shape[0]
     assert (
         mj.observation_manager.group_obs_dim["actor"][0]
@@ -284,7 +298,7 @@ def test_one_step_parity(env_id: str) -> None:
     assert cpu.unwrapped._ctrl_dt == pytest.approx(float(mj.step_dt))
 
     _sync(cpu, mj)
-    obs0 = mj.observation_manager.compute_group("actor")[0].numpy()
+    obs0 = mj.observation_manager.compute_group("actor")[0].cpu().numpy()
     if isinstance(cpu, LegReachEnvV0 | LegWalkEnvV0 | ModularTaskEnv):
         expected = cpu._obs_dict_to_vec(cpu._get_obs_dict(cpu._accessor))
     else:
@@ -301,12 +315,14 @@ def test_one_step_parity(env_id: str) -> None:
             cpu.action_space.shape,
         ).astype(np.float32)
         cpu_obs, cpu_rew, cpu_term, _, cpu_info = cpu.step(action)
-        mj_obs, mj_rew, mj_term, mj_trunc, _ = mj.step(torch.as_tensor(action[None]))
+        mj_obs, mj_rew, mj_term, mj_trunc, _ = mj.step(
+            torch.as_tensor(action[None], device=device)
+        )
         assert not bool(mj_trunc[0])
         assert bool(mj_term[0]) == cpu_term
         if cpu_term:
             break
-        _assert_obs_close(mj, mj_obs["actor"][0].numpy(), cpu_obs, obs_atol)
+        _assert_obs_close(mj, mj_obs["actor"][0].cpu().numpy(), cpu_obs, obs_atol)
         np.testing.assert_allclose(float(mj_rew[0]), cpu_rew, atol=rew_atol)
         values = dict(mj.metrics_manager.get_active_iterable_terms(0))
         assert bool(values["success"][0]) == bool(cpu_info["solved"])

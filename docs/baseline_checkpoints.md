@@ -5,7 +5,7 @@ With the bodies of `myo_sim` 0.3 most of them cannot be loaded, because observat
 motor finger, finger, elbow and OSL tasks and of the MuscleMimic bodies stay valid. The tasks on the new bodies get their own baselines
 as `-v1`; the state is in [the release checklist](proposals/myo-sim-0.3-release.md).
 
-**Hand pose and reach.** The hand with compliant tendons has 33 position coordinates and 50 actions. Pose error still scores the same 23 named joints. The target and random reset distributions change. Retrain these policies for this hand. The 39 action policies require the original `myo_sim` 0.2.5 hand.
+**Hand pose and reach.** The hand with compliant tendons has 33 position coordinates and 50 actions. Pose error still scores the same 23 named joints. This hand uses the provider’s default friction cone and impedance ratio on CPU and mjlab. The target and random reset distributions change. Retrain these policies for this hand. The 39 action policies require the original `myo_sim` 0.2.5 hand.
 
 Random reach on the composed hand samples the full reachable workspace within the termination distance. A custom target box restricts the sampled postures for all fingertips together. Fixed reach uses the closest sampled posture to the requested points.
 
