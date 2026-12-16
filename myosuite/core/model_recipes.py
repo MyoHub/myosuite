@@ -298,7 +298,7 @@ def _calibrate_compose_hand_root(spec: mujoco.MjSpec) -> mujoco.MjSpec:
 
 
 def _hand_builder(*, use_fragment: bool = False) -> ModelBuilder:
-    """Pose and reach need the public hand fragment with its muscle records."""
+    """Build a hand, preserving muscle records when using the public fragment."""
     p = None if use_fragment else _myohand_r_path()
     if p is not None:
         return ModelBuilder.from_xml_file(p)
@@ -366,7 +366,7 @@ def _legacy_hand_builder() -> ModelBuilder:
 @model_recipe("hand_standard")
 def _hand_standard(b: ModelBuilder) -> ModelBuilder:
     """Standard myohand model — from myohand_r.xml, compose pipeline, or static fallback."""
-    return _hand_builder()
+    return _hand_builder(use_fragment=_HAS_V1_PLANT)
 
 
 def _add_pose_props(spec: mujoco.MjSpec) -> mujoco.MjSpec:
@@ -392,6 +392,11 @@ def _add_pose_props(spec: mujoco.MjSpec) -> mujoco.MjSpec:
 def _hand_pose(b: ModelBuilder) -> ModelBuilder:
     """myohand_r + fingertip target sites for pose-tracking tasks."""
     return _hand_builder(use_fragment=True).apply_transform(_add_pose_props)
+
+
+def _object_hand_builder() -> ModelBuilder:
+    """Keep the published contact policies' joint order on the original hand."""
+    return _hand_builder(use_fragment=True) if _HAS_V1_PLANT else _legacy_hand_builder()
 
 
 @model_recipe("hand_keyturn")
@@ -456,7 +461,7 @@ def _hand_keyturn(b: ModelBuilder) -> ModelBuilder:
 
         return spec
 
-    return _legacy_hand_builder().apply_transform(_add_key)
+    return _object_hand_builder().apply_transform(_add_key)
 
 
 @model_recipe("hand_hold")
@@ -493,7 +498,7 @@ def _hand_hold(b: ModelBuilder) -> ModelBuilder:
 
         return spec
 
-    return _legacy_hand_builder().apply_transform(_add_hold_props)
+    return _object_hand_builder().apply_transform(_add_hold_props)
 
 
 def _add_pen_props(spec: mujoco.MjSpec) -> mujoco.MjSpec:
@@ -658,8 +663,8 @@ def _add_pen_props(spec: mujoco.MjSpec) -> mujoco.MjSpec:
 
 @model_recipe("hand_pen")
 def _hand_pen(b: ModelBuilder) -> ModelBuilder:
-    """Legacy hand seed + pen object and target built through MjSpec."""
-    return _legacy_hand_builder().apply_transform(_add_pen_props)
+    """Hand with the pen object and target built through MjSpec."""
+    return _object_hand_builder().apply_transform(_add_pen_props)
 
 
 def _add_sar_props(spec: mujoco.MjSpec) -> mujoco.MjSpec:
@@ -788,7 +793,7 @@ def _add_sar_props(spec: mujoco.MjSpec) -> mujoco.MjSpec:
 @model_recipe("hand_sar")
 def _hand_sar(b: ModelBuilder) -> ModelBuilder:
     """myohand_r + reorientation object + target body for SAR tasks."""
-    return _hand_builder().apply_transform(_add_sar_props)
+    return _hand_builder(use_fragment=_HAS_V1_PLANT).apply_transform(_add_sar_props)
 
 
 @model_recipe("walk_standard")

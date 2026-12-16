@@ -2,7 +2,7 @@
 #
 # This source code is licensed under the Apache 2 license found in the
 # LICENSE file in the root directory of this source tree.
-"""Parametrised smoke suite for leg and full-body envs on ``myo_sim`` 0.3."""
+"""Smoke tests for walking, full-body and hand tasks on ``myo_sim`` 0.3."""
 
 from __future__ import annotations
 
@@ -72,9 +72,24 @@ def _is_done(term: Any, trunc: Any) -> bool:
     return bool(term) or bool(trunc)
 
 
-# Leg and full-body envs covered on myo_sim 0.3 (hand, arm, torso, reduced
-# elbow/finger, and v0-pinned challenge envs are tracked separately).
+_HAND_OBJECT_IDS = [
+    f"myo{prefix}Hand{task}-v0"
+    for task in (
+        "KeyTurnFixed",
+        "KeyTurnRandom",
+        "ObjHoldFixed",
+        "ObjHoldRandom",
+        "PenTwirlFixed",
+        "PenTwirlRandom",
+        "Reorient8",
+        "Reorient100",
+        "ReorientID",
+        "ReorientOOD",
+    )
+    for prefix in ("", "Fati", "Reaf", "Sarc")
+]
 _SMOKE_CASES = [
+    *(pytest.param(env_id, True, {}, id=env_id) for env_id in _HAND_OBJECT_IDS),
     pytest.param("myoLegWalk-v0", True, {}, id="myoLegWalk-v0"),
     pytest.param("myoSarcLegWalk-v0", True, {}, id="myoSarcLegWalk-v0"),
     pytest.param("myoFatiLegWalk-v0", True, {}, id="myoFatiLegWalk-v0"),

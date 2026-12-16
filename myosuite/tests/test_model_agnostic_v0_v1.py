@@ -92,15 +92,23 @@ def _subject_mass(model: mujoco.MjModel) -> float:
         "myoChallengeBaodingP1-v1",
         "myoChallengeBimanual-v0",
         "myoChallengeDieReorientP1-v0",
-        "myoHandKeyTurnFixed-v0",
-        "myoHandObjHoldFixed-v0",
-        "myoHandPenTwirlFixed-v0",
     ],
 )
-def test_tasks_on_the_old_hand_raise(env_id: str) -> None:
+def test_challenge_tasks_on_the_old_hand_raise(env_id: str) -> None:
     """They would run, and old policies would load, on a hand without its muscles."""
     with pytest.raises(ValueError, match="hand of myo_sim 0.2"):
         make_env(env_id)
+
+
+@pytest.mark.skipif(not _has_v1_myo_sim(), reason="Requires myo_sim >= 0.3.0")
+def test_old_hand_without_muscle_records_raises() -> None:
+    """The bundled legacy seed cannot stand in for a composed hand."""
+    from myosuite.core.model_recipes import _legacy_hand_builder
+    from myosuite.physics.compliant_plant import check_muscle_model
+
+    model, _ = _legacy_hand_builder().build()
+    with pytest.raises(ValueError, match="hand of myo_sim 0.2"):
+        check_muscle_model(model)
 
 
 @pytest.mark.skipif(not _has_v1_myo_sim(), reason="Requires myo_sim >= 0.3.0")

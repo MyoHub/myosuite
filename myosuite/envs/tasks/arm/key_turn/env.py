@@ -15,6 +15,7 @@ from gymnasium.utils import EzPickle
 
 from myosuite.core.model_builder import ModelBuilder, build_from_recipe
 from myosuite.envs.gymnasium_env import CpuEnvAccessor, MyoGymnasiumEnv
+from myosuite.envs.tasks.hand.targets import manipulation_start
 from myosuite.envs.tasks.suites.muscle_mixin import MuscleActionMixin
 
 
@@ -98,7 +99,7 @@ class KeyTurnEnvV0(MuscleActionMixin, MyoGymnasiumEnv, EzPickle):
         else:
             self.model, self._mj_spec = ModelBuilder.from_xml_file(model_path).build()
         self.data = mujoco.MjData(self.model)
-        self._name_sfx = "" if model_recipe == "hand_keyturn" else "_r"
+        self._name_sfx, self._init_qpos = manipulation_start(self.model, palm_up=False)
         self._ctrl_dt = float(self.model.opt.timestep * frame_skip)
 
         # ── Muscle actuators (action-pipeline stages come from wrappers)
@@ -129,10 +130,6 @@ class KeyTurnEnvV0(MuscleActionMixin, MyoGymnasiumEnv, EzPickle):
         self.action_space = self._build_normalized_action_space(normalize_act)
 
         # ── Initial state ──────────────────────────────────────────────────
-        # Old code sets init_qpos[:-1] *= 0 → all hand joints to 0 (open hand)
-        init_qpos = self.data.qpos.ravel().copy()
-        init_qpos[:-1] = 0.0
-        self._init_qpos = init_qpos
         self._init_qvel = self.data.qvel.ravel().copy()
 
         import gymnasium

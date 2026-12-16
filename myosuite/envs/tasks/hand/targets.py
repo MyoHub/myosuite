@@ -15,6 +15,18 @@ from myosuite.core.reach_workspace import site_positions
 from myosuite.physics.joint_coupling import JointCouplings, project_joint_couplings
 
 
+def manipulation_start(
+    model: mujoco.MjModel, *, palm_up: bool = True
+) -> tuple[str, np.ndarray]:
+    """Return the hand name suffix and neutral pose with the object at its start."""
+    joint = mujoco.mj_name2id(model, mujoco.mjtObj.mjOBJ_JOINT, "pro_sup_r")
+    suffix = "_r" if joint >= 0 else ""
+    qpos = model.qpos0.copy()
+    if palm_up:
+        qpos[model.joint(f"pro_sup{suffix}").qposadr[0]] = -1.5
+    return suffix, qpos
+
+
 def ordered_hand_ranges(
     ranges: Mapping[str, tuple[float, float]],
 ) -> dict[str, tuple[float, float]]:

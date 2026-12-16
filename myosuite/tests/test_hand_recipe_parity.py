@@ -247,8 +247,8 @@ def test_hand_env_reset_and_step(env_id):
         ("myoHandPenTwirlFixed-v0", "hand_pen", (41, 106, 334)),
     ],
 )
-def test_legacy_hand_task_recipe_compatibility(env_id, recipe, expected_counts):
-    """Public contact-hand IDs retain release-era recipe semantics.
+def test_hand_task_recipe_compatibility(env_id, recipe, expected_counts, ref_model):
+    """The composed hand retains provider ordering and the old hand retains NPG ordering.
 
     The composed ``hand_*`` recipes swap ``cmc_flexion`` / ``cmc_abduction``
     relative to the release-era hand. Public NPG baselines require the legacy
@@ -256,6 +256,7 @@ def test_legacy_hand_task_recipe_compatibility(env_id, recipe, expected_counts):
     """
     import myosuite  # noqa: F401 — registers envs
     from myosuite.core.model_builder import build_from_recipe
+    from myosuite.physics.compliant_plant import has_dgf_actuators
 
     recipe_model, _ = build_from_recipe(recipe)
     env = make_env(env_id)
@@ -263,6 +264,14 @@ def test_legacy_hand_task_recipe_compatibility(env_id, recipe, expected_counts):
         names = [
             env.unwrapped.model.joint(i).name for i in range(env.unwrapped.model.njnt)
         ]
+        if has_dgf_actuators(ref_model):
+            assert names[: ref_model.njnt] == [
+                ref_model.joint(i).name for i in range(ref_model.njnt)
+            ]
+            np.testing.assert_array_equal(
+                recipe_model.actuator_user, ref_model.actuator_user
+            )
+            return
         cmc = [n for n in names if "cmc" in n]
         assert cmc[:2] == [
             "cmc_abduction",

@@ -1,5 +1,7 @@
 # Release checklist: MyoSuite with the bodies of myo_sim 0.3
 
+**Hand task update.** The task inventory and checkpoint notes below describe the earlier experimental branch. With the composed hand, key turn, object hold, pen twirl and hand reorientation use 50 actions and require separate policies. Die reorientation, Baoding and bimanual Challenge tasks still require the original hand. See the [checkpoint notes](../baseline_checkpoints.md).
+
 This branch (`myosim_v1_experimental`) runs MyoSuite 3.2 tasks on the bodies of `myo_sim` 0.3. They have other
 joints and muscles, and their own muscle model: De Groote-Fregly curves, elastic tendons for part of the muscles. The main
 3.2.0 release stays on `myo_sim` 0.2.

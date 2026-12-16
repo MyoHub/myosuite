@@ -13,6 +13,7 @@ from pathlib import Path
 import numpy as np
 import pytest
 from myosuite import make_env
+from myosuite.physics.compliant_plant import _has_later_myo_sim, has_dgf_actuators
 
 
 pytestmark = pytest.mark.tier1
@@ -408,8 +409,9 @@ def test_attach_spec_hand_from_arm():
     assert isinstance(hand_spec, mujoco.MjSpec)
     model, _ = ModelBuilder().attach_spec(hand_spec, name="hand").build()
     assert isinstance(model, mujoco.MjModel)
-    # MyoHand: 23 joints driven by 39 muscles, including the finger joints.
-    assert (model.njnt, model.nu) == (23, 39)
+    assert (model.njnt, model.nu) == (
+        (23, 39) if not _has_later_myo_sim() else (33, 50)
+    )
     joint_names = {
         mujoco.mj_id2name(model, mujoco.mjtObj.mjOBJ_JOINT, i)
         for i in range(model.njnt)
@@ -456,6 +458,10 @@ def test_hand_standard_numerically_equivalent_to_myo_sim_main():
 
     assert _joint_names(m_recipe) == _joint_names(m_ref), "joint names diverge"
     assert _actuator_names(m_recipe) == _actuator_names(m_ref), "actuator names diverge"
+    if _has_later_myo_sim():
+        assert has_dgf_actuators(m_recipe)
+        assert m_recipe.nuserdata == m_ref.nuserdata > 0
+        np.testing.assert_array_equal(m_recipe.actuator_user, m_ref.actuator_user)
 
     # Joint range equivalence (order-independent via name lookup).
     for jnt_id in range(m_recipe.njnt):
@@ -482,8 +488,10 @@ def test_attach_fragment_hand_routes_through_compose():
     from myosuite.core.model_builder import ModelBuilder
 
     model, _ = ModelBuilder().attach_fragment("hand").build()
-    assert model.njnt == 23
-    assert model.nu == 39
+    assert (model.njnt, model.nu) == (
+        (23, 39) if not _has_later_myo_sim() else (33, 50)
+    )
+    assert has_dgf_actuators(model) == _has_later_myo_sim()
     joint_names = [
         mujoco.mj_id2name(model, mujoco.mjtObj.mjOBJ_JOINT, i)
         for i in range(model.njnt)
@@ -520,11 +528,9 @@ def test_model_builder_from_xml_string_and_from_spec():
     assert model2.nsite >= 1
 
 
-def test_legacy_hand_recipes_compile_without_wrapper_xml():
-    """Contact-hand recipes seed from shared assets via in-memory MjSpec."""
-    from pathlib import Path
-
-    import myosuite.core.model_recipes  # noqa: F401
+def test_hand_recipes_compile_without_wrapper_xml() -> None:
+    """Contact tasks keep legacy policy ordering or use the provider's muscle records."""
+    import myo_sim
     from myosuite.core.model_builder import build_from_recipe
 
     wrapper = (
@@ -536,12 +542,29 @@ def test_legacy_hand_recipes_compile_without_wrapper_xml():
     )
     assert not wrapper.exists(), "legacy wrapper XML must not ship"
 
-    for recipe, counts in (
-        ("hand_keyturn", (40, 101, 330)),
-        ("hand_hold", (40, 99, 330)),
-        ("hand_pen", (41, 106, 334)),
+    hand = (
+        None
+        if not _has_later_myo_sim()
+        else myo_sim.FRAGMENT_SPEC_BUILDERS["hand"]().compile()
+    )
+    for recipe, counts, added in (
+        ("hand_keyturn", (40, 101, 330), (1, 3, 2)),
+        ("hand_hold", (40, 99, 330), (1, 1, 2)),
+        ("hand_pen", (41, 106, 334), (2, 8, 6)),
     ):
         model, _ = build_from_recipe(recipe)
+        if hand is not None:
+            assert (
+                model.nbody - hand.nbody,
+                model.ngeom - hand.ngeom,
+                model.nsite - hand.nsite,
+            ) == added
+            assert [model.joint(i).name for i in range(hand.njnt)] == [
+                hand.joint(i).name for i in range(hand.njnt)
+            ]
+            np.testing.assert_array_equal(model.actuator_user, hand.actuator_user)
+            assert has_dgf_actuators(model)
+            continue
         assert (model.nbody, model.ngeom, model.nsite) == counts
         names = [model.joint(i).name for i in range(model.njnt)]
         cmc = [n for n in names if "cmc" in n]

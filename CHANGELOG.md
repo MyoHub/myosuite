@@ -43,6 +43,8 @@ Changes since **v3.1.0** (2026-11-11).
 
 ### Fixed
 
+* Key turn, object hold, pen twirl and hand reorientation use the composed hand and its muscle records with myo_sim 0.3. The original hand remains available with myo_sim 0.2.5.
+
 * `myoMimic-v0` clips from `$MYOSUITE_MIMIC_DATASET` fall back like the local cache: without a
   `<model>/<myo_sim version>` folder, the dataset's first `<model>/*` folder whose clips carry the installed body's
   kinematic fingerprint is downloaded (`download_retargeted_clips(..., fingerprint, probe)`), so a myo_sim release

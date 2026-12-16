@@ -1,5 +1,7 @@
 # Default-run policies (mjlab / RSL-RL)
 
+**Hand manipulation.** Key turn, object hold, pen twirl and hand reorientation use 50 actions with the composed hand in `myo_sim` 0.3. The joint order and observation dimensions also change. Replay policies trained with 39 actions using `myo_sim` 0.2.5. Train separate policies for the composed hand.
+
 **Outdated with `myo_sim` 0.3 (this experimental branch):** every baseline below was trained on the bodies of `myo_sim` 0.2.
 With the bodies of `myo_sim` 0.3 most of them cannot be loaded, because observations and actions have other sizes. Only those of the
 motor finger, finger, elbow and OSL tasks and of the MuscleMimic bodies stay valid. The tasks on the new bodies get their own baselines

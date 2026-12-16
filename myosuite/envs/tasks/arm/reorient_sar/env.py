@@ -16,6 +16,7 @@ from gymnasium.utils import EzPickle
 
 from myosuite.core.model_builder import ModelBuilder, build_from_recipe
 from myosuite.envs.gymnasium_env import CpuEnvAccessor, MyoGymnasiumEnv
+from myosuite.envs.tasks.hand.targets import manipulation_start
 from myosuite.envs.tasks.suites.muscle_mixin import MuscleActionMixin
 from myosuite.envs.tasks.arm.reorient_sar.reorient_sar_geometries import (
     sample_geometry_8,
@@ -89,10 +90,9 @@ class ReorientSAREnvV0(MuscleActionMixin, MyoGymnasiumEnv, EzPickle):
         model_recipe = kwargs.pop("model_recipe", None)
         if model_recipe is not None:
             self.model, self._mj_spec = build_from_recipe(model_recipe)
-            self._name_sfx = "_r"
         else:
             self.model, self._mj_spec = ModelBuilder.from_xml_file(model_path).build()
-            self._name_sfx = ""
+        self._name_sfx, self._init_qpos = manipulation_start(self.model)
         self.data = mujoco.MjData(self.model)
         self._ctrl_dt = float(self.model.opt.timestep * frame_skip)
         self.normalize_act = normalize_act
@@ -133,11 +133,6 @@ class ReorientSAREnvV0(MuscleActionMixin, MyoGymnasiumEnv, EzPickle):
         self.rwd_keys_wt = dict(self.DEFAULT_RWD_KEYS_AND_WEIGHTS)
 
         mujoco.mj_resetData(self.model, self.data)
-        self._init_qpos = self.data.qpos.copy()
-        self._init_qpos[:-6] *= 0
-        # Palm up, as in the legacy env (its qpos[0]): the object rests on it.
-        pro_sup = self.model.joint(f"pro_sup{sfx}").id
-        self._init_qpos[self.model.jnt_qposadr[pro_sup]] = -1.5
         self._init_qvel = np.zeros(self.model.nv, dtype=np.float64)
 
         gym.Env.reset(self, seed=seed)
