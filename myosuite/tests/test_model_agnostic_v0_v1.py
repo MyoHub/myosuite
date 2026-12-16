@@ -829,7 +829,7 @@ def test_mjlab_v1_config_construction_and_cpu_warp_execution() -> None:
 DIRECT_STEPS = {
     "myosuite/physics/compliant_plant.py": "CpuPhysics",
     "myosuite/envs/gymnasium_env.py": "MyoGymnasiumEnv, for bodies without the new muscles",
-    "myosuite/biomechanics/computed_muscle_control.py": "raises for the new muscles",
+    "myosuite/biomechanics/computed_muscle_control.py": "native step for models without DGF",
     "myosuite/biomechanics/hoi_retarget.py": "a hand with servos, no muscles",
     "myosuite/envs/tasks/suites/edits.py": "reads moment arms only",
     "myosuite/integrations/musclemimic/terrain_policy.py": "body of musclemimic_models",

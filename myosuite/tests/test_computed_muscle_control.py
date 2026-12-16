@@ -16,18 +16,24 @@ import numpy as np
 import pytest
 
 from myosuite import make_env
-from myosuite.core.model_builder import ModelBuilder, build_from_recipe
-from myosuite.envs.tasks.suites.edits import edit_fn_arm_reaching
 from myosuite.biomechanics.computed_muscle_control import (
     ComputedMuscleControl,
     ComputedMuscleControlConfig,
     computed_muscle_control,
 )
 from myosuite.biomechanics.inverse_dynamics import clip_kinematics
-from myosuite.physics.joint_coupling import JointCouplings, project_joint_couplings
 from myosuite.biomechanics.static_optimization import StaticOptimizationConfig
+from myosuite.core.model_builder import ModelBuilder, build_from_recipe
+from myosuite.envs.tasks.suites.edits import edit_fn_arm_reaching
+from myosuite.physics.compliant_plant import CpuPhysics
+from myosuite.physics.joint_coupling import JointCouplings, project_joint_couplings
+from myosuite.tests.support.elbow import HAS_REDUCED_ELBOW, elbow_model
 
 pytestmark = pytest.mark.tier1
+_legacy_elbow = pytest.mark.skipif(
+    HAS_REDUCED_ELBOW,
+    reason="The shoulder hinge and rigid elbow muscle response require myo_sim 0.2.5.",
+)
 
 
 def _reaching_motion(model: mujoco.MjModel, rate: float, duration: float) -> np.ndarray:
@@ -86,6 +92,14 @@ _FILTERS = """
 
 
 def _elbow(dofs: int, forearm_scale: float = 1.0) -> mujoco.MjModel:
+    if dofs == 1 and HAS_REDUCED_ELBOW:
+        model = elbow_model()
+        if forearm_scale != 1.0:
+            forearm = model.body_weldid == model.jnt_bodyid[0]
+            model.body_mass[forearm] *= forearm_scale
+            model.body_inertia[forearm] *= forearm_scale
+            mujoco.mj_setConst(model, mujoco.MjData(model))
+        return model
     rel = f"legacy/elbow/myoelbow_{dofs}dof6muscles.xml"
     model = ModelBuilder.from_xml_file(myo_sim.get_path(rel)).build()[0]
     body = model.body("r_ulna_radius_hand").id
@@ -106,8 +120,8 @@ def _record(
     for i in range(round(seconds / model.opt.timestep) + 1):
         if i % every == 0:
             mujoco.mj_forward(model, data)
-            for k in rec:
-                rec[k].append(getattr(data, k).copy())
+            for k, values in rec.items():
+                values.append(getattr(data, k).copy())
         data.ctrl[:] = ctrl(data.time)
         mujoco.mj_step(model, data)
     return {k: np.array(v) for k, v in rec.items()}
@@ -133,6 +147,7 @@ def _simulated_motion(model: mujoco.MjModel, every: int) -> dict[str, np.ndarray
     )
 
 
+@_legacy_elbow
 @pytest.mark.parametrize(("every", "tolerance_deg"), [(1, 0.1), (5, 0.4)])
 def test_tracks_a_forward_simulated_elbow_motion(
     every: int, tolerance_deg: float
@@ -174,6 +189,9 @@ def test_standing_leg_on_estimated_ground_reactions() -> None:
         optimization=StaticOptimizationConfig(contact_forces=True)
     )
     res = computed_muscle_control(model, qpos, zero, zero, 0.01, config=config)
+    assert (res.optimization.status == "solved").all()
+    if res.unmet_root_load is not None:
+        np.testing.assert_allclose(res.unmet_root_load, 0, atol=1e-6)
     weight = model.body_mass.sum() * np.linalg.norm(model.opt.gravity)
     assert np.abs(res.tracking_error[:, :3]).max() < 1.5e-4  # m
     assert np.degrees(np.abs(res.tracking_error[:, 3:])).max() < 0.1
@@ -199,6 +217,7 @@ def test_free_falling_body_needs_no_residuals() -> None:
     assert np.abs(res.optimization.reserve[:, :6]).max() < 0.6  # N, N m
 
 
+@_legacy_elbow
 @pytest.mark.parametrize("actearly", [False, True])
 def test_optimised_activations_are_reached(actearly: bool) -> None:
     """With one physics step per control step every target is reached and realised."""
@@ -247,16 +266,19 @@ def test_any_activation_dynamics_is_inverted_exactly(
     model = make()
     data = mujoco.MjData(model)
     data.qpos[0] = 1.0
-    mujoco.mj_forward(model, data)
     cmc, zero = ComputedMuscleControl(model), np.zeros(1)
+    replay_model = copy.deepcopy(model)
+    replay_model.opt.disableflags |= int(mujoco.mjtDisableBit.mjDSBL_CONTACT)
+    physics = CpuPhysics(replay_model)
+    physics.forward(data)
     stateful = np.flatnonzero(model.actuator_actadr >= 0)
     actadr = model.actuator_actadr[stateful]
     early = model.actuator_actearly[stateful] != 0
     lo, hi = model.actuator_ctrlrange[stateful].T
     reached = 0
     for k in range(40):
-        replay = mujoco.MjData(cmc.sim_model)
-        mujoco.mj_copyData(replay, cmc.sim_model, data)
+        replay = mujoco.MjData(replay_model)
+        mujoco.mj_copyData(replay, replay_model, data)
         target = np.array([1.0 + 0.3 * np.sin(0.2 * k)])
         step = cmc.step(data, target, zero, zero, n_substeps=5)
         replay.ctrl[:] = step.excitation
@@ -264,7 +286,7 @@ def test_any_activation_dynamics_is_inverted_exactly(
         mean = np.zeros(len(stateful))
         for _ in range(5):
             mean += np.where(early, 0.0, replay.act[actadr]) / 5
-            mujoco.mj_step(cmc.sim_model, replay)
+            physics.step(replay)
             mean += np.where(early, replay.act[actadr], 0.0) / 5
         u = step.excitation[stateful]
         free = (u > lo + 1e-9) & (u < hi - 1e-9)
@@ -320,6 +342,7 @@ def test_reserves_carry_what_the_muscles_cannot() -> None:
     assert np.degrees(np.abs(lost.tracking_error)).max() > 30.0
 
 
+@_legacy_elbow
 def test_applied_loads_are_known_and_kept() -> None:
     """A 2 kg weight in the hand and a joint torque: held, and left in place."""
     model = _elbow(1)
@@ -434,6 +457,7 @@ def test_rejects_unsupported_set_ups() -> None:
         cmc.step(data, zero, zero, zero, max_activation=np.nan)
 
 
+@_legacy_elbow
 @pytest.mark.parametrize("actearly", [False, True])
 def test_one_physics_step_realises_the_requested_acceleration(actearly: bool) -> None:
     """1-DoF elbow at 90 deg, one 2 ms step towards ``qpos + 0.01``: the realised

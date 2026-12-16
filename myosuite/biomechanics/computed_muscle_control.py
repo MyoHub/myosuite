@@ -9,8 +9,8 @@ Every control step from ``t`` to ``t + T`` (Thelen, Anderson & Delp 2003):
 
 1. ``qacc* = qacc_ref + kv (qvel_ref - qvel) + kp (qpos_ref - qpos)``: the errors at
    ``t`` and, as feedforward, the reference's mean acceleration over the step.
-2. :class:`~myosuite.biomechanics.static_optimization.StaticOptimizer` solves the state
-   for ``qacc*``. The simulation's ``qfrc_applied`` / ``xfrc_applied`` are known
+2. For MuJoCo muscles, :class:`~myosuite.biomechanics.static_optimization.StaticOptimizer`
+   solves for ``qacc*``. The simulation's ``qfrc_applied`` / ``xfrc_applied`` are known
    loads; each actuator is bounded by the activations its dynamics can reach
    within the step (as OpenSim bounds excitations); velocity-dependent forces
    (force-velocity, joint damping) are taken at the velocity that delivers
@@ -20,7 +20,16 @@ Every control step from ``t`` to ``t + T`` (Thelen, Anderson & Delp 2003):
    ``dyntype``, ``tausmooth`` included). For actuators without ``actearly``, a
    second solve holds their actual pre-update mean activations fixed so the step
    still realises ``qacc*``.
-4. The simulation advances with them and, as in OpenSim, with the reserves and
+4. For De Groote and Fregly muscles, each trial simulates the current activation
+   and tendon state. For free roots with contact estimation, the solver first
+   minimizes unmet load on touching surfaces, then minimizes equilibrium effort.
+   When reserves are enabled, it uses these bounded equilibrium excitations
+   and fits a constant correction by forward simulation. At a joint limit it
+   can reduce excitation toward zero to recover a feasible velocity target.
+   For fixed bases, unestimated support or disabled reserves, shooting fits
+   terminal activation and acceleration error scaled by the simulated reserve
+   response. All applied reserves are reported.
+5. The simulation advances with them and, as in OpenSim, with the reserves and
    residuals applied. It has no contacts: the optimization's estimated contact
    forces (``contact_forces=True``) are applied instead, as OpenSim applies
    measured ground reactions. MuJoCo enforces the couplings and joint limits.
@@ -90,8 +99,17 @@ class ComputedMuscleControlResult:
         tracking_error: ``(..., nv)`` reference minus simulated position at the start
             of the step, the error the feedback corrects.
         qacc_desired: ``(..., nv)`` desired accelerations ``qacc*``.
-        optimization: Static optimization of the step: the mean activations it aims
-            at, reserves, constraint and contact forces.
+        optimization: Mean activations, reserves, constraint and contact forces.
+            For DGF muscles the forces and joint torques are substep means from
+            the simulated trajectory. The primal residual is the maximum absolute
+            acceleration error on independent coordinates. The dual residual
+            measures first order optimality. Iterations count SciPy objective
+            evaluations excluding finite differences.
+        unmet_root_load: Minimum unmet generalized load after external forces
+            and estimated support for DGF muscles, before forward corrections.
+            Shape is ``(..., nfree, 6)`` in model order. Each row contains world
+            force [N] and body torque [N m]. Failed estimates give NaN.
+            The field is None when contact estimation is off or inapplicable.
     """
 
     excitation: np.ndarray
@@ -101,6 +119,7 @@ class ComputedMuscleControlResult:
     tracking_error: np.ndarray
     qacc_desired: np.ndarray
     optimization: StaticOptimizationResult
+    unmet_root_load: np.ndarray | None = None
 
 
 class ComputedMuscleControl:
@@ -124,7 +143,6 @@ class ComputedMuscleControl:
             config: Gains and settings (defaults if ``None``).
 
         Raises:
-            NotImplementedError: If the model has De Groote and Fregly muscle records.
             ValueError: If *model* does not use ``mjINT_EULER``, has an actuator
                 with activation state and no ``ctrlrange`` (other than a muscle),
                 or is rejected by :class:`~myosuite.biomechanics.static_optimization.StaticOptimizer`.
@@ -134,22 +152,36 @@ class ComputedMuscleControl:
             raise ValueError(
                 f"ComputedMuscleControl requires mjINT_EULER, got {integrator}"
             )
-        if has_dgf_actuators(model):
-            raise NotImplementedError(
-                "Computed muscle control does not support the muscle model of myo_sim 0.3 yet."
-            )
         self.model, self.config = model, config or ComputedMuscleControlConfig()
         # No contacts in the simulation: the estimated ones are applied (as OpenSim
         # applies measured ground reactions to a model without contacts).
         self.sim_model = copy.deepcopy(model)
         self.sim_model.opt.disableflags |= int(mujoco.mjtDisableBit.mjDSBL_CONTACT)
         self.optimizer = StaticOptimizer(model, self.config.optimization)
+        self._plant = None
+        if has_dgf_actuators(model):
+            from myo_sim.compliant import CompliantTendons
+
+            from myosuite.physics.joint_coupling import JointCouplings
+
+            self._plant = CompliantTendons(self.sim_model, install=True)
+            couplings = JointCouplings.from_model(model)
+            self._independent = np.ones(model.nv, dtype=bool)
+            self._independent[couplings.dep_dof] = False
+            self._independent[couplings.locked_dof] = False
+        self._balance_root = (
+            self._plant is not None
+            and self.optimizer.config.contact_forces
+            and self.optimizer._root.size > 0
+        )
         self._stateful = idx = np.flatnonzero(model.actuator_actadr >= 0)
         self._actadr = model.actuator_actadr[idx]
         self._early = self.sim_model.actuator_actearly[idx] != 0
         self._lag_optimizer = (
             self.optimizer
-            if self._early.all() or not self.config.optimization.contact_forces
+            if self._plant is not None
+            or self._early.all()
+            or not self.config.optimization.contact_forces
             else StaticOptimizer(
                 model, replace(self.optimizer.config, contact_forces=False)
             )
@@ -207,12 +239,31 @@ class ComputedMuscleControl:
         Returns:
             The static optimization of the state.
         """
-        data.qpos[:], data.qvel[:] = qpos, qvel
-        mujoco.mj_forward(self.sim_model, data)
-        res = self.optimizer.solve(qpos, qvel, qacc, self._known_loads(data))
-        data.ctrl[:] = res.activation
-        data.act[self._actadr] = res.activation[self._stateful]
-        mujoco.mj_forward(self.sim_model, data)
+        state = data
+        if self._plant is not None:
+            state = mujoco.MjData(self.sim_model)
+            mujoco.mj_copyData(state, self.sim_model, data)
+        state.qpos[:], state.qvel[:] = qpos, qvel
+        mujoco.mj_forward(self.sim_model, state)
+        res = self.optimizer.solve(
+            qpos,
+            qvel,
+            qacc,
+            self._known_loads(state),
+            balance_root=self._balance_root,
+        )
+        if self._plant is not None and not np.isfinite(res.activation).all():
+            return res
+        state.ctrl[:] = res.activation
+        state.act[self._actadr] = res.activation[self._stateful]
+        if self._plant is None:
+            mujoco.mj_forward(self.sim_model, data)
+        else:
+            from myo_sim import compliant
+
+            self._plant.equilibrate(self.sim_model, state)
+            compliant.forward(self.sim_model, state, self._plant)
+            mujoco.mj_copyData(data, self.sim_model, state)
         return res
 
     def _known_loads(self, data: mujoco.MjData) -> np.ndarray:
@@ -247,6 +298,7 @@ class ComputedMuscleControl:
             data: Forward simulation of the model, forwarded (``mj_forward``) at its
                 state as this method leaves it; advanced in place. Its
                 ``qfrc_applied`` and ``xfrc_applied`` are known loads and are kept.
+                A failed DGF solve with ``on_failure="nan"`` leaves it unchanged.
             qpos_ref: ``(nq,)`` reference positions at ``data.time``, on the joint
                 couplings.
             qvel_ref: ``(nv,)`` reference velocities at ``data.time``.
@@ -323,6 +375,14 @@ class ComputedMuscleControl:
         mujoco.mj_differentiatePos(m, error, 1.0, data.qpos, qpos_ref)
         qacc = qacc_ref + self.kv * (qvel_ref - data.qvel) + self.kp * error
 
+        if self._plant is not None:
+            lower, upper = self._ctrl_lo.copy(), np.minimum(self._ctrl_hi, high)
+            lower[idx] = self._invert(
+                current, self.optimizer._lo[idx], n_substeps, reach_post
+            )
+            upper[idx] = self._invert(current, high[idx], n_substeps, reach_post)
+            return self._shoot(data, error, qacc, n_substeps, lower, upper)
+
         applied = data.qfrc_applied.copy()
         external = self._known_loads(data)
 
@@ -380,6 +440,240 @@ class ComputedMuscleControl:
             tracking_error=error,
             qacc_desired=qacc,
             optimization=res,
+        )
+
+    def _unmet_root_load(self, support: StaticOptimizationResult) -> np.ndarray | None:
+        root = self.optimizer._root
+        if not self._balance_root:
+            return None
+        if str(support.status) != "solved":
+            return np.full((root.size // 6, 6), np.nan)
+        return support.reserve[root].reshape(-1, 6)
+
+    def _shoot(
+        self,
+        data: mujoco.MjData,
+        error: np.ndarray,
+        qacc: np.ndarray,
+        n: int,
+        lower: np.ndarray,
+        upper: np.ndarray,
+    ) -> ComputedMuscleControlResult:
+        """Fit DGF excitations from independent copies of the same physical state."""
+        from myo_sim import compliant
+        from scipy.optimize import approx_fprime, least_squares
+
+        m, start = self.sim_model, self._probe
+        trial = mujoco.MjData(m)
+        cfg = self.optimizer.config
+        mujoco.mj_copyData(start, m, data)
+        mujoco.mj_fwdPosition(m, start)
+        contact = np.zeros((m.nbody, 3))
+        contact_qfrc = np.zeros(m.nv)
+        status = "solved"
+        unmet = None
+        target = start.ctrl
+        fit_support = self._balance_root and self.config.apply_reserves
+        if cfg.contact_forces:
+            support = self.optimizer.solve(
+                start.qpos,
+                start.qvel,
+                qacc,
+                self._known_loads(start),
+                max_activation=upper if self._balance_root else None,
+                min_activation=lower if self._balance_root else None,
+                balance_root=self._balance_root,
+            )
+            if self._balance_root:
+                target = support.activation
+            unmet = self._unmet_root_load(support)
+            contact, contact_qfrc = support.contact_force, support.contact_qfrc
+            status = str(support.status)
+            if not np.isfinite(contact_qfrc).all():
+                return ComputedMuscleControlResult(
+                    support.activation,
+                    support.activation,
+                    data.qpos.copy(),
+                    data.qvel.copy(),
+                    error,
+                    qacc,
+                    support,
+                    unmet,
+                )
+
+        def prepare(ctrl: np.ndarray, reserve: np.ndarray) -> None:
+            mujoco.mj_copyData(trial, m, start)
+            trial.ctrl[:] = ctrl
+            trial.qfrc_applied += contact_qfrc + reserve
+
+        def miss(ctrl: np.ndarray, reserve: np.ndarray, steps: int) -> np.ndarray:
+            prepare(ctrl, reserve)
+            compliant.step(m, trial, self._plant, steps)
+            return (trial.qvel - start.qvel) / (steps * m.opt.timestep) - qacc
+
+        # One step can change activation and pending fiber length before it
+        # changes tendon tension. Look ahead one extra step in that case.
+        horizon = max(2, n)
+        free = upper > lower
+        excitation = np.clip(target, lower, upper)
+        reserve = np.zeros(m.nv)
+        scale = np.asarray(cfg.reserve_optimal_force)
+        independent = self._independent
+        if not np.all(np.isfinite(scale) & (scale > 0)):
+            raise ValueError(
+                "DGF shooting needs finite positive reserve optimal forces"
+            )
+
+        def response(unit: np.ndarray) -> np.ndarray:
+            applied = np.zeros(m.nv)
+            applied[independent] = unit * scale[independent]
+            return miss(excitation, applied, horizon)[independent]
+
+        def objective(u: np.ndarray) -> np.ndarray:
+            excitation[free] = u
+            cost = inverse_response @ miss(excitation, reserve, horizon)[independent]
+            effort = excitation.copy()
+            effort[self._stateful] = trial.act[self._actadr]
+            return np.concatenate((cost, effort))
+
+        def reserve_error(force: np.ndarray) -> np.ndarray:
+            # MuJoCo supplies the reactions of coupled and locked coordinates.
+            reserve[independent] = force
+            return miss(excitation, reserve, n)[independent]
+
+        solves = []
+        if free.any() and not fit_support:
+            # Include damping and constraints over the whole control interval.
+            inverse_response = np.empty((0, 0))
+            if independent.any():
+                jac = approx_fprime(
+                    reserve[independent], response, epsilon=np.cbrt(np.finfo(float).eps)
+                )
+                inverse_response = np.linalg.pinv(np.atleast_2d(jac))
+            lo, hi = lower[free], upper[free]
+            margin = np.minimum((hi - lo) / 4, np.sqrt(cfg.tolerance))
+            fit = least_squares(
+                objective,
+                np.clip(excitation[free], lo + margin, hi - margin),
+                bounds=(lo, hi),
+                ftol=cfg.tolerance,
+                xtol=cfg.tolerance,
+                gtol=cfg.tolerance,
+                max_nfev=cfg.max_iter,
+            )
+            excitation[free] = fit.x
+            solves.append(fit)
+        tolerance = cfg.tolerance * (1 + np.max(np.abs(qacc[independent]), initial=0.0))
+        discarded_evaluations = 0
+        if self.config.apply_reserves and independent.any():
+            stop = max(10 * np.finfo(float).eps, cfg.tolerance**2)
+            epsilon = np.cbrt(np.finfo(float).eps)
+
+            def correct(budget: int) -> Any:
+                initial = np.zeros(independent.sum())
+                if fit_support:
+                    jac = approx_fprime(
+                        initial, reserve_error, epsilon=epsilon * scale[independent]
+                    )
+                    initial = np.linalg.lstsq(
+                        np.atleast_2d(jac), -reserve_error(initial), rcond=None
+                    )[0]
+                    if free.any():
+                        # Share the budget across trials when a limit switches.
+                        budget = min(budget, 2 * (initial.size + 1))
+                return least_squares(
+                    reserve_error,
+                    initial,
+                    ftol=stop,
+                    xtol=stop,
+                    gtol=stop,
+                    max_nfev=budget,
+                )
+
+            correction = correct(cfg.max_iter)
+            if fit_support and free.any():
+                # A limit switch can make the velocity response discontinuous.
+                # Test progressively larger reductions in effort.
+                command = excitation.copy()
+                direction = np.clip(np.zeros(m.nu), lower, upper) - command
+                best = command
+                fraction = epsilon
+                while direction.any() and (
+                    not correction.success or np.max(np.abs(correction.fun)) > tolerance
+                ):
+                    remaining = cfg.max_iter - discarded_evaluations - correction.nfev
+                    if remaining <= 0:
+                        break
+                    excitation[:] = command + fraction * direction
+                    shot = correct(remaining)
+                    if shot.success and (
+                        np.max(np.abs(shot.fun)) <= tolerance
+                        or np.max(np.abs(shot.fun)) < np.max(np.abs(correction.fun))
+                    ):
+                        discarded_evaluations += correction.nfev
+                        correction, best = shot, excitation.copy()
+                    else:
+                        discarded_evaluations += shot.nfev
+                    if fraction == 1:
+                        break
+                    fraction = min(1.0, fraction * 2)
+                excitation[:] = best
+            reserve[independent] = correction.x
+            solves.append(correction)
+
+        prepare(excitation, reserve)
+        mean_act = excitation.copy()
+        mean_act[self._stateful] = 0.0
+        force = np.zeros(m.nu)
+        constraint = contact_qfrc.copy()
+        torque = reserve.copy()
+        for _ in range(n):
+            pre = trial.act[self._actadr]
+            compliant.step(m, trial, self._plant)
+            mean_act[self._stateful] += (
+                np.where(self._early, trial.act[self._actadr], pre) / n
+            )
+            force += trial.actuator_force / n
+            constraint += trial.qfrc_constraint / n
+            torque += trial.qfrc_actuator / n
+        trial.qfrc_applied[:] = data.qfrc_applied
+        compliant.forward(m, trial, self._plant)
+        activation = excitation.copy()
+        activation[self._stateful] = trial.act[self._actadr]
+        achieved = (trial.qvel - data.qvel) / (n * m.opt.timestep)
+        residual = np.max(np.abs(achieved - qacc)[independent], initial=0.0)
+        status = next((s.message for s in solves if not s.success), status)
+        if self.config.apply_reserves and residual > tolerance:
+            status = "reserve acceleration residual above tolerance"
+        result = StaticOptimizationResult(
+            activation=mean_act,
+            actuator_force=force,
+            reserve=reserve,
+            constraint_force=constraint,
+            joint_torque=torque + constraint,
+            status=np.asarray(status),
+            contact_force=contact,
+            contact_qfrc=contact_qfrc,
+            iterations=np.asarray(discarded_evaluations + sum(s.nfev for s in solves)),
+            primal_residual=np.asarray(residual),
+            dual_residual=np.asarray(max((s.optimality for s in solves), default=0.0)),
+        )
+        result = self.optimizer._apply_failure_policy(
+            result, solver_name="DGF shooting"
+        )
+        if np.isfinite(result.activation).all():
+            mujoco.mj_copyData(data, m, trial)
+        else:
+            excitation = activation = result.activation
+        return ComputedMuscleControlResult(
+            excitation=excitation,
+            activation=activation,
+            qpos=data.qpos.copy(),
+            qvel=data.qvel.copy(),
+            tracking_error=error,
+            qacc_desired=qacc,
+            optimization=result,
+            unmet_root_load=unmet,
         )
 
     def _velocity_fraction(self, data: mujoco.MjData, n_substeps: int) -> np.ndarray:
@@ -505,6 +799,9 @@ def _stack(steps: list[Any]) -> Any:
     stacked = {}
     for f in fields(steps[0]):
         values = [getattr(s, f.name) for s in steps]
+        if values[0] is None:
+            stacked[f.name] = None
+            continue
         stacked[f.name] = (
             _stack(values) if is_dataclass(values[0]) else np.stack(values)
         )
@@ -524,7 +821,9 @@ def computed_muscle_control(
     """Track a motion clip with computed muscle control.
 
     The simulation starts at the first frame with the activations of its static
-    optimization and takes one control step per frame interval.
+    optimization and takes one control step per frame interval. With DGF muscles,
+    ``on_failure="nan"`` leaves the remaining states undefined after a failed
+    initialization or step.
 
     Args:
         model: Compiled model; ``dt`` must be a whole number of its physics steps.
@@ -554,10 +853,35 @@ def computed_muscle_control(
     data = mujoco.MjData(model)
     loads = np.zeros((len(qpos), model.nv)) if external_qfrc is None else external_qfrc
     data.qfrc_applied[:] = loads[0]
-    cmc.reset(data, qpos[0], qvel[0], qacc[0])
+    last = cmc.reset(data, qpos[0], qvel[0], qacc[0])
     steps = []
     for t in range(len(qpos) - 1):
+        if cmc._plant is not None and not np.isfinite(last.activation).all():
+            if steps:
+                last = replace(
+                    last,
+                    status=np.asarray("no state after failed solve"),
+                    iterations=np.asarray(0),
+                    primal_residual=np.asarray(np.nan),
+                    dual_residual=np.asarray(np.nan),
+                    joint_torque=np.full(model.nv, np.nan),
+                )
+            missing = np.full(model.nv, np.nan)
+            steps.append(
+                ComputedMuscleControlResult(
+                    last.activation,
+                    last.activation,
+                    np.full(model.nq, np.nan),
+                    missing,
+                    missing,
+                    missing,
+                    last,
+                    cmc._unmet_root_load(last),
+                )
+            )
+            continue
         data.qfrc_applied[:] = loads[t]
         mean_qacc = 0.5 * (qacc[t] + qacc[t + 1])
         steps.append(cmc.step(data, qpos[t], qvel[t], mean_qacc, n_substeps=n_substeps))
+        last = steps[-1].optimization
     return _stack(steps)
