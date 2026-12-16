@@ -145,6 +145,36 @@ def test_distinct_cache_keys_build_distinct_specs() -> None:
     assert with_fingers.njnt > without_fingers.njnt
 
 
+def test_native_welding_requires_the_preview_version(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import myo_sim
+    from myo_sim.build import hand
+
+    from myosuite.integrations.musclemimic import bimanual_model
+
+    prepare = bimanual_model._weld_native_fingers_or_get_legacy_tokens
+    spec = mujoco.MjSpec()
+    for token in bimanual_model.FINGER_JOINT_TOKENS:
+        spec.worldbody.add_body().add_joint(name=token)
+    for token in bimanual_model.FINGER_MUSCLE_TOKENS:
+        spec.add_actuator(name=token)
+
+    calls = []
+    monkeypatch.setattr(hand, "weld_hand_fingers", calls.append, raising=False)
+    for version in ("0.2.5", "0.3.0"):
+        monkeypatch.setattr(myo_sim, "__version__", version)
+        assert prepare(spec, True) == (
+            bimanual_model.FINGER_JOINT_TOKENS,
+            bimanual_model.FINGER_MUSCLE_TOKENS,
+        )
+    monkeypatch.setattr(myo_sim, "__version__", "0.3.0.dev0")
+    assert prepare(spec, False) == ((), ())
+    assert calls == []
+    assert prepare(spec, True) == ((), ())
+    assert calls == [spec]
+
+
 def test_native_fallback_specs_are_kept_per_disable_fingers() -> None:
     from ml_collections import config_dict
 
