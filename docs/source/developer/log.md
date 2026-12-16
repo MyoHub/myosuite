@@ -64,3 +64,11 @@ don't get an entry here.
   and each episode starts from `mj_resetData` plus `policy_runner.reset()`.
 - Why: bridged policies drove every muscle at half excitation and dropped the left arm. SAR synergies were fit on
   clip tails with state carried over between episodes. Re-collect cached activations and re-extract synergy models.
+
+## [2026-12-24] feature | distribution-matching reward on the CPU and mjlab (#950, #951)
+
+- `myosuite.terms.distribution_reward` rewards a policy for reproducing the distribution of a movement feature.
+  `DistributionMatchingWrapper` adds it to a CPU env and `mdp.DistributionMatchingReward` to an mjlab task. See
+  [distribution-matching-reward.md](distribution-matching-reward.md).
+- Why: tracking rewards reproduce one reference movement, so the simulated movements lack the variability of human
+  ones (#946).
