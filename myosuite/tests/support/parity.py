@@ -21,7 +21,8 @@ ENGINE_VERSIONS = ("3.16.0", "3.17.0")
 
 def baseline_path(env_id: str) -> Path:
     """Return the expected file even if a required recording is missing."""
-    version = mujoco.mj_versionString()
+    major, minor, *_ = mujoco.mj_versionString().split(".")
+    version = f"{major}.{minor}.0"
     directory = BASELINE_DIR
     if env_id in VERSIONED_ENVS and version in ENGINE_VERSIONS:
         directory = directory / f"mujoco-{version}"

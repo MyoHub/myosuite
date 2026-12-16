@@ -13,7 +13,7 @@ and that the terminated and truncated flags are identical.
 Baseline format: list of dicts with keys:
     action, obs, rwd, terminated, truncated, info, episode_np_state
 
-Four tasks have separate recordings for MuJoCo 3.16.0 and 3.17.0.
+Four tasks have separate recordings for MuJoCo 3.16.x and 3.17.x.
 Before replaying each episode, the env's internal np_random bit-generator state
 is restored to the saved value and env.reset() is called. This makes the
 trajectory deterministic even though the env does not propagate seed through
@@ -27,6 +27,7 @@ from __future__ import annotations
 
 import pickle
 
+import mujoco
 import numpy as np
 import pytest
 
@@ -163,3 +164,20 @@ def test_versioned_inputs(env_id: str, version: str) -> None:
     for prev, cur in zip(records, records[1:]):
         reset = cur["episode_np_state"] is not prev["episode_np_state"]
         assert reset == (prev["terminated"] or prev["truncated"])
+
+
+@pytest.mark.parametrize(
+    ("version", "directory"),
+    [
+        ("3.15.1", ""),
+        ("3.16.1", "mujoco-3.16.0"),
+        ("3.17.1", "mujoco-3.17.0"),
+        ("3.18.0", ""),
+    ],
+)
+def test_patch_version_lookup(
+    monkeypatch: pytest.MonkeyPatch, version: str, directory: str
+) -> None:
+    monkeypatch.setattr(mujoco, "mj_versionString", lambda: version)
+    assert baseline_path(VERSIONED_ENVS[0]).parent == BASELINE_DIR / directory
+    assert baseline_path("myoLegWalk-v0").parent == BASELINE_DIR
