@@ -269,7 +269,7 @@ def test_a_step_without_a_finite_frame_teaches_a_zero_frame(
 
 
 def test_each_context_has_its_own_estimator() -> None:
-    """Per context the mean reward is ``-KL(q(x|c) || p*(x|c))``; one estimator pooled over contexts is refused."""
+    """Per context the mean reward is ``-KL(q(x|z) || p*(x|z))``; one estimator pooled over contexts is refused."""
     target = GaussianMixtureSpec.stack(
         [
             GaussianMixtureSpec.from_gaussian([0.0], [[1.0]]),

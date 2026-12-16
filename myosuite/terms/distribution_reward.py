@@ -14,10 +14,14 @@ equals the target (state marginal matching; Lee et al. 2019, arXiv:1906.05274). 
 an estimator the reward is ``log p*(x)``, which is largest at the mode of ``p*``: the
 policy then collapses onto the most likely movement.
 
-A per-context target ``p*(x | c)`` takes one estimator per context, and the expectation
-is then ``-E_c KL(q(x | c) || p*(x | c))``. One estimator pooled over the contexts would
-pay ``log p*(x | c) - log q(x)``, whose expectation adds the mutual information
-``I(x; c)`` and so rewards separating the contexts further than the target does; it is
+The reward is clipped to ``[-clip, clip]``, in nats of the log ratio of the whole
+feature vector. Where frames reach the bound, the expectation is no longer
+``-KL(q || p*)``; with ``clip >= 1`` it is still largest at ``q = p*``, and only there.
+
+A per-context target ``p*(x | z)`` takes one estimator per context, and the expectation
+is then ``-E_z KL(q(x | z) || p*(x | z))``. One estimator pooled over the contexts would
+pay ``log p*(x | z) - log q(x)``, whose expectation adds the mutual information
+``I(x; z)`` and so rewards separating the contexts further than the target does; it is
 refused.
 """
 
@@ -419,7 +423,7 @@ def _check_estimators(
         if target.n_contexts is not None:
             raise ValueError(
                 "a per-context target needs one estimator per context: "
-                "one pooled estimator pays log p*(x|c) - log q(x), "
+                "one pooled estimator pays log p*(x|z) - log q(x), "
                 "which also rewards separating the contexts"
             )
         return
@@ -432,7 +436,7 @@ def _check_estimators(
 
 
 def _log_q(xp: Any, x: Any, estimator: Estimators, context: Any) -> Any:
-    """``log q(x)``, or ``log q(x | c)`` from each frame's own context's estimator."""
+    """``log q(x)``, or ``log q(x | z)`` from each frame's own context's estimator."""
     if not isinstance(estimator, Sequence):
         return estimator.log_prob(xp, x)
     if getattr(context, "ndim", 0) == 0:  # one frame
@@ -463,7 +467,8 @@ def density_ratio(
         estimator: The policy's own distribution ``q``, one per context for a
             per-context target; ``None`` pays ``log p*`` alone.
         context: The context index of a per-context target.
-        clip: Bound of the reward's magnitude.
+        clip: Bound of the reward's magnitude, in nats of the log ratio of the whole
+            feature vector.
 
     Returns:
         ``dense`` (the clipped difference), ``log_p`` and ``log_q``, each ``()`` or
@@ -497,7 +502,8 @@ class DistributionMatchingCfg:
             alone, which favours the most likely movement over the spread.
         context_key: Key of ``task_state`` holding the context index of a per-context
             target.
-        clip: Bound of the reward's magnitude.
+        clip: Bound of the reward's magnitude, in nats of the log ratio of the whole
+            feature vector (see the module docstring).
         mask_key: Key of ``task_state`` holding a boolean ``(N,)`` of the frames that
             count, for a target fitted to some frames only (for example those inside a
             trial): the others are paid 0 and the estimator does not learn from them.
