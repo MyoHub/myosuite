@@ -85,6 +85,8 @@ rl = [
 examples = []
 # Read .c3d marker files in myosuite.core.retargeting.retarget.
 capture = ["ezc3d>=1.5"]
+# Discrete Fréchet trajectory metrics in myosuite.biomechanics.kinematic_metrics.
+analysis = ["tslearn>=0.7"]
 mjlab = [
     "torch>=2.13.0; python_version >= '3.10'",
     "mjlab>=1.4.0; python_version >= '3.10' and python_version < '3.14'",
@@ -163,6 +165,7 @@ musclemimic = [
 dev = [
     "myosuite[rl]",
     "myosuite[musclemimic]",
+    "myosuite[analysis]",
     "pytest>=9.0.3",
     "pytest-xvfb",
     "pytest-benchmark>=4.0",
