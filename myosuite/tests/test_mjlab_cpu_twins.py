@@ -265,6 +265,31 @@ def _sync(cpu: gym.Env, mj: ManagerBasedRlEnv) -> None:
     mj.sim.forward()
 
 
+def test_registered_sarcopenia_alias_matches_cpu_profile() -> None:
+    """Direct task registration must use the same muscle records as make_env."""
+    from myosuite.envs.backends.mjlab.tasks.cpu_reference import (  # noqa: PLC0415
+        build_cpu_spec,
+        cpu_task_spec,
+    )
+
+    name = "myoSarcLegWalk-v0"
+    with make_env(name) as env:
+        reference = env.unwrapped.model
+        twin = build_cpu_spec(cpu_task_spec(name)).compile()
+        for field in (
+            "actuator_dynprm",
+            "actuator_user",
+            "actuator_lengthrange",
+            "dof_damping",
+        ):
+            np.testing.assert_allclose(
+                getattr(twin, field),
+                getattr(reference, field),
+                atol=1e-9,
+                err_msg=field,
+            )
+
+
 @pytest.mark.parametrize("env_id", PARITY_IDS)
 def test_one_step_parity(env_id: str) -> None:
     """Same state + same action -> same obs, reward and termination."""

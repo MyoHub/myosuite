@@ -1,5 +1,7 @@
 # Default-run policies (mjlab / RSL-RL)
 
+**Sarcopenia.** With the preview provider, supported `myoSarc` aliases use `sarcopenia_75` on both backends, including direct mjlab registration. Policies trained with the uniform reduction require the base task and the explicit `sarcopenia` feature. Save the profile and the model version with each new policy.
+
 **Outdated with `myo_sim` 0.3 (this experimental branch):** every baseline below was trained on the bodies of `myo_sim` 0.2.
 With the bodies of `myo_sim` 0.3 most of them cannot be loaded, because observations and actions have other sizes. Only those of the
 motor finger, finger, elbow and OSL tasks and of the MuscleMimic bodies stay valid. The tasks on the new bodies get their own baselines

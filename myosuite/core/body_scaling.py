@@ -169,6 +169,7 @@ def apply_subject_profile_to_spec(
     bp.apply_subject_profile(tmp, prof, geometry_scaled=scale_geometry)
 
     for i, act in enumerate(out.actuators):
+        act.dynprm = tmp.actuator_dynprm[i].copy()
         act.gainprm = tmp.actuator_gainprm[i].copy()
         act.biasprm = tmp.actuator_biasprm[i].copy()
         if tmp.nuser_actuator > 0 and len(act.userdata) > 0:

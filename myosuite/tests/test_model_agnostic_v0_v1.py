@@ -410,6 +410,7 @@ def test_subject_profiles_and_sarcopenia_end_to_end() -> None:
         )
         via_spec = apply_subject_profile_to_spec(raw_spec, profile_name).compile()
         via_ref = build_subject_model("myofullbody_simple", profile_name)
+        np.testing.assert_array_equal(via_spec.actuator_dynprm, via_ref.actuator_dynprm)
         assert _model_digest(via_spec) == _model_digest(via_ref)
 
     default_prof = SUBJECT_PROFILES["default"]
@@ -429,8 +430,12 @@ def test_subject_profiles_and_sarcopenia_end_to_end() -> None:
     m_fb_def, _ = build_from_recipe("myofullbody_v1", subject_profile="default")
     m_fb_peak, _ = build_from_recipe("myofullbody_v1", subject_profile=peak_prof.name)
     m_fb_ref = build_subject_model("myofullbody", peak_prof.name)
-    assert np.isclose(_subject_mass(m_fb_def), default_prof.mass_kg, rtol=2e-3)
-    assert np.isclose(_subject_mass(m_fb_peak), peak_prof.mass_kg, rtol=2e-3)
+    # The provider scales each assembled body's own mass by the cohort ratio.
+    base_mass = _subject_mass(myo_sim.load_spec("myofullbody").compile())
+    peak_mass = base_mass * peak_prof.mass_kg / default_prof.mass_kg
+    np.testing.assert_allclose(_subject_mass(m_fb_def), base_mass, rtol=1e-6)
+    np.testing.assert_allclose(_subject_mass(m_fb_peak), peak_mass, rtol=1e-6)
+    np.testing.assert_allclose(m_fb_peak.body_mass, m_fb_ref.body_mass, atol=1e-8)
     np.testing.assert_allclose(
         m_fb_peak.actuator_user, m_fb_ref.actuator_user, atol=1e-6
     )
@@ -485,7 +490,7 @@ def test_subject_profiles_and_sarcopenia_end_to_end() -> None:
     with tempfile.TemporaryDirectory() as tmp:
         prof_clip = Path(tmp) / "profile_walk.npz"
         m_mimic_p = compiled_scene("myofullbody", False, subject_profile=peak_prof.name)
-        assert np.isclose(_subject_mass(m_mimic_p), peak_prof.mass_kg, rtol=2e-3)
+        np.testing.assert_allclose(_subject_mass(m_mimic_p), peak_mass, rtol=1e-6)
         write_synthetic_clip(
             prof_clip,
             m_mimic_p,

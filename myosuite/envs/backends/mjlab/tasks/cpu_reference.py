@@ -211,9 +211,19 @@ def cpu_task_spec(env_id: str) -> CpuTaskSpec:
             env does not build its model for a subject.
     """
     import myosuite  # noqa: F401, PLC0415  (registers the CPU envs)
-    from myosuite.core.registry import _ENV_REGISTRY  # noqa: PLC0415
+    from myosuite.core.registry import (  # noqa: PLC0415
+        _ENV_REGISTRY,
+        _alias_subject_profile,
+        resolve_deprecated_env_alias,
+    )
 
-    spec = gym.spec(env_id)
+    # mjlab can load a registered alias directly, bypassing make_env.
+    alias = resolve_deprecated_env_alias(env_id)
+    profile = _alias_subject_profile(*alias) if alias is not None else None
+    spec = gym.spec(alias[0] if alias is not None and profile is not None else env_id)
+    kwargs = dict(spec.kwargs)
+    if profile is not None:
+        kwargs["subject_profile"] = profile
     max_steps = (
         spec.max_episode_steps
         if spec.max_episode_steps is not None
@@ -225,7 +235,7 @@ def cpu_task_spec(env_id: str) -> CpuTaskSpec:
         )
     task = CpuTaskSpec(
         env_id=env_id,
-        kwargs={**spec.kwargs, **_KWARGS.get()},
+        kwargs={**kwargs, **_KWARGS.get()},
         max_episode_steps=int(max_steps),
         wrappers=_with_features(tuple(spec.additional_wrappers or ()), env_id),
     )

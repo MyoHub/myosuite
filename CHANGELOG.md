@@ -43,6 +43,8 @@ Changes since **v3.1.0** (2026-11-11).
 
 ### Fixed
 
+* Direct mjlab registration and make_env now resolve supported myoSarc aliases to the same provider profile. Profile conversion preserves the activation time constants. Unsupported models keep the uniform force reduction.
+
 * `myoMimic-v0` clips from `$MYOSUITE_MIMIC_DATASET` fall back like the local cache: without a
   `<model>/<myo_sim version>` folder, the dataset's first `<model>/*` folder whose clips carry the installed body's
   kinematic fingerprint is downloaded (`download_retargeted_clips(..., fingerprint, probe)`), so a myo_sim release

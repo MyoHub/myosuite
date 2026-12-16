@@ -454,6 +454,16 @@ def resolve_deprecated_env_alias(env_id: str) -> tuple[str, str] | None:
     return None
 
 
+def _alias_subject_profile(base_id: str, target: str) -> str | None:
+    """Resolve a subject preset only when both the task and provider support it."""
+    if not target.startswith("subject_profile:"):
+        return None
+    name = target.split(":", 1)[1]
+    if _has_myo_sim_subject_profile(name) and _task_supports_subject_profile(base_id):
+        return name
+    return None
+
+
 def _apply_deprecated_env_alias(config: EnvConfig) -> EnvConfig:
     """Rewrite a deprecated condition env ID to its canonical ``EnvConfig`` form."""
     alias = resolve_deprecated_env_alias(config.env_id)
@@ -463,14 +473,13 @@ def _apply_deprecated_env_alias(config: EnvConfig) -> EnvConfig:
     if target.startswith("subject_profile:"):
         profile = target.split(":", 1)[1]
         # tasks that cannot build a subject model keep the legacy sarcopenia wrapper
-        profile_available = _has_myo_sim_subject_profile(profile)
-        has_profile = profile_available and _task_supports_subject_profile(base_id)
+        has_profile = _alias_subject_profile(base_id, target) is not None
         if has_profile:
             guidance = (
                 "For the literature-based ageing profile, use "
                 f"make_env(EnvConfig({base_id!r}, subject_profile={profile!r})). "
             )
-        elif profile_available:
+        elif _has_myo_sim_subject_profile(profile):
             guidance = f"{base_id!r} does not support subject profiles. "
         else:
             guidance = f"The {profile!r} profile is unavailable. "
