@@ -8,9 +8,12 @@ import json
 from pathlib import Path
 from types import SimpleNamespace
 
-import benchmark_form_hoi as hoi
 import numpy as np
 import pytest
+
+from scripts.mimic import benchmark_form_hoi as hoi
+
+pytestmark = pytest.mark.tier2
 
 
 def test_disjoint_landmarks() -> None:

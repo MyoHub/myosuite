@@ -6,14 +6,14 @@ The fitted fingertips can overestimate how well a hand follows an object. In a s
 Run the example
 ---------------
 
-Download the :download:`example <../examples/form_hoi/benchmark_form_hoi.py>`, :download:`geometry tests <../examples/form_hoi/test_form_hoi.py>` and :download:`episode list <../examples/form_hoi/episodes.txt>`. The repository keeps them together under ``docs/examples/form_hoi``. The example reads local files. Obtain access to FORM-HOI and the `SOMA-X assets <https://huggingface.co/nvidia/SOMA-X/tree/466879a83d57eabf3d875ded2d869f2075f90348>`_ from NVIDIA. Follow the dataset and asset terms.
+NVIDIA Corporation distributes `FORM-HOI <https://huggingface.co/datasets/nvidia/form-hoi>`_ under `CC BY 4.0 <https://creativecommons.org/licenses/by/4.0/>`_. The :download:`episode list <../examples/form_hoi/episodes.txt>` contains 20 unchanged archive paths selected from that release. You may share the list with attribution to NVIDIA, a link to the license and an indication of changes. Accept the dataset access conditions on Hugging Face to download the archives. Obtain the `SOMA-X assets <https://huggingface.co/nvidia/SOMA-X/tree/466879a83d57eabf3d875ded2d869f2075f90348>`_ separately. NVIDIA releases SOMA-X under the Apache 2.0 license.
 
-Use a separate environment with MyoSuite installed. The pilot used Python 3.13, myo-sim 0.2.5, MuJoCo 3.17.0, NumPy 2.5.4, SciPy 1.18.1 and CPU PyTorch 2.14.1. Install the additional example dependencies in this environment.
+Run the :download:`benchmark <../../scripts/mimic/benchmark_form_hoi.py>` from the repository root in a separate environment with MyoSuite installed. The :download:`benchmark requirements <../../scripts/mimic/requirements-form-hoi.txt>` specify the additional dependencies. The pilot used Python 3.13, myo-sim 0.2.5, MuJoCo 3.17.0, NumPy 2.5.4 and SciPy 1.18.1. The :download:`geometry tests <../../myosuite/tests/test_form_hoi.py>` use synthetic inputs.
 
 .. code-block:: console
 
-   python -m pip install py-soma-x==0.2.3 point-cloud-utils==0.34.0 trimesh==5.2.4
-   python -m pytest -q test_form_hoi.py
+   python -m pip install -r scripts/mimic/requirements-form-hoi.txt pytest
+   python -m pytest -q myosuite/tests/test_form_hoi.py
 
 Start with one extracted episode. Set ``EPISODES`` to its parent directory and ``ASSETS`` to the SOMA directory containing ``SOMA_neutral.npz``, ``correctives_model.pt`` and the MHR files. Keep the following members for each episode. Include ``pose_valid_mask.npy`` whenever the archive supplies it.
 
@@ -28,11 +28,11 @@ Start with one extracted episode. Set ``EPISODES`` to its parent directory and `
            failure_segments.json
            object_mesh/output_aligned.glb
 
-Run the command from the example directory. Use a separate output directory for each model and solver configuration.
+Use a separate output directory for each model and solver configuration.
 
 .. code-block:: console
 
-   python benchmark_form_hoi.py EPISODES ASSETS RESULTS --max-iters 30
+   python scripts/mimic/benchmark_form_hoi.py EPISODES ASSETS RESULTS --max-iters 30
 
 The JSON file contains errors in millimetres and counts for three proximity thresholds. The NPZ file stores the fitted poses, landmark names, original frame indices, iteration counts, errors and surface distances. The arrays use metres. Source frames are sampled at 30 Hz. Two adjacent output rows can span a missing interval. Use the frame indices for temporal analyses.
 
