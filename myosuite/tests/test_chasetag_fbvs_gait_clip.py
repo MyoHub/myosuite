@@ -223,7 +223,8 @@ def test_default_weights_keep_obs_and_score() -> None:
 
 
 @pytest.mark.parametrize(
-    "layout", ["swapped", "named", "positional", "qpos_names", "qvel_names"]
+    "layout",
+    ["swapped", "named", "positional", "qpos_names", "qvel_names", "coordinates"],
 )
 def test_gait_velocity_column_order(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, layout: str
@@ -258,6 +259,18 @@ def test_gait_velocity_column_order(
             )
         elif layout in ("qpos_names", "qvel_names"):
             np.savez(clip, qpos=qpos, qvel=qvel, **{layout: names})
+        elif layout == "coordinates":
+            np.savez(
+                clip,
+                qpos=qpos,
+                qvel=qvel,
+                qpos_names=np.repeat(
+                    names, np.diff(model.jnt_qposadr[ids], append=qpos.shape[1])
+                ),
+                qvel_names=np.repeat(
+                    names, np.diff(model.jnt_dofadr[ids], append=qvel.shape[1])
+                ),
+            )
         elif layout == "named":
             np.savez(clip, qpos=qpos, qvel=qvel, joint_names=names)
         else:

@@ -370,24 +370,29 @@ def _gait_mapping(
         target,
         field_name="gait clip qvel",
     )
+    if same_layout:
+        if names == rates == target:
+            return {}, qpos[:, 7:], qvel[:, 6:]
+        ordered = expand_motion_clip_to_model(
+            replace(
+                clip,
+                qpos_joint_names=[prefix + n for n in names],
+                qvel_joint_names=[prefix + n for n in rates],
+            ),
+            model,
+        )
+        # Position columns must follow agent order. Velocity columns may be permuted.
+        start = model.jnt_qposadr[ids[0]]
+        if not np.array_equal(
+            ordered.qpos_model_indices, np.arange(start, start + expected[0])
+        ):
+            raise ValueError(error)
+        assert ordered.qvel is not None
+        start = model.jnt_dofadr[ids[0]]
+        return {}, qpos[:, 7:], ordered.qvel[:, start + 6 : start + expected[1]]
+
     if len(rates) != len(names) or set(rates) != set(names):
         raise ValueError(error)
-    if same_layout and names == target:
-        if rates != names:
-            # Resolve complete joint blocks against the first agent in the combined scene.
-            ordered = expand_motion_clip_to_model(
-                replace(
-                    clip,
-                    qpos_joint_names=[prefix + n for n in names],
-                    qvel_joint_names=[prefix + n for n in rates],
-                ),
-                model,
-            )
-            assert ordered.qvel is not None
-            start = model.jnt_dofadr[ids[0]]
-            qvel = ordered.qvel[:, start : start + expected[1]]
-        return {}, qpos[:, 7:], qvel[:, 6:]
-
     hinge = mujoco.mjtJoint.mjJNT_HINGE
     if not (
         expected == (125, 120)
