@@ -2,7 +2,7 @@
 #
 # This source code is licensed under the Apache 2 license found in the
 # LICENSE file in the root directory of this source tree.
-"""Height-field terrains of the CPU ``LegTerrainEnvV0`` for the mjlab leg twins.
+"""Height fields and standing posture for the CPU and mjlab leg walks.
 
 The CPU env rewrites the terrain at every reset. MuJoCo Warp shares one height field
 between all envs, so the twin bakes one terrain (fixed seed for ``rough``) into the
@@ -17,6 +17,37 @@ import numpy as np
 
 _TERRAIN_SEED = 0  # the CPU env draws a new rough terrain at every reset
 _N = 10_000  # height-field samples (100 x 100)
+
+
+def standing_terrain_lift(model: mujoco.MjModel, qpos: np.ndarray) -> float:
+    """Return the vertical lift in metres that preserves the standing pose's floor clearance.
+
+    MuJoCo tests the full foot geometry against the local terrain triangles.
+    The root translation leaves all joint angles and muscle lengths unchanged.
+    """
+    from scipy.optimize import brentq
+
+    (floor,) = np.flatnonzero(model.geom_type == mujoco.mjtGeom.mjGEOM_PLANE)
+    (field,) = np.flatnonzero(model.geom_type == mujoco.mjtGeom.mjGEOM_HFIELD)
+    data = mujoco.MjData(model)
+    data.qpos[:] = qpos
+    mujoco.mj_kinematics(model, data)
+    colliders = np.flatnonzero((model.geom_bodyid > 0) & (model.geom_contype != 0))
+    clearance = min(
+        mujoco.mj_geomDistance(model, data, g, floor, 1.0, None) for g in colliders
+    )
+    top = model.geom_pos[field, 2] + model.hfield_size[model.geom_dataid[field], 2]
+
+    def gap(lift: float) -> float:
+        data.qpos[2] = qpos[2] + lift
+        mujoco.mj_kinematics(model, data)
+        mujoco.mj_collision(model, data)
+        terrain = data.contact.geom[:, 0] == field
+        return float(data.contact.dist[terrain].min(initial=top)) - clearance
+
+    if gap(0.0) >= 0.0:
+        return 0.0
+    return float(brentq(gap, 0.0, top, xtol=1e-8))
 
 
 def terrain_heights(

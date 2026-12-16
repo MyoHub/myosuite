@@ -43,6 +43,8 @@ Changes since **v3.1.0** (2026-11-11).
 
 ### Fixed
 
+* Terrain walks with the compliant leg start at the standing height that preserves 0.1 mm of foot clearance on the sampled surface. Both backends use this height adjustment. Initial observations and later trajectories change on rough and hilly terrain.
+
 * `myoMimic-v0` clips from `$MYOSUITE_MIMIC_DATASET` fall back like the local cache: without a
   `<model>/<myo_sim version>` folder, the dataset's first `<model>/*` folder whose clips carry the installed body's
   kinematic fingerprint is downloaded (`download_retargeted_clips(..., fingerprint, probe)`), so a myo_sim release

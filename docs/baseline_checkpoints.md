@@ -1,5 +1,7 @@
 # Default-run policies (mjlab / RSL-RL)
 
+**Terrain walks.** The compliant leg starts from the standing pose. Both backends raise the root when terrain would intersect the feet. The target minimum clearance is 0.1 mm. This changes initial observations and trajectories on rough and hilly terrain. Use the original provider for published policies.
+
 **Outdated with `myo_sim` 0.3 (this experimental branch):** every baseline below was trained on the bodies of `myo_sim` 0.2.
 With the bodies of `myo_sim` 0.3 most of them cannot be loaded, because observations and actions have other sizes. Only those of the
 motor finger, finger, elbow and OSL tasks and of the MuscleMimic bodies stay valid. The tasks on the new bodies get their own baselines

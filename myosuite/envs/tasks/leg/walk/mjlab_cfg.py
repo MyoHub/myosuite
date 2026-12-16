@@ -12,8 +12,10 @@ follow the CPU env.
 from __future__ import annotations
 
 import functools
+from dataclasses import replace
 
-from mjlab.envs import ManagerBasedRlEnvCfg
+import numpy as np
+from mjlab.envs import ManagerBasedRlEnv, ManagerBasedRlEnvCfg
 from mjlab.managers.event_manager import EventTermCfg
 from mjlab.managers.metrics_manager import MetricsTermCfg
 from mjlab.managers.observation_manager import ObservationGroupCfg, ObservationTermCfg
@@ -27,7 +29,7 @@ from myosuite.envs.gymnasium_env import check_obs_keys
 from myosuite.envs.backends.mjlab.tasks import cpu_reference as ref
 from myosuite.envs.backends.mjlab.tasks import mdp
 from myosuite.envs.tasks.leg.walk import walk_mdp
-from myosuite.envs.tasks.leg.walk.terrain import add_terrain
+from myosuite.envs.tasks.leg.walk.terrain import add_terrain, standing_terrain_lift
 from myosuite.envs.tasks.leg.stand.mjlab_cfg import (
     _NCONMAX,
     _NJMAX,
@@ -77,6 +79,15 @@ def walk_params(
         hip_period=int(kw.get("hip_period", 100)),
         knee_margin=_KNEE_MARGIN if kw.get("terrain") else None,
     )
+
+
+class _StandingTerrainReset(mdp.reset_to_cpu_state):
+    """Compute the lift once for the height field shared by all worlds."""
+
+    def __init__(self, cfg: EventTermCfg, env: ManagerBasedRlEnv) -> None:
+        qpos = np.array(cfg.params["qpos"])
+        qpos[2] += standing_terrain_lift(env.sim.mj_model, qpos)
+        super().__init__(replace(cfg, params={**cfg.params, "qpos": tuple(qpos)}), env)
 
 
 def make_leg_walk_env_cfg(env_id: str, play: bool = False) -> ManagerBasedRlEnvCfg:
@@ -190,7 +201,11 @@ def make_leg_walk_env_cfg(env_id: str, play: bool = False) -> ManagerBasedRlEnvC
         reset_qvel = (0.0,) * info.nv
     events = {
         "reset_scene_to_default": EventTermCfg(
-            func=mdp.reset_to_cpu_state,
+            func=(
+                _StandingTerrainReset
+                if kw.get("model_recipe") == "myolegs_terrain_v1"
+                else mdp.reset_to_cpu_state
+            ),
             mode="reset",
             params={
                 "asset_cfg": robot,

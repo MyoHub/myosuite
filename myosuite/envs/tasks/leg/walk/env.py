@@ -23,6 +23,7 @@ from gymnasium.utils import EzPickle
 from myosuite.core.body_scaling import scale_spec
 from myosuite.core.model_builder import ModelBuilder
 from myosuite.envs.muscle_stages import CtrlStageHost
+from myosuite.envs.tasks.leg.walk.terrain import standing_terrain_lift
 from myosuite.envs.gymnasium_env import CpuEnvAccessor, MyoGymnasiumEnv
 from myosuite.core.terms.base_reward import (
     locomotion_solved,
@@ -554,6 +555,7 @@ class LegTerrainEnvV0(LegWalkEnvV0):
         )
         self.terrain = terrain
         self.variant = variant
+        self._standing_terrain = kwargs.get("model_recipe") == "myolegs_terrain_v1"
 
     def _get_done(self) -> int:
         if self._get_height() < self.min_height:
@@ -651,6 +653,8 @@ class LegTerrainEnvV0(LegWalkEnvV0):
         self.data.qpos[:] = qpos
         self.data.qvel[:] = qvel
         self._project_joint_couplings()
+        if self._standing_terrain and self.reset_type == "init":
+            self.data.qpos[2] += standing_terrain_lift(self.model, self.data.qpos)
         self._refresh_physics_after_reset()
         self._task_state = self.reset_task(self.np_random)
         self._accessor = CpuEnvAccessor(self.model, self.data, self._ctrl_dt)
