@@ -276,6 +276,40 @@ def test_retarget_hoi_mujoco_tracks_tips_and_resolves_object_contact() -> None:
     assert dist_settled > dist_unset + 0.005
 
 
+def test_settling_preserves_an_isolated_object_at_its_target() -> None:
+    model, spec = ModelBuilder().attach_fragment("hand").build()
+    data = mujoco.MjData(model)
+    mujoco.mj_kinematics(model, data)
+    tips = np.stack([data.site(s).xpos for s in preset_for_model(model).tip_sites])
+
+    spec.option.gravity[:] = 0
+    body = spec.worldbody.add_body(name="ball", pos=[1, 0, 0], quat=[0, 1, 0, 0])
+    body.add_freejoint(name="ball_free")
+    body.add_geom(
+        type=mujoco.mjtGeom.mjGEOM_SPHERE,
+        size=[0.02, 0, 0],
+        mass=0.1,
+        contype=0,
+        conaffinity=0,
+    )
+    adr = int(spec.compile().joint("ball_free").qposadr[0])
+
+    target = np.array([0.4, -0.2, 1.0, 0.5, 0.5, 0.5, 0.5])
+    result = retarget_hoi_mujoco(
+        spec,
+        tips[None],
+        object_body="ball",
+        object_poses=target[None],
+        cfg=HoiPhysicsIKConfig(settle_steps=3, smooth_window=1),
+    )
+    actual = result["qpos"][0, adr : adr + 7]
+    np.testing.assert_allclose(actual[:3], target[:3], atol=1e-7)
+    qm = get_quat_ops(np)
+    np.testing.assert_allclose(
+        qm.quat2mat(actual[3:]), qm.quat2mat(target[3:]), atol=1e-7
+    )
+
+
 def test_retarget_hoi_mujoco_reported_error_matches_smoothed_poses() -> None:
     model, spec = ModelBuilder().attach_fragment("hand").build()
     preset = preset_for_model(model)

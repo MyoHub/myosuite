@@ -282,6 +282,9 @@ def retarget_hoi_mujoco(
                 name2="_ik_target_obj",
                 objtype=mujoco.mjtObj.mjOBJ_BODY,
             )
+            # Coincident body frames require zero anchors and an identity relative rotation.
+            eq.data[:6] = 0.0
+            eq.data[6:10] = [1.0, 0.0, 0.0, 0.0]
             eq.active = False
             eq.solref = list(cfg.object_solref)
 
