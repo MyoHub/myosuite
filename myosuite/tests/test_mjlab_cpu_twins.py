@@ -28,6 +28,7 @@ torch = pytest.importorskip("torch")
 pytestmark = pytest.mark.tier2
 
 from mjlab.envs import ManagerBasedRlEnv  # noqa: E402
+from mjlab.managers.event_manager import RecomputeLevel  # noqa: E402
 from mjlab.tasks.registry import list_tasks, load_env_cfg  # noqa: E402
 
 import myosuite  # noqa: E402, F401
@@ -257,12 +258,48 @@ def _sync(cpu: gym.Env, mj: ManagerBasedRlEnv) -> None:
         mj_body = int(
             robot.indexing.body_ids[robot.find_bodies(cpu.weight_bodyname)[0][0]]
         )
+        mj_geom = int(mj.sim.mj_model.body_geomadr[mj_body])
         mj.sim.model.body_mass[:, mj_body] = float(cpu.model.body_mass[body])
-        mj.sim.model.geom_size[:, int(mj.sim.mj_model.body_geomadr[mj_body]), 0] = (
-            float(cpu.model.geom_size[geom, 0])
-        )
+        mj.sim.model.body_inertia[:, mj_body] = _t(cpu.model.body_inertia[body])
+        mj.sim.model.geom_size[:, mj_geom] = _t(cpu.model.geom_size[geom])
+        mj.sim.model.geom_rbound[:, mj_geom] = float(cpu.model.geom_rbound[geom])
+        mj.sim.model.geom_aabb[:, mj_geom] = _t(cpu.model.geom_aabb[geom].reshape(2, 3))
+        mj.sim.recompute_constants(RecomputeLevel.set_const)
     mj.episode_length_buf[:] = round(cpu.data.time / mj.step_dt)
     mj.sim.forward()
+
+
+def test_elbow_load_recomputes_inertia_and_bounds() -> None:
+    """Compare the randomized weight with MuJoCo's compiled solid sphere."""
+    cpu, twin = _make_pair("myoElbowPose1D6MExoRandom-v0")
+    try:
+        robot = twin.scene["robot"]
+        body = int(robot.indexing.body_ids[robot.find_bodies("carry_weight")[0][0]])
+        geom = int(twin.sim.mj_model.body_geomadr[body])
+        model = twin.sim.model
+        for seed in (2, 7):
+            twin.reset(seed=seed)
+            mass = float(model.body_mass[0, body])
+            radius = 0.01 + 0.025 * mass
+            sphere = mujoco.MjSpec()
+            sphere.worldbody.add_body().add_geom(
+                type=mujoco.mjtGeom.mjGEOM_SPHERE, size=[radius, 0, 0], mass=mass
+            )
+            ref = sphere.compile()
+            np.testing.assert_allclose(
+                model.body_inertia[0, body].cpu().numpy(),
+                ref.body_inertia[1],
+                rtol=1e-6,
+            )
+            np.testing.assert_allclose(
+                float(model.geom_rbound[0, geom]), radius, rtol=1e-6
+            )
+            np.testing.assert_allclose(
+                model.geom_aabb[0, geom, 1].cpu().numpy(), radius, rtol=1e-6
+            )
+    finally:
+        cpu.close()
+        twin.close()
 
 
 @pytest.mark.parametrize("env_id", PARITY_IDS)

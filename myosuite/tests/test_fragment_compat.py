@@ -103,21 +103,51 @@ def test_real_check_passes_and_reports_what_it_checked(capsys):
         assert "PASSED" not in out.out
 
 
+@pytest.fixture
+def elbow_version(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> int:
+    """Use the published XML or register a test export of the reduced elbow."""
+    import myo_sim
+
+    registry = myo_sim.FragmentRegistry
+    if "elbow" in registry:
+        return registry.get("elbow").version
+
+    from myo_sim.build.elbow import build_elbow_spec
+    from myosuite.envs.tasks.arm.pose.spec import ElbowPoseFixedTask
+
+    # Composed models have no static fragment version. Reject a static pin.
+    with monkeypatch.context() as patch:
+        patch.setattr(ElbowPoseFixedTask, "fragment_versions", {"elbow": 1})
+        assert _load_script().main() == 1
+
+    path = tmp_path / "elbow.xml"
+    spec = build_elbow_spec()
+    spec.compile()
+    spec.to_file(str(path))
+    info = myo_sim.FragmentInfo(name="elbow", path=path, version=1)
+    lookup = registry.get
+    monkeypatch.setattr(
+        registry, "get", lambda name: info if name == info.name else lookup(name)
+    )
+    return info.version
+
+
 @pytest.mark.parametrize(
     ("offset", "fragment", "expected"),
     [(0, "elbow", 0), (-1, "elbow", 1), (0, "no_such_fragment", 1)],
 )
 def test_real_declaration_is_checked_against_installed_registry(
-    monkeypatch, offset, fragment, expected
-):
+    monkeypatch: pytest.MonkeyPatch,
+    elbow_version: int,
+    offset: int,
+    fragment: str,
+    expected: int,
+) -> None:
     """A fragment_versions declaration on a real task config is discovered and checked."""
-    import myo_sim
-
     from myosuite.envs.tasks.arm.pose.spec import ElbowPoseFixedTask
 
-    installed = myo_sim.FragmentRegistry.get("elbow").version
     monkeypatch.setattr(
-        ElbowPoseFixedTask, "fragment_versions", {fragment: installed + offset}
+        ElbowPoseFixedTask, "fragment_versions", {fragment: elbow_version + offset}
     )
 
     assert _load_script().main() == expected

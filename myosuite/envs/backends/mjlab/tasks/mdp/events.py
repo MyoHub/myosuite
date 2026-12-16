@@ -10,7 +10,11 @@ from typing import TYPE_CHECKING, Any
 
 import mujoco
 import torch
-from mjlab.managers.event_manager import EventTermCfg, requires_model_fields
+from mjlab.managers.event_manager import (
+    EventTermCfg,
+    RecomputeLevel,
+    requires_model_fields,
+)
 from mjlab.managers.manager_base import ManagerTermBase
 from mjlab.managers.scene_entity_config import SceneEntityCfg
 from mjlab.utils.lab_api.math import quat_apply
@@ -72,27 +76,34 @@ class reset_joints_uniform_in_range(ManagerTermBase):  # noqa: N801  (mjlab term
         self._entity.write_joint_state_to_sim(pos, vel, env_ids=env_ids)
 
 
-@requires_model_fields("body_mass", "geom_size")
+@requires_model_fields(
+    "body_mass",
+    "body_inertia",
+    "geom_size",
+    "geom_rbound",
+    "geom_aabb",
+    recompute=RecomputeLevel.set_const,
+)
 def randomize_carry_weight(
     env: ManagerBasedRlEnv,
     env_ids: torch.Tensor | None,
     asset_cfg: SceneEntityCfg,
     mass_range: tuple[float, float],
 ) -> None:
-    """CPU ``weight_bodyname``/``weight_range`` perturbation of ``PoseEnvV0``.
-
-    Sets the body's mass to ``U(mass_range)`` and its first geom's radius to
-    ``0.01 + 2.5 * mass / 100``. Like the CPU env, derived constants (inertia,
-    ``set_const`` quantities, broadphase bounds) are left untouched.
-    """
+    """Randomize the spherical elbow load with the CPU mass and radius law."""
     env_ids = normalize_mjlab_env_ids(env, env_ids)
     entity = env.scene[asset_cfg.name]
     body_id = int(entity.indexing.body_ids[asset_cfg.body_ids][0])
     geom_id = int(env.sim.mj_model.body_geomadr[body_id])
     lo, hi = mass_range
     mass = lo + (hi - lo) * torch.rand(len(env_ids), device=env.device)
-    env.sim.model.body_mass[env_ids, body_id] = mass
-    env.sim.model.geom_size[env_ids, geom_id, 0] = 0.01 + 2.5 * mass / 100
+    radius = 0.01 + 0.025 * mass
+    model = env.sim.model
+    model.body_mass[env_ids, body_id] = mass
+    model.body_inertia[env_ids, body_id] = (0.4 * mass * radius.square())[:, None]
+    model.geom_size[env_ids, geom_id, 0] = radius
+    model.geom_rbound[env_ids, geom_id] = radius
+    model.geom_aabb[env_ids, geom_id, 1] = radius[:, None]
 
 
 def write_cpu_state(

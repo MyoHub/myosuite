@@ -11,7 +11,7 @@ class, no new registration file, no backend-specific code.
 Registered environments
 -----------------------
 CPU (Gymnasium):
-    ``myoElbowPoseTaskFixed-v0``   — fixed target (r_elbow_flex = 2.0 rad)
+    ``myoElbowPoseTaskFixed-v0``   — fixed target (flexion = 2.0 rad)
     ``myoElbowPoseTaskRandom-v0``  — random target in [0.0, 2.27] rad
     ``myoSarcElbowPoseTaskFixed-v0``   / ``myoSarcElbowPoseTaskRandom-v0``
     ``myoFatiElbowPoseTaskFixed-v0``   / ``myoFatiElbowPoseTaskRandom-v0``
@@ -39,15 +39,19 @@ from myosuite.core.config import (
     TaskConfig,
     VariantSpec,
 )
+from myosuite.core.model_recipes import _HAS_REDUCED_ELBOW
 from myosuite.core.registry import register_task
 from myosuite.envs.wrappers import condition_wrapper_specs
 
 
+_FLEXION = "elbow_flexion_r" if _HAS_REDUCED_ELBOW else "r_elbow_flex"
+
+
 @dataclass
 class ElbowPoseFixedTask(TaskConfig):
-    """Elbow pose task with a fixed target (r_elbow_flex = 2.0 rad).
+    """Elbow pose task with a fixed target (flexion = 2.0 rad).
 
-    Uses the ``elbow_standard`` ModelBuilder recipe (fragment-based assembly).
+    Uses the elbow recipe and flexion coordinate of the installed model.
     Registered as ``myoElbowPoseTaskFixed-v0`` on import. Observes the pose
     error like the Random task, so both share one observation layout.
     """
@@ -66,7 +70,7 @@ class ElbowPoseFixedTask(TaskConfig):
         default_factory=lambda: GoalSpec(
             target_type="joint_angles",
             randomize=False,
-            range={"r_elbow_flex": (2.0, 2.0)},
+            range={_FLEXION: (2.0, 2.0)},
         )
     )
     reward: RewardSpec = field(
@@ -89,7 +93,7 @@ class ElbowPoseFixedTask(TaskConfig):
 class ElbowPoseRandomTask(TaskConfig):
     """Elbow pose task with random target sampled from [0.0, 2.27] rad.
 
-    Uses the ``elbow_standard`` ModelBuilder recipe (fragment-based assembly).
+    Uses the elbow recipe and flexion coordinate of the installed model.
     Registered as ``myoElbowPoseTaskRandom-v0`` on import. The ``pose_error``
     observation (target minus current angle) exposes the sampled target.
     """
@@ -108,7 +112,7 @@ class ElbowPoseRandomTask(TaskConfig):
         default_factory=lambda: GoalSpec(
             target_type="joint_angles",
             randomize=True,
-            range={"r_elbow_flex": (0.0, 2.27)},
+            range={_FLEXION: (0.0, 2.27)},
         )
     )
     reward: RewardSpec = field(

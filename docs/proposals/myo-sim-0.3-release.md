@@ -10,8 +10,7 @@ joints and muscles, and their own muscle model: De Groote-Fregly curves, elastic
   to the actuators, and the code below only acts on actuators with records. Bodies of `myo_sim` 0.2 have none and keep MuJoCo's
   muscles, bit for bit.
 - **A body of `myo_sim` 0.3 never runs on MuJoCo's muscles by accident.** `make_env` (CPU) and every mjlab simulation
-  raise if its records are missing, which happens when a body is loaded from an XML file. The elbow, finger and OSL models are
-  exceptions: `myo_sim` keeps them on MuJoCo's muscles.
+  raise if its records are missing, which happens when a body is loaded from an XML file. The OSL model retains MuJoCo's muscles. The reduced elbow and finger use compliant muscles. The motor finger uses tendon motors.
 - **Tasks on the hand of `myo_sim` 0.2 raise too** when `myo_sim` 0.3 is installed.
 - **Bodies come from `myo_sim.load_spec`** (a `model_recipe`), not from XML files.
 - **Nothing depends on the joint order of one body.** Start poses, targets and motion clips are matched by joint name, or come
@@ -41,7 +40,8 @@ State of the 78 base envs (CPU, without the `myoFati` / `myoSarc` / `myoReaf` va
 | Motion tracking `myoMimic-v0` (1) | runs with clips fitted to the new body (verified with synthetic clip in `test_env_smoke_03.py`) |
 | ChaseTag P1/P2 (2), hand pose, reach and reorient (18), Soccer (2) | raise: the body is not composed by `load_spec` yet |
 | Relocate (3), torso pose (2) | do not build: joint and site names changed. Fixed on `dev` (#987, #986) |
-| Motor finger (4), finger (4), elbow (6), OSL run (2) | unchanged, on MuJoCo's muscles |
+| Motor finger, finger, elbow | require the reduced model builders and separate policies |
+| OSL run (2) | uses MuJoCo's muscles |
 | Key turn, object hold, pen twirl, die, Baoding, bimanual (12) | raise: they run on the hand of `myo_sim` 0.2, which MyoSuite bundles |
 | MuscleMimic bodies (6) | unchanged, the body comes from `musclemimic_models` |
 
@@ -60,7 +60,7 @@ marked as outdated for the new bodies (`docs/baseline_checkpoints.md`, and a war
 
 - **Most cannot be loaded**, because the number of observations and actions differs: leg, hand, arm, torso, Soccer,
   Table Tennis, Relocate and full-body tasks.
-- **They stay valid** for the motor finger, finger, elbow and OSL tasks and the MuscleMimic bodies, whose physics is identical.
+- **Reduced elbow and finger tasks require separate policies.** Verify the body and task configuration before selecting a policy for OSL or MuscleMimic.
 - **They cannot be used by accident** for key turn, object hold, pen twirl, die, Baoding and bimanual. Observations and actions have
   the same sizes, so the old policies would load, but these tasks raise until they move to the new hand.
 

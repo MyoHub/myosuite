@@ -13,6 +13,7 @@ import pathlib
 import numpy as np
 
 import myosuite.core.registry as _registry
+from myosuite.core.model_recipes import _HAS_REDUCED_ELBOW, _HAS_REDUCED_FINGER
 from myosuite.envs.wrappers import condition_wrapper_specs
 from myosuite.envs.assets._resolve import (
     resolve_elbow_xml as _resolve_elbow_xml,
@@ -73,59 +74,79 @@ def _reg(env_id, entry_point, max_episode_steps, kwargs):
         )
 
 
-# Finger-tip reaching ==============================
-_reg(
-    env_id="motorFingerReachFixed-v0",
-    entry_point="myosuite.envs.tasks.arm.reach.env:ReachEnvV0",
-    max_episode_steps=200,
-    kwargs={
-        "model_recipe": "motor_finger",
-        "target_reach_range": {
-            "IFtip": ((0.2, 0.05, 0.20), (0.2, 0.05, 0.20)),
-        },
-        "normalize_act": True,
-        "frame_skip": 5,
-    },
-)
-_reg(
-    env_id="motorFingerReachRandom-v0",
-    entry_point="myosuite.envs.tasks.arm.reach.env:ReachEnvV0",
-    max_episode_steps=200,
-    kwargs={
-        "model_recipe": "motor_finger",
-        "target_sampling": "workspace",
-        "target_reach_range": {
-            "IFtip": ((0.1, -0.1, 0.1), (0.27, 0.1, 0.3)),
-        },
-        "normalize_act": True,
-        "frame_skip": 5,
-    },
-)
-_reg(
-    env_id="myoFingerReachFixed-v0",
-    entry_point="myosuite.envs.tasks.arm.reach.env:ReachEnvV0",
-    max_episode_steps=100,
-    kwargs={
-        "model_path": str(_resolve_finger_xml("myofinger_v0.xml")),
-        "target_reach_range": {
-            "IFtip": ((0.2, 0.05, 0.20), (0.2, 0.05, 0.20)),
-        },
-        "normalize_act": True,
-    },
-)
-_reg(
-    env_id="myoFingerReachRandom-v0",
-    entry_point="myosuite.envs.tasks.arm.reach.env:ReachEnvV0",
-    max_episode_steps=100,
-    kwargs={
-        "model_path": str(_resolve_finger_xml("myofinger_v0.xml")),
-        "target_sampling": "workspace",
-        "target_reach_range": {
-            "IFtip": ((0.1, -0.1, 0.1), (0.27, 0.1, 0.3)),
-        },
-        "normalize_act": True,
-    },
-)
+def _finger_task(*, motor: bool, fixed: bool, reach: bool) -> dict[str, object]:
+    """Select a finger and its target in the frame and joint order of that model."""
+    kwargs: dict[str, object] = {"normalize_act": True}
+    if motor:
+        kwargs["frame_skip"] = 5
+        kwargs["model_recipe"] = "motor_finger"
+    elif _HAS_REDUCED_FINGER:
+        kwargs["model_recipe"] = "reduced_finger"
+    else:
+        kwargs["model_path"] = str(_resolve_finger_xml("myofinger_v0.xml"))
+
+    tip = "IFtip_r" if _HAS_REDUCED_FINGER else "IFtip"
+    if reach:
+        # Forward kinematics of the fixed pose on the reduced index finger, in metres.
+        target = (
+            (0.6620159192, 0.0394527713, 0.1511159051)
+            if _HAS_REDUCED_FINGER
+            else (0.2, 0.05, 0.20)
+        )
+        bounds = (
+            ((-np.inf,) * 3, (np.inf,) * 3)
+            if _HAS_REDUCED_FINGER
+            else ((0.1, -0.1, 0.1), (0.27, 0.1, 0.3))
+        )
+        kwargs["target_reach_range"] = {tip: (target, target) if fixed else bounds}
+        if not fixed:
+            kwargs["target_sampling"] = "workspace"
+    else:
+        abduction = (0, 0) if fixed else (-0.2, 0.2)
+        flexion = (0, 0) if fixed else (-0.4, 1)
+        distal = (0.75, 0.75) if fixed else (0.1, 1)
+        kwargs["viz_site_targets"] = (tip,)
+        kwargs["target_jnt_range"] = (
+            {
+                "mcp2_flexion_r": flexion,
+                "mcp2_abduction_r": abduction,
+                "pm2_flexion_r": distal,
+                "md2_flexion_r": distal,
+            }
+            if _HAS_REDUCED_FINGER
+            else {
+                "IFadb": abduction,
+                "IFmcp": flexion,
+                "IFpip": distal,
+                "IFdip": distal,
+            }
+        )
+    return kwargs
+
+
+def _register_finger_tasks(*, reach: bool) -> None:
+    task = "Reach" if reach else "Pose"
+    for drive in ("motor", "myo"):
+        for target in ("Fixed", "Random"):
+            _reg(
+                env_id=f"{drive}Finger{task}{target}-v0",
+                entry_point=f"myosuite.envs.tasks.arm.{task.lower()}.env:{task}EnvV0",
+                max_episode_steps=200 if drive == "motor" else 100,
+                kwargs=_finger_task(
+                    motor=drive == "motor", fixed=target == "Fixed", reach=reach
+                ),
+            )
+
+
+def _elbow_source(*, exo: bool) -> dict[str, str]:
+    if _HAS_REDUCED_ELBOW:
+        return {"model_recipe": "reduced_elbow_exo" if exo else "elbow_standard"}
+    name = "myoelbow_1dof6muscles_1dofexo.xml" if exo else "myoelbow_1dof6muscles.xml"
+    return {"model_path": str(_resolve_elbow_xml(name))}
+
+
+_register_finger_tasks(reach=True)
+_ELBOW_JOINT = "elbow_flexion_r" if _HAS_REDUCED_ELBOW else "r_elbow_flex"
 
 # Elbow posing ==============================
 _reg(
@@ -133,9 +154,9 @@ _reg(
     entry_point="myosuite.envs.tasks.arm.pose.env:PoseEnvV0",
     max_episode_steps=100,
     kwargs={
-        "model_path": str(_resolve_elbow_xml("myoelbow_1dof6muscles.xml")),
+        **_elbow_source(exo=False),
         "target_jnt_range": {
-            "r_elbow_flex": (2, 2),
+            _ELBOW_JOINT: (2, 2),
         },
         "viz_site_targets": ("wrist",),
         "normalize_act": True,
@@ -148,9 +169,9 @@ _reg(
     entry_point="myosuite.envs.tasks.arm.pose.env:PoseEnvV0",
     max_episode_steps=100,
     kwargs={
-        "model_path": str(_resolve_elbow_xml("myoelbow_1dof6muscles.xml")),
+        **_elbow_source(exo=False),
         "target_jnt_range": {
-            "r_elbow_flex": (0, 2.27),
+            _ELBOW_JOINT: (0, 2.27),
         },
         "viz_site_targets": ("wrist",),
         "normalize_act": True,
@@ -166,9 +187,9 @@ _reg(
     entry_point="myosuite.envs.tasks.arm.pose.env:PoseEnvV0",
     max_episode_steps=100,
     kwargs={
-        "model_path": str(_resolve_elbow_xml("myoelbow_1dof6muscles_1dofexo.xml")),
+        **_elbow_source(exo=True),
         "target_jnt_range": {
-            "r_elbow_flex": (2, 2),
+            _ELBOW_JOINT: (2, 2),
         },
         "viz_site_targets": ("wrist",),
         "normalize_act": True,
@@ -187,9 +208,9 @@ _reg(
     entry_point="myosuite.envs.tasks.arm.pose.env:PoseEnvV0",
     max_episode_steps=100,
     kwargs={
-        "model_path": str(_resolve_elbow_xml("myoelbow_1dof6muscles_1dofexo.xml")),
+        **_elbow_source(exo=True),
         "target_jnt_range": {
-            "r_elbow_flex": (0, 2.27),
+            _ELBOW_JOINT: (0, 2.27),
         },
         "viz_site_targets": ("wrist",),
         "normalize_act": True,
@@ -207,73 +228,7 @@ _reg(
 )
 
 
-# Finger-Joint posing ==============================
-_reg(
-    env_id="motorFingerPoseFixed-v0",
-    entry_point="myosuite.envs.tasks.arm.pose.env:PoseEnvV0",
-    max_episode_steps=200,
-    kwargs={
-        "model_recipe": "motor_finger",
-        "target_jnt_range": {
-            "IFadb": (0, 0),
-            "IFmcp": (0, 0),
-            "IFpip": (0.75, 0.75),
-            "IFdip": (0.75, 0.75),
-        },
-        "viz_site_targets": ("IFtip",),
-        "normalize_act": True,
-        "frame_skip": 5,
-    },
-)
-_reg(
-    env_id="motorFingerPoseRandom-v0",
-    entry_point="myosuite.envs.tasks.arm.pose.env:PoseEnvV0",
-    max_episode_steps=200,
-    kwargs={
-        "model_recipe": "motor_finger",
-        "target_jnt_range": {
-            "IFadb": (-0.2, 0.2),
-            "IFmcp": (-0.4, 1),
-            "IFpip": (0.1, 1),
-            "IFdip": (0.1, 1),
-        },
-        "viz_site_targets": ("IFtip",),
-        "normalize_act": True,
-        "frame_skip": 5,
-    },
-)
-_reg(
-    env_id="myoFingerPoseFixed-v0",
-    entry_point="myosuite.envs.tasks.arm.pose.env:PoseEnvV0",
-    max_episode_steps=100,
-    kwargs={
-        "model_path": str(_resolve_finger_xml("myofinger_v0.xml")),
-        "target_jnt_range": {
-            "IFadb": (0, 0),
-            "IFmcp": (0, 0),
-            "IFpip": (0.75, 0.75),
-            "IFdip": (0.75, 0.75),
-        },
-        "viz_site_targets": ("IFtip",),
-        "normalize_act": True,
-    },
-)
-_reg(
-    env_id="myoFingerPoseRandom-v0",
-    entry_point="myosuite.envs.tasks.arm.pose.env:PoseEnvV0",
-    max_episode_steps=100,
-    kwargs={
-        "model_path": str(_resolve_finger_xml("myofinger_v0.xml")),
-        "target_jnt_range": {
-            "IFadb": (-0.2, 0.2),
-            "IFmcp": (-0.4, 1),
-            "IFpip": (0.1, 1),
-            "IFdip": (0.1, 1),
-        },
-        "viz_site_targets": ("IFtip",),
-        "normalize_act": True,
-    },
-)
+_register_finger_tasks(reach=False)
 
 # Hand-Joint posing ==============================
 

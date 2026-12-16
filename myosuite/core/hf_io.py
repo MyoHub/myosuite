@@ -172,7 +172,7 @@ def _download_at_revision(
     if newer and repo_id == BASELINES_REPO_ID:
         warnings.warn(
             "The published baselines were trained on the bodies of myo_sim 0.2. With this "
-            "myo_sim only those of the finger, elbow and OSL tasks are still valid "
+            "myo_sim the reduced finger and elbow tasks require separate policies "
             "(docs/baseline_checkpoints.md).",
             stacklevel=3,
         )

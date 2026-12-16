@@ -13,6 +13,7 @@ from pathlib import Path
 import numpy as np
 import pytest
 from myosuite import make_env
+from myosuite.physics.compliant_plant import _has_later_myo_sim, has_dgf_actuators
 
 
 pytestmark = pytest.mark.tier1
@@ -23,6 +24,12 @@ _REQUIRES_MYO_SIM = pytest.mark.skipif(
     importlib.util.find_spec("myo_sim") is None,
     reason="Requires myo_sim package to build",
 )
+
+
+@pytest.fixture
+def attachment_fragment() -> str:
+    """Exercise static elbow XML or the composed hand on the installed provider."""
+    return "elbow" if not _has_later_myo_sim() else "hand"
 
 
 def test_model_builder_imports():
@@ -81,40 +88,48 @@ def test_get_recipe_unknown_raises():
         get_recipe("nonexistent_recipe_xyz")
 
 
-def test_resolve_fragment_path_fallback():
+def test_resolve_fragment_path_fallback() -> None:
     """_resolve_fragment_path resolves via myo_sim pip package or bundled fallback."""
     from myosuite.core.model_builder import _resolve_fragment_path
 
-    try:
-        path = _resolve_fragment_path("elbow")
-        assert path.exists(), f"Resolved path does not exist: {path}"
-        assert path.suffix == ".xml"
-    except FileNotFoundError:
-        pytest.skip(
-            "elbow fragment not resolvable (no myo_sim package and no bundled fallback)"
-        )
+    path = _resolve_fragment_path("elbow" if not _has_later_myo_sim() else "torso")
+    assert path.is_file(), f"Resolved path does not exist: {path}"
+    assert path.suffix == ".xml"
 
 
 @_REQUIRES_MYO_SIM
-def test_model_builder_build_elbow():
-    """ModelBuilder.build() returns (MjModel, MjSpec) for the elbow fragment."""
+def test_model_builder_build_elbow() -> None:
+    """Build the provider's static elbow or its reduced arm recipe."""
     import mujoco
-    from myosuite.core.model_builder import ModelBuilder
+    from myosuite.core.model_builder import ModelBuilder, build_from_recipe
 
-    model, spec = ModelBuilder().attach_fragment("elbow").build()
+    if not _has_later_myo_sim():
+        model, spec = ModelBuilder().attach_fragment("elbow").build()
+    else:
+        from myo_sim.build.elbow import build_elbow_spec
+
+        reference = build_elbow_spec().compile()
+        model, spec = build_from_recipe("elbow_standard")
+        assert (model.nq, model.nu) == (1, 6)
+        assert model.joint(0).name == "elbow_flexion_r"
+        assert has_dgf_actuators(model)
+        np.testing.assert_array_equal(model.actuator_user, reference.actuator_user)
+    assert isinstance(spec, mujoco.MjSpec)
     assert isinstance(model, mujoco.MjModel)
     assert model.nq > 0
 
 
 @_REQUIRES_MYO_SIM
-def test_place_fragment_sets_position():
+def test_place_fragment_sets_position(attachment_fragment: str) -> None:
     """place_fragment attaches with a non-zero offset that survives compilation."""
     import mujoco
     from myosuite.core.model_builder import ModelBuilder
 
     target_pos = np.array([0.1, 0.0, 0.5])
-    model_ref, _ = ModelBuilder().attach_fragment("elbow").build()
-    model, spec = ModelBuilder().place_fragment("elbow", pos=target_pos).build()
+    model_ref, _ = ModelBuilder().attach_fragment(attachment_fragment).build()
+    model, spec = (
+        ModelBuilder().place_fragment(attachment_fragment, pos=target_pos).build()
+    )
     assert isinstance(model, mujoco.MjModel)
     assert model.nbody == model_ref.nbody > 1
 
@@ -128,14 +143,14 @@ def test_place_fragment_sets_position():
 
 
 @_REQUIRES_MYO_SIM
-def test_add_free_body_increases_nq():
+def test_add_free_body_increases_nq(attachment_fragment: str) -> None:
     """add_free_body adds 7 dof (freejoint) to the compiled model."""
     from myosuite.core.model_builder import ModelBuilder
 
-    model_bare, _ = ModelBuilder().attach_fragment("elbow").build()
+    model_bare, _ = ModelBuilder().attach_fragment(attachment_fragment).build()
     model_with, _ = (
         ModelBuilder()
-        .attach_fragment("elbow")
+        .attach_fragment(attachment_fragment)
         .add_free_body("prop", pos=[0.2, 0.0, 0.1])
         .build()
     )
@@ -144,13 +159,13 @@ def test_add_free_body_increases_nq():
 
 
 @_REQUIRES_MYO_SIM
-def test_multiple_free_bodies():
+def test_multiple_free_bodies(attachment_fragment: str) -> None:
     """Multiple add_free_body calls each add 7 dof."""
     from myosuite.core.model_builder import ModelBuilder
 
     n_objects = 3
-    model_bare, _ = ModelBuilder().attach_fragment("elbow").build()
-    builder = ModelBuilder().attach_fragment("elbow")
+    model_bare, _ = ModelBuilder().attach_fragment(attachment_fragment).build()
+    builder = ModelBuilder().attach_fragment(attachment_fragment)
     for i in range(n_objects):
         builder.add_free_body(f"obj_{i}", pos=[i * 0.1, 0.0, 0.1])
     model_multi, _ = builder.build()
@@ -298,14 +313,16 @@ def test_add_mesh_body_no_texture_uses_rgba(minimal_mesh):
 
 
 @_REQUIRES_MYO_SIM
-def test_add_mesh_body_combined_with_fragment(minimal_mesh, minimal_texture):
+def test_add_mesh_body_combined_with_fragment(
+    minimal_mesh: Path, minimal_texture: Path, attachment_fragment: str
+) -> None:
     """add_mesh_body works alongside attach_fragment."""
     from myosuite.core.model_builder import ModelBuilder
 
-    model_bare, _ = ModelBuilder().attach_fragment("elbow").build()
+    model_bare, _ = ModelBuilder().attach_fragment(attachment_fragment).build()
     model_with, _ = (
         ModelBuilder()
-        .attach_fragment("elbow")
+        .attach_fragment(attachment_fragment)
         .add_mesh_body(
             "prop",
             mesh_file=minimal_mesh,
@@ -795,27 +812,33 @@ def test_cached_spec_keeps_a_spec_from_its_second_build():
     assert len(built) == 5
 
 
-def test_motor_finger_recipe_uses_the_xml_gears() -> None:
-    """The four motorFinger* envs use the gears of the myo_sim XML, unscaled."""
+def test_motor_finger_recipe_uses_the_provider_gears() -> None:
+    """Use the XML gears or the reduced finger muscles' maximum isometric forces."""
     import mujoco
 
     from myosuite.envs.assets._resolve import resolve_finger_xml
 
-    xml_gears = mujoco.MjModel.from_xml_path(
-        str(resolve_finger_xml("motorfinger_v0.xml"))
-    ).actuator_gear[:, 0]
-    np.testing.assert_array_equal(xml_gears, [160, 80, 80, 160, 160])
+    if not _has_later_myo_sim():
+        gears = mujoco.MjModel.from_xml_path(
+            str(resolve_finger_xml("motorfinger_v0.xml"))
+        ).actuator_gear[:, 0]
+        np.testing.assert_array_equal(gears, [160, 80, 80, 160, 160])
+    else:
+        from myo_sim.build.finger import build_finger_spec
+
+        muscles = build_finger_spec().compile()
+        gears = muscles.actuator_gainprm[:, 2]
+        assert gears.shape == (5,) and np.all(gears > 0)
     for env_id in (
         "motorFingerPoseFixed-v0",
         "motorFingerPoseRandom-v0",
         "motorFingerReachFixed-v0",
         "motorFingerReachRandom-v0",
     ):
-        env = make_env(env_id)
-        np.testing.assert_array_equal(
-            env.unwrapped.model.actuator_gear[:, 0], xml_gears
-        )
-        env.close()
+        with make_env(env_id) as env:
+            np.testing.assert_array_equal(
+                env.unwrapped.model.actuator_gear[:, 0], gears
+            )
 
 
 _CYLINDER_XML = """
@@ -1020,10 +1043,9 @@ def test_a_partial_edit_fn_hits_the_recipe_cache() -> None:
 
     model_builder.clear_spec_caches()
     edit = functools.partial(_tint_first_geom, alpha=0.5)
+    recipe = "elbow_standard"
     for _ in range(4):
-        model, _ = model_builder.build_from_recipe(
-            "elbow_standard", edit_fn=copy.deepcopy(edit)
-        )
+        model, _ = model_builder.build_from_recipe(recipe, edit_fn=copy.deepcopy(edit))
     info = model_builder._recipe_spec.cache_info()
     assert (info.hits, info.misses) == (2, 2)
     assert model.geom_rgba[0][3] == pytest.approx(0.5)
@@ -1032,6 +1054,7 @@ def test_a_partial_edit_fn_hits_the_recipe_cache() -> None:
 @_REQUIRES_MYO_SIM
 def test_empty_prefix_attach_warning_is_suppressed_without_hiding_others(
     tmp_path: Path,
+    attachment_fragment: str,
 ) -> None:
     """Intentional empty-prefix fragment builds suppress only MuJoCo's prefix warning."""
     import warnings
@@ -1048,7 +1071,7 @@ def test_empty_prefix_attach_warning_is_suppressed_without_hiding_others(
     clear_spec_caches()
     with warnings.catch_warnings(record=True) as caught:
         warnings.simplefilter("always")
-        ModelBuilder().attach_fragment("elbow").build()
+        ModelBuilder().attach_fragment(attachment_fragment).build()
         build_from_recipe("elbow_sarcopenia")
         materialize_recipe_xml("hand_pose", tmp_path / "hand_pose.xml")
         with suppress_empty_prefix_attach_warning():

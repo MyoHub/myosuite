@@ -54,6 +54,7 @@ Arm recipes
 from __future__ import annotations
 
 import math
+from importlib.util import find_spec
 from collections.abc import Callable
 from pathlib import Path
 
@@ -139,21 +140,63 @@ def materialize_recipe_xml(
     return out.resolve()
 
 
+_HAS_REDUCED_FINGER = find_spec("myo_sim.build.finger") is not None
+_HAS_REDUCED_ELBOW = find_spec("myo_sim.build.elbow") is not None
+
+
+def _with_limb_target(spec: mujoco.MjSpec, site: str) -> ModelBuilder:
+    """Add the task target to the fixed world of a reduced limb."""
+    spec.worldbody.add_site(
+        name=f"{site}_target",
+        pos=[0.0, 0.0, 0.002],
+        size=[0.005] * 3,
+        rgba=[0.0, 0.8, 0.0, 0.8],
+    )
+    return ModelBuilder.from_spec(spec)
+
+
 @model_recipe("elbow_standard")
 def _elbow_standard(b: ModelBuilder) -> ModelBuilder:
-    """Standard 2-DOF elbow model (flexion + supination, 6 muscles)."""
-    return b.attach_fragment("elbow")
+    """Single flexion coordinate with six muscles from the installed provider."""
+    if not _HAS_REDUCED_ELBOW:
+        return b.attach_fragment("elbow")
+    from myo_sim.build.elbow import build_elbow_spec
+
+    return _with_limb_target(build_elbow_spec(), "wrist")
 
 
 @model_recipe("elbow_sarcopenia")
 def _elbow_sarcopenia(b: ModelBuilder) -> ModelBuilder:
-    """Elbow model with sarcopenic (50% force) muscles."""
-    return b.attach_fragment("elbow").apply_sarcopenia(force_scale=0.5)
+    """Elbow with half the nominal muscle strength."""
+    return _elbow_standard(b).apply_sarcopenia(force_scale=0.5)
+
+
+if _HAS_REDUCED_ELBOW:
+
+    @model_recipe("reduced_elbow_exo")
+    def _reduced_elbow_exo(b: ModelBuilder) -> ModelBuilder:
+        from myo_sim.build.elbow import build_elbow_spec
+
+        return _with_limb_target(build_elbow_spec(exo=True), "wrist")
+
+
+if _HAS_REDUCED_FINGER:
+
+    @model_recipe("reduced_finger")
+    def _reduced_finger(b: ModelBuilder) -> ModelBuilder:
+        from myo_sim.build.finger import build_finger_spec
+
+        return _with_limb_target(build_finger_spec(), "IFtip_r")
 
 
 @model_recipe("motor_finger")
 def _motor_finger(b: ModelBuilder) -> ModelBuilder:
-    """Tendon-motor finger (``motorfinger_v0.xml``)."""
+    """Tendon motors on the index finger of the installed provider."""
+    if _HAS_REDUCED_FINGER:
+        from myo_sim.build.finger import build_finger_spec
+
+        return _with_limb_target(build_finger_spec(motor=True), "IFtip_r")
+
     from myosuite.envs.assets._resolve import resolve_finger_xml
 
     return ModelBuilder.from_xml_file(resolve_finger_xml("motorfinger_v0.xml"))
