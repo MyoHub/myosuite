@@ -278,8 +278,7 @@ def _resolve_fragment_path(name: str) -> Path:
             return candidate
 
     raise FileNotFoundError(
-        f"Cannot resolve fragment {name!r}. "
-        "Install the myo-sim pip package (`pip install myo-sim`)."
+        f"Cannot resolve fragment {name!r}. Use a myo_sim build that includes {name!r}."
     )
 
 

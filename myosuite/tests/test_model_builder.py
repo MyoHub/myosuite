@@ -58,6 +58,34 @@ def test_get_recipe_unknown_raises():
         get_recipe("nonexistent_recipe_xyz")
 
 
+@_REQUIRES_MYO_SIM
+def test_missing_fragment_reports_required_asset(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    import myo_sim
+    from myosuite.core.builder import asset_path_resolver
+    from myosuite.core.model_builder import _resolve_fragment_path
+
+    monkeypatch.delattr(myo_sim, "FragmentRegistry", raising=False)
+    monkeypatch.setattr(asset_path_resolver, "get_sim_asset_root", lambda _: tmp_path)
+    with pytest.raises(FileNotFoundError, match="myo_sim build that includes 'elbow'"):
+        _resolve_fragment_path("elbow")
+
+
+@_REQUIRES_MYO_SIM
+def test_legacy_hand_reports_installed_provider(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import myo_sim
+    from myosuite.physics import compliant_plant
+
+    monkeypatch.setattr(compliant_plant, "_has_later_myo_sim", lambda: True)
+    monkeypatch.setattr(myo_sim, "__version__", "1.0.0")
+    with pytest.raises(ValueError, match="hand of myo_sim 0.2") as exc:
+        make_env("myoHandKeyTurnFixed-v0")
+    assert "installed myo_sim 1.0.0" in str(exc.value)
+
+
 def test_resolve_fragment_path_fallback():
     """_resolve_fragment_path resolves via myo_sim pip package or bundled fallback."""
     from myosuite.core.model_builder import _resolve_fragment_path

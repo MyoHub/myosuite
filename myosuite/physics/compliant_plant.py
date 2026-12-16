@@ -100,10 +100,12 @@ def check_muscle_model(model: mujoco.MjModel) -> None:
     Its body has MuJoCo's muscles instead of its own, or it is the hand of ``myo_sim`` 0.2.
     """
     if has_hand_of_myo_sim_0_2(model) and _has_later_myo_sim():
+        import myo_sim
+
         raise ValueError(
-            "This task runs on the hand of myo_sim 0.2 and is not adapted to the "
-            "bodies of the installed myo_sim 0.3. Install myo-sim 0.2, or use a newer version "
-            "of the task."
+            "This task requires the hand of myo_sim 0.2. "
+            f"The installed myo_sim {myo_sim.__version__} uses a different muscle model. "
+            "Use myo-sim==0.2.5 in a separate Python environment."
         )
     if lacks_dgf_records(model):
         raise ValueError(
