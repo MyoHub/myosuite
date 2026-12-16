@@ -43,6 +43,8 @@ Changes since **v3.1.0** (2026-11-11).
 
 ### Fixed
 
+* The directional task maps KIT shoulder rotations and angular velocities to the ball joints of the locomotion body. The existing clips retain their sample times.
+
 * `myoMimic-v0` clips from `$MYOSUITE_MIMIC_DATASET` fall back like the local cache: without a
   `<model>/<myo_sim version>` folder, the dataset's first `<model>/*` folder whose clips carry the installed body's
   kinematic fingerprint is downloaded (`download_retargeted_clips(..., fingerprint, probe)`), so a myo_sim release

@@ -6,6 +6,7 @@
 
 from __future__ import annotations
 
+from pathlib import Path
 from typing import Any
 
 # pylint: disable=no-member
@@ -14,7 +15,19 @@ import numpy as np
 from gymnasium import spaces
 from gymnasium.utils import EzPickle
 
+from myosuite.core.reach_workspace import reachable_postures
+from myosuite.core.terms.base_obs import joint_pos_obs, joint_vel_obs, muscle_act_obs
+from myosuite.core.terms.mimic_obs import resolve_mimic_site_ids
+from myosuite.core.terms.mimic_reward import (
+    MimicTrackingConfig,
+    compute_mimic_tracking_error,
+    mimic_joint_pos_reward,
+    mimic_joint_vel_reward,
+    mimic_root_vel_reward,
+    mimic_site_tracking_reward,
+)
 from myosuite.envs.gymnasium_env import CpuEnvAccessor, MyoGymnasiumEnv
+from myosuite.envs.tasks.mimic.gait_clip import load_gait_clip
 from myosuite.integrations.musclemimic.bimanual_model import (
     BODY2SITES_FOR_MIMIC,
     compile_mimic_bimanual_mjmodel,
@@ -27,17 +40,6 @@ from myosuite.integrations.musclemimic.fullbody_model import (
 )
 from myosuite.integrations.musclemimic.model_versions import resolve_models_version
 from myosuite.physics.quat import quat_yaw
-from myosuite.core.terms.base_obs import joint_pos_obs, joint_vel_obs, muscle_act_obs
-from myosuite.core.terms.mimic_obs import resolve_mimic_site_ids
-from myosuite.core.terms.mimic_reward import (
-    MimicTrackingConfig,
-    compute_mimic_tracking_error,
-    mimic_joint_pos_reward,
-    mimic_joint_vel_reward,
-    mimic_root_vel_reward,
-    mimic_site_tracking_reward,
-)
-from myosuite.core.reach_workspace import reachable_postures
 
 
 class _MuscleMimicCpuBase(MyoGymnasiumEnv, EzPickle):
@@ -318,9 +320,8 @@ class MuscleMimicFullbodyDirectionalEnv(_MuscleMimicCpuBase):
             repo_type="dataset",
             revision=pinned_revision(self._gait_repo),
         )
-        npz = np.load(path)
-        qpos = np.asarray(npz["qpos"], dtype=np.float64)
-        qvel = np.asarray(npz["qvel"], dtype=np.float64)
+        clip = load_gait_clip(Path(path), self.model)
+        qpos, qvel = clip.qpos, clip.qvel
         self._gait_qpos_local = qpos[:, 7:]
         self._gait_qvel_local = qvel[:, 6:]
         # Full qpos/qvel for initialization (skip first 30 frames = standing/transition)
@@ -331,12 +332,8 @@ class MuscleMimicFullbodyDirectionalEnv(_MuscleMimicCpuBase):
     def _load_circular_clips(self) -> None:
         """Load CW + CCW circular walking clips and precompute phase-matched frames."""
         from huggingface_hub import hf_hub_download
+
         from myosuite.core.hf_io import pinned_revision
-        from myosuite.motion.io import (
-            expand_motion_clip_to_model,
-            load_motion_clip,
-        )
-        from pathlib import Path as _Path
 
         _CIRC_FILES = [
             "MyoFullBody/gmr/KIT/4/WalkInClockwiseCircle01_poses.npz",
@@ -353,11 +350,7 @@ class MuscleMimicFullbodyDirectionalEnv(_MuscleMimicCpuBase):
                 repo_type="dataset",
                 revision=pinned_revision(self._gait_repo),
             )
-            clip = load_motion_clip(
-                _Path(p), expected_nq=self.model.nq, expected_nv=self.model.nv
-            )
-            # Columns by joint name: qpos/qvel are indexed as model coordinates below.
-            clips.append(expand_motion_clip_to_model(clip, self.model))
+            clips.append(load_gait_clip(Path(p), self.model))
         self._circ_clips = clips
 
         def _ang_dist(a: float, b: float) -> float:
