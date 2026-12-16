@@ -48,6 +48,8 @@ class TrackState:
         muscle_length: ``(..., M)`` optional.
         muscle_velocity: ``(..., M)`` optional.
         muscle_force: ``(..., M)`` optional.
+        untrack_vcols: Optional joint column indices excluded from ``qpos`` and ``qvel``
+            tracking rewards (e.g. finger/thumb DOFs absent from the source mocap).
     """
 
     root_pos: Any
@@ -65,6 +67,7 @@ class TrackState:
     muscle_length: Any = None
     muscle_velocity: Any = None
     muscle_force: Any = None
+    untrack_vcols: tuple[int, ...] | None = None
 
 
 @dataclass
@@ -320,17 +323,23 @@ def _exp_mse(xp: Any, err: Any, kernel: float, axes: Any = -1) -> Any:
     return xp.exp(-kernel * (err * err).mean(axes))
 
 
+def _drop_cols(x: Any, drop: tuple[int, ...] | None) -> Any:
+    if not drop:
+        return x
+    drop_set = set(drop)
+    keep = [i for i in range(x.shape[-1]) if i not in drop_set]
+    return x[..., keep]
+
+
 def _qpos(xp: Any, s: TrackState, f: TrackFeatures, r: TrackRef, kernel: float) -> Any:
-    e = xp.concatenate(
-        ((r.root_pos - s.root_pos) ** 2, (r.joint_pos - s.joint_pos) ** 2), axis=-1
-    ).mean(-1)
+    j_err = _drop_cols(r.joint_pos - s.joint_pos, s.untrack_vcols)
+    e = xp.concatenate(((r.root_pos - s.root_pos) ** 2, j_err**2), axis=-1).mean(-1)
     return xp.exp(-kernel * (e + rotation_angle(xp, r.root_rot, f.root_rot)))
 
 
 def _qvel(xp: Any, s: TrackState, f: TrackFeatures, r: TrackRef, kernel: float) -> Any:
-    err = xp.concatenate(
-        (r.root_qvel - s.root_qvel, r.joint_vel - s.joint_vel), axis=-1
-    )
+    j_err = _drop_cols(r.joint_vel - s.joint_vel, s.untrack_vcols)
+    err = xp.concatenate((r.root_qvel - s.root_qvel, j_err), axis=-1)
     return _exp_mse(xp, err, kernel)
 
 

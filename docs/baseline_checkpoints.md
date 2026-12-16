@@ -136,7 +136,10 @@ What changes for checkpoints between MyoSuite 3.0.x and 3.1.0. The notes below t
   joints at reset (leg tasks)* below). The MuscleMimic full-body envs reset the same way.
 - **`myoMimic-v0`** is new. Its clips are matched to the body by a kinematic fingerprint, so clips keep
   loading under `myo_sim` releases that leave the body's kinematics unchanged; on a mismatch the error names the
-  `myo_sim` version the clips were fitted for. No `myoMimic-v0` checkpoint is published in this repo.
+  `myo_sim` version the clips were fitted for. Untracked-joint reward masking and relaxed passive hand-curl resets
+  activate only when a clip's `refit_meta["untracked_joints"]` explicitly declares untracked DOFs, preserving
+  bit-identical behavior for existing clips without that metadata and for any `myoMimic-v0` checkpoints trained on
+  them. No `myoMimic-v0` checkpoint is published in this repo.
 - **Joint couplings and fatigue in `myo_sim` 0.2.5.** They moved from MyoSuite into `myo_sim` with identical numerics,
   so no checkpoint changes.
 - **Training defaults.** The bounded action std (#566) and the fatigue groups and exact fatigue step of the

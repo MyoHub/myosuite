@@ -158,6 +158,7 @@ class MotionCommand(CommandTerm):
             muscle_length=sim.actuator_length[:, self._ctrl_ids],
             muscle_velocity=sim.actuator_velocity[:, self._ctrl_ids],
             muscle_force=sim.actuator_force[:, self._ctrl_ids],
+            untrack_vcols=self.motion.untrack_vcols or None,
         )
 
     def _cached(self, key: str, build) -> object:
