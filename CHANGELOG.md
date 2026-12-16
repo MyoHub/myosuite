@@ -43,6 +43,8 @@ Changes since **v3.1.0** (2026-11-11).
 
 ### Fixed
 
+* Baseline discovery checks the installed model before selecting a trained policy. The original XML bodies remain eligible.
+
 * `myoMimic-v0` clips from `$MYOSUITE_MIMIC_DATASET` fall back like the local cache: without a
   `<model>/<myo_sim version>` folder, the dataset's first `<model>/*` folder whose clips carry the installed body's
   kinematic fingerprint is downloaded (`download_retargeted_clips(..., fingerprint, probe)`), so a myo_sim release

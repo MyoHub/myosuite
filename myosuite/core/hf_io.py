@@ -7,7 +7,6 @@
 
 from __future__ import annotations
 
-import importlib.util
 import os
 import re
 import warnings
@@ -123,6 +122,67 @@ BASELINES_DIR_ENV = "MYOSUITE_BASELINES_DIR"
 are used instead of downloads (:func:`download_baseline_file`), e.g. to test files before upload."""
 
 
+def baseline_compatible(env_id: str) -> bool:
+    """Warn and return False if a published policy requires another body.
+
+    Args:
+        env_id: Task whose default model will run the policy.
+
+    Returns:
+        Whether the original baseline may be used for the registered body.
+        Unrelated repositories and tasks have their own model contracts.
+    """
+    from myosuite import myosuite_env_suite
+    from myosuite.core.model_names import (
+        has_musclemimic_models,
+        musclemimic_model_entry,
+    )
+    from myosuite.core.registry import resolve_deprecated_env_alias
+    from myosuite.physics.compliant_plant import _has_later_myo_sim
+    import myo_sim
+
+    if myo_sim.__version__ == "0.2.5" and not _has_later_myo_sim():
+        return True
+    alias = resolve_deprecated_env_alias(env_id)
+    task = alias[0] if alias else env_id
+    if task not in myosuite_env_suite:
+        return True
+    entry = musclemimic_model_entry(task)
+    if entry is not None:
+        if has_musclemimic_models(entry):
+            return True
+        dependency = "musclemimic_models"
+    else:
+        dependency = "myo-sim==0.2.5"
+    warnings.warn(
+        f"The published baseline for {env_id} requires {dependency}. "
+        "Use the original body or specify a checkpoint trained on the current body.",
+        stacklevel=2,
+    )
+    return False
+
+
+_TUTORIAL_POLICIES = {
+    "supermimic/tracker_myofullbody_kit_30min.pt": "myoMimic-v0",
+    "directional/walker_myofullbody.pt": "myoMimic-v0",
+    "onnx/chasetag_fbvs_baseline.onnx": "myoChallengeChaseTagFBVs-v0",
+    "onnx/chasetag_supermimic_student.onnx": "myoChallengeChaseTagFBVs-v0",
+    "onnx/chasetag_supermimic_selfplay.onnx": "myoChallengeChaseTagFBVs-v0",
+}
+
+
+def _policy_env(filename: str) -> str | None:
+    path = Path(filename.replace("\\", "/"))
+    if (
+        len(path.parts) >= 3
+        and path.parts[0] == "checkpoints"
+        and path.suffix in {".pt", ".onnx", ".zip"}
+    ):
+        # Single-clip policies append a clip name to the versioned task ID.
+        return re.sub(r"(-v\d+)-.*$", r"\1", path.parts[1])
+    return _TUTORIAL_POLICIES.get(path.as_posix())
+
+
 def default_baseline_revision() -> str:
     """Hugging Face revision (git tag) of the baselines that match this MyoSuite release.
 
@@ -168,14 +228,6 @@ def _download_at_revision(
     warns, naming the revision that was missing. Prints the repo revision that was used.
     Returns ``None`` (after printing why) on network, auth or repo errors.
     """
-    newer = importlib.util.find_spec("myo_sim.compliant") is not None
-    if newer and repo_id == BASELINES_REPO_ID:
-        warnings.warn(
-            "The published baselines were trained on the bodies of myo_sim 0.2. With this "
-            "myo_sim only those of the finger, elbow and OSL tasks are still valid "
-            "(docs/baseline_checkpoints.md).",
-            stacklevel=3,
-        )
     from huggingface_hub.errors import (  # noqa: PLC0415
         EntryNotFoundError,
         RevisionNotFoundError,
@@ -236,9 +288,10 @@ def download_baseline_checkpoint(
 
     Returns:
         The local ``checkpoints/<env_id>`` directory, or ``None`` when huggingface_hub is
-        missing, there is no network, or the env has no checkpoint there (e.g. it never
-        reached 25% deterministic success).
+        missing, there is no network, or the env has no compatible checkpoint there.
     """
+    if repo_id.casefold() == BASELINES_REPO_ID and not baseline_compatible(env_id):
+        return None
     try:
         from huggingface_hub import snapshot_download
     except ImportError:
@@ -284,10 +337,14 @@ def download_baseline_file(
             explicit *revision*.
 
     Returns:
-        The local file, or ``None`` when huggingface_hub is missing or the download failed.
+        The local file, or ``None`` for an incompatible policy or an unavailable file.
         With ``$MYOSUITE_BASELINES_DIR`` set, a file at ``<that folder>/<filename>`` is returned
         without downloading.
     """
+    if repo_id.casefold() == BASELINES_REPO_ID:
+        env_id = _policy_env(filename)
+        if env_id is not None and not baseline_compatible(env_id):
+            return None
     local = os.environ.get(BASELINES_DIR_ENV)
     if local and (Path(local) / filename).is_file():
         print(f"Using {filename} from ${BASELINES_DIR_ENV}")
@@ -354,6 +411,7 @@ def is_gated_or_transient_hf_error(exc: BaseException) -> bool:
 __all__ = [
     "is_gated_or_transient_hf_error",
     "BASELINES_REPO_ID",
+    "baseline_compatible",
     "HF_REVISIONS",
     "pinned_revision",
     "download_baseline_file",

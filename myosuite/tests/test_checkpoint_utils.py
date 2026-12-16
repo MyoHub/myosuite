@@ -85,6 +85,10 @@ def test_find_checkpoint_skips_runs_of_another_env_in_the_same_experiment(
     for env_id, run in runs.items():
         assert find_checkpoint(env_id, roots=(tmp_path,)) == run / "model_100.pt"
     # No run of its own: the env's baseline, not a sibling's run.
+    monkeypatch.setattr(
+        "myosuite.physics.compliant_plant._has_later_myo_sim", lambda: False
+    )
+    monkeypatch.setattr("myo_sim.__version__", "0.2.5")
     assert (
         find_checkpoint("myoElbowPose1D6MFixed-v0", roots=(tmp_path,))
         == baseline / "model_9.pt"
@@ -189,8 +193,14 @@ def test_resume_checkpoint_follows_mjlab_run_and_checkpoint_selection(
         resume_checkpoint(tmp_path / "missing", env_id)
 
 
-def test_find_checkpoint_falls_back_to_a_local_baseline(tmp_path: Path) -> None:
+def test_find_checkpoint_falls_back_to_a_local_baseline(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
     """With no local run, the repository's default baseline checkpoint is used."""
+    monkeypatch.setattr(
+        "myosuite.physics.compliant_plant._has_later_myo_sim", lambda: False
+    )
+    monkeypatch.setattr("myo_sim.__version__", "0.2.5")
     baseline = tmp_path / "baselines" / "checkpoints" / "myoElbowPose1D6MRandom-v0"
     baseline.mkdir(parents=True)
     (baseline / "model_200.pt").write_bytes(b"")
@@ -204,6 +214,10 @@ def test_find_checkpoint_falls_back_to_the_hf_baseline(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     """No local baseline (e.g. a fresh clone) downloads it from Hugging Face instead."""
+    monkeypatch.setattr(
+        "myosuite.physics.compliant_plant._has_later_myo_sim", lambda: False
+    )
+    monkeypatch.setattr("myo_sim.__version__", "0.2.5")
     hf_dir = tmp_path / "hf_cache" / "myoElbowPose1D6MRandom-v0"
     hf_dir.mkdir(parents=True)
     (hf_dir / "model_200.pt").write_bytes(b"")

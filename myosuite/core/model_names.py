@@ -55,6 +55,47 @@ def _waypoint_recipe() -> str:
 DEFAULT_WAYPOINT_RECIPE = _waypoint_recipe()
 
 
+def has_musclemimic_models(entry: str = "myofullbody") -> bool:
+    """Check that the external package resolves the selected MJCF to a file."""
+    try:
+        from musclemimic_models import get_xml_path
+
+        return get_xml_path(entry).is_file()
+    except (ImportError, ValueError):
+        return False
+
+
+_MODELS_ENTRY_POINTS = {
+    "myosuite.envs.tasks.mimic.cpu:MuscleMimicBimanualEnv": "bimanual",
+    "myosuite.envs.tasks.mimic.cpu:MuscleMimicFullbodyEnv": "myofullbody",
+    "myosuite.envs.tasks.mimic.cpu:MuscleMimicFullbodyDirectionalEnv": "myofullbody",
+    "myosuite.envs.myo.tasks.mimic.cpu:MuscleMimicBimanualEnv": "bimanual",
+    "myosuite.envs.myo.tasks.mimic.cpu:MuscleMimicFullbodyEnv": "myofullbody",
+    "myosuite.envs.myo.tasks.mimic.cpu:MuscleMimicFullbodyDirectionalEnv": "myofullbody",
+}
+
+
+def musclemimic_model_entry(env_id: str) -> str | None:
+    """Return the external XML entry requested by the registered task, if any."""
+    from gymnasium.envs.registration import registry
+
+    spec = registry.get(env_id)
+    if spec is None or not isinstance(spec.entry_point, str):
+        return None
+    if spec.entry_point in {
+        "myosuite.envs.tasks.fullbody.waypoint.env:WaypointEnv",
+        "myosuite.envs.waypoint:WaypointEnv",
+    }:
+        if (
+            spec.kwargs.get("model") is None
+            and spec.kwargs.get("model_path") is None
+            and (spec.kwargs.get("model_recipe") or DEFAULT_WAYPOINT_RECIPE)
+            == "musclemimic_fullbody"
+        ):
+            return "myofullbody"
+    return _MODELS_ENTRY_POINTS.get(spec.entry_point)
+
+
 def fullbody_variants() -> tuple[str, ...]:
     """Return supported full body variants and their names in the installed provider."""
     try:

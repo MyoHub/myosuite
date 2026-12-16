@@ -2,10 +2,7 @@
 
 **Locomotion builds.** When myo_sim provides only the locomotion full body, `myoMimic-v0` and `myoFullBodyWaypoint-v0` default to `myofullbody_locomotion` on CPU and mjlab. Waypoint keeps the external `musclemimic_models` recipe when installed. The locomotion body has a different action dimension. Checkpoints trained with 354 actions require the original body. Tracking also requires reference clips fitted to the selected body.
 
-**Outdated with `myo_sim` 0.3 (this experimental branch):** every baseline below was trained on the bodies of `myo_sim` 0.2.
-With the bodies of `myo_sim` 0.3 most of them cannot be loaded, because observations and actions have other sizes. Only those of the
-motor finger, finger, elbow and OSL tasks and of the MuscleMimic bodies stay valid. The tasks on the new bodies get their own baselines
-as `-v1`; the state is in [the release checklist](proposals/myo-sim-0.3-release.md).
+**Published baseline selection.** The table reports results on the original models. The experimental provider changes muscle dynamics, joint layouts or both. Automatic selection excludes those checkpoints on the new bodies. An external MuscleMimic task remains eligible when its registered model resolves to the original XML file. See the [release checklist](proposals/myo-sim-0.3-release.md).
 
 **Default muscle excitation map (`buchanan_excitation`, 3.2.0):** MyoSuite 3.2.0 switches normalized muscle environments (`normalize_act=True`) from the legacy `[-1, 1] -> (0.00055, 0.924)` sigmoid (`sigmoid_muscle_activation`) and linear `[0, 1]` walk mapping to `buchanan_excitation` (`u(e) = (exp(A * clip(e, 0, 1)) - 1) / (exp(A) - 1)`, `A = -2.0`, `e in [0, 1]`; Buchanan et al. 2004; Lloyd & Besier 2003), giving exact `0.0` rest and `1.0` maximal voluntary excitation across CPU and mjlab twins. Checkpoints trained on MyoSuite 3.0/3.1 require their original excitation mode until 3.2 baselines are retrained: pass `muscle_excitation="sigmoid"` for 3.0/3.1 pose/reach/manipulation baselines, and `muscle_excitation="linear"` for 3.0/3.1 locomotion walk baselines (`myoLegWalk-v0`, `myoLegRoughTerrainWalk-v0`, `myoLegHillyTerrainWalk-v0`; `myoLegDirectional*-v0` remain linear `ModularTaskEnv` tasks).
 

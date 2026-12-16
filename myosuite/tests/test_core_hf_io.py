@@ -24,6 +24,15 @@ from myosuite.core.hf_io import (
 pytestmark = pytest.mark.tier2
 
 
+@pytest.fixture(autouse=True)
+def _original_bodies(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Exercise release selection with the models used for the published policies."""
+    monkeypatch.setattr(
+        "myosuite.physics.compliant_plant._has_later_myo_sim", lambda: False
+    )
+    monkeypatch.setattr("myo_sim.__version__", "0.2.5")
+
+
 def test_parse_hf_ref_with_subpath() -> None:
     """hf path parser splits repo id and subpath."""
     ref = parse_hf_ref("hf://owner/repo/sub/dir")

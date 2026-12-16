@@ -27,7 +27,7 @@ from typing import Any
 
 import mujoco
 
-from myosuite.core.model_names import DEFAULT_WAYPOINT_RECIPE
+from myosuite.core.model_names import musclemimic_model_entry
 
 DEFAULT_MODELS_VERSION = "1.0.6"
 MODELS_VERSION_ENV_VAR = "MYOSUITE_MUSCLEMIMIC_MODELS_VERSION"
@@ -111,15 +111,6 @@ _MODELS_VALUES: dict[str, dict[str, dict[str, Any]]] = {
 
 SUPPORTED_MODELS_VERSIONS = tuple(_MODELS_VALUES)
 
-_MODELS_ENTRY_POINTS = {
-    "myosuite.envs.tasks.mimic.cpu:MuscleMimicBimanualEnv",
-    "myosuite.envs.tasks.mimic.cpu:MuscleMimicFullbodyEnv",
-    "myosuite.envs.tasks.mimic.cpu:MuscleMimicFullbodyDirectionalEnv",
-    "myosuite.envs.myo.tasks.mimic.cpu:MuscleMimicBimanualEnv",
-    "myosuite.envs.myo.tasks.mimic.cpu:MuscleMimicFullbodyEnv",
-    "myosuite.envs.myo.tasks.mimic.cpu:MuscleMimicFullbodyDirectionalEnv",
-}
-
 # Field of a checkpoint folder's manifest.json that records the release (see env_models_version).
 MANIFEST_FIELD = "musclemimic_models_version"
 
@@ -159,25 +150,8 @@ def resolve_models_version(config: Any = None) -> str:
 
 
 def uses_musclemimic_models(env_id: str) -> bool:
-    """Whether the registered task builds the legacy ``musclemimic_models`` body."""
-    from gymnasium.envs.registration import registry  # noqa: PLC0415
-
-    spec = registry.get(env_id)
-    if spec is None:
-        return False
-    if isinstance(spec.entry_point, str) and spec.entry_point in _MODELS_ENTRY_POINTS:
-        return True
-    if isinstance(spec.entry_point, str) and spec.entry_point in {
-        "myosuite.envs.tasks.fullbody.waypoint.env:WaypointEnv",
-        "myosuite.envs.waypoint:WaypointEnv",
-    }:
-        return (
-            spec.kwargs.get("model") is None
-            and spec.kwargs.get("model_path") is None
-            and (spec.kwargs.get("model_recipe") or DEFAULT_WAYPOINT_RECIPE)
-            == "musclemimic_fullbody"
-        )
-    return False
+    """Whether the registered task requests the external MuscleMimic body."""
+    return musclemimic_model_entry(env_id) is not None
 
 
 def env_models_version(env_id: str) -> str | None:
