@@ -146,7 +146,9 @@ def make_reach_env_cfg(env_id: str, play: bool = False) -> ManagerBasedRlEnvCfg:
         terminations=terminations,
         metrics=metrics,
         events=events,
-        sim=SimulationCfg(mujoco=info.mujoco_cfg),
+        sim=SimulationCfg(
+            mujoco=info.mujoco_cfg, nconmax=ref.HAND_NCONMAX if hand_targets else None
+        ),
         decimation=task.frame_skip,
         episode_length_s=ref.episode_length_s(task.max_episode_steps, step_dt),
         scale_rewards_by_dt=False,

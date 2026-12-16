@@ -273,6 +273,33 @@ def _sync(cpu: gym.Env, mj: ManagerBasedRlEnv) -> None:
     mj.sim.forward()
 
 
+@pytest.mark.parametrize("env_id", ["myoHandPoseRandom-v0", "myoHandReachFixed-v0"])
+def test_hand_broadphase_capacity(env_id: str) -> None:
+    """The Warp broad phase must keep every candidate during a grasp."""
+    cpu, mj = _make_pair(env_id)
+    try:
+        if cpu.model.npair == 0:
+            assert mj.cfg.sim.nconmax is None
+            return
+
+        cpu.reset(seed=23)
+        action = np.zeros(cpu.action_space.shape, dtype=np.float32)
+        for i in range(cpu.model.nu):
+            name = cpu.model.actuator(i).name
+            if name.startswith(("PI", "FPL", "FPB", "OP", "ECR")):
+                action[i] = 0.6
+            elif name.startswith(("FDP", "LUM", "ODM", "ECU", "DI")):
+                action[i] = 0.2
+        for _ in range(9):
+            cpu.step(action)
+            _sync(cpu, mj)
+            data = mj.sim.wp_data
+            assert int(data.ncollision.numpy()[0]) <= data.naconmax
+    finally:
+        cpu.close()
+        mj.close()
+
+
 @pytest.mark.parametrize("env_id", PARITY_IDS)
 def test_one_step_parity(env_id: str) -> None:
     """Same state + same action -> same obs, reward and termination."""

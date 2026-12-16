@@ -39,6 +39,9 @@ from myosuite.envs.backends.mjlab.tasks.mdp.actions import MyoActionCfg
 from myosuite.physics.joint_coupling import JointCouplings
 from myosuite.core.terms.base_action import MotorNoiseCfg
 
+# A composed grasp produced 52 broadphase pairs for six contacts. Warp defaults to 48 slots.
+HAND_NCONMAX = 64
+
 _CONDITION_WRAPPERS = {
     "sarcopenia": "SarcopeniaWrapper",
     "fatigue": "FatigueWrapper",

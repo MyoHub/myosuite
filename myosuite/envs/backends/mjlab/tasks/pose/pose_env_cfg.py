@@ -106,13 +106,15 @@ def _make_env_cfg(env_id: str, variant: _PoseVariant) -> ManagerBasedRlEnvCfg:
     robot = SceneEntityCfg(ENTITY)
 
     low, high = _target_bounds(task, variant)
+    hand_targets = (
+        kw.get("model_recipe") == "hand_pose" and info.model_generation != "v0"
+    )
     commands = {
         COMMAND: mdp.JointPoseCommandCfg(
             entity_name=ENTITY,
             low=low,
             high=high,
-            hand_targets=kw.get("model_recipe") == "hand_pose"
-            and info.model_generation != "v0",
+            hand_targets=hand_targets,
         )
     }
 
@@ -219,7 +221,9 @@ def _make_env_cfg(env_id: str, variant: _PoseVariant) -> ManagerBasedRlEnvCfg:
         terminations=terminations,
         metrics=metrics,
         events=events,
-        sim=SimulationCfg(mujoco=info.mujoco_cfg),
+        sim=SimulationCfg(
+            mujoco=info.mujoco_cfg, nconmax=ref.HAND_NCONMAX if hand_targets else None
+        ),
         decimation=task.frame_skip,
         episode_length_s=ref.episode_length_s(task.max_episode_steps, step_dt),
         scale_rewards_by_dt=False,
