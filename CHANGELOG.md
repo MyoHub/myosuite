@@ -43,7 +43,7 @@ Changes since **v3.1.0** (2026-11-11).
 
 ### Fixed
 
-* CPU `myoLegStandRandom-v0` and its variants now use the sampled pelvis target on the `myolegs_v1` recipe. A target at the world origin caused early termination.
+* CPU `myoLegStandRandom-v0` and its variants now use the sampled pelvis target when the target site is compiled at the world origin, as on the `myolegs_v1` recipe. MuJoCo kept such a site in the world frame, and the stale target caused early termination.
 * `myoMimic-v0` clips from `$MYOSUITE_MIMIC_DATASET` fall back like the local cache: without a
   `<model>/<myo_sim version>` folder, the dataset's first `<model>/*` folder whose clips carry the installed body's
   kinematic fingerprint is downloaded (`download_retargeted_clips(..., fingerprint, probe)`), so a myo_sim release

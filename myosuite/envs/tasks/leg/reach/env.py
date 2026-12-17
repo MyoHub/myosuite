@@ -179,6 +179,9 @@ class LegReachEnvV0(CtrlStageHost, MyoGymnasiumEnv, EzPickle):
         for site_name, span in self.target_reach_range.items():
             sid = self.model.site(site_name).id
             sid_target = self.model.site(site_name + "_target").id
+            # A site compiled at its body origin shares the body frame, and
+            # mj_kinematics then ignores site_pos. Recompute it from site_pos.
+            self.model.site_sameframe[sid_target] = mujoco.mjtSameFrame.mjSAMEFRAME_NONE
             self.model.site_pos[sid_target] = self.data.site_xpos[sid].copy()
             self.model.site_pos[sid_target] += self.np_random.uniform(
                 low=span[0], high=span[1]

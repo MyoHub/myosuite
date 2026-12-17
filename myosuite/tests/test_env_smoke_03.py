@@ -72,10 +72,23 @@ def _is_done(term: Any, trunc: Any) -> bool:
     return bool(term) or bool(trunc)
 
 
-def test_stand_pelvis_target_follows_reset() -> None:
+def _origin_site_frame() -> int:
+    """Frame mode MuJoCo compiles for a world site at the origin."""
+    spec = mujoco.MjSpec()
+    spec.worldbody.add_site(pos=[0.0, 0.0, 0.0])
+    return int(spec.compile().site_sameframe[0])
+
+
+@pytest.mark.parametrize("origin_target", [False, True])
+def test_stand_pelvis_target_follows_reset(origin_target: bool) -> None:
     """The world site must track the sampled target at each reset."""
     with make_env("myoLegStandRandom-v0") as env:
         task = env.unwrapped
+        if origin_target:
+            # Reproduce a target authored at the world origin on any model.
+            sid = task.model.site("pelvis_target").id
+            task.model.site_pos[sid] = 0.0
+            task.model.site_sameframe[sid] = _origin_site_frame()
         low, high = task.target_reach_range["pelvis"]
         for seed in (0, 1):
             env.reset(seed=seed)
