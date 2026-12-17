@@ -463,8 +463,9 @@ class LandmarkIK:
         for it in range(1, cfg.max_iters + 1):
             H = J.T @ J
             g = J.T @ r
-            Hd = H + lam * np.diag(np.diag(H)) + 1e-9 * np.eye(self.nr)
-            delta = self._box_step(Hd, g, q)
+            diagonal = H.diagonal()
+            np.fill_diagonal(H, diagonal + lam * diagonal + 1e-9)
+            delta = self._box_step(H, g, q)
             q_new = self._step(q, delta)
             r_new, J_new = self._evaluate(
                 q_new, pos, quat, prev, True, posture, quat_mask
