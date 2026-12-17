@@ -62,6 +62,6 @@ def test_the_benchmark_held_out_list_ships_with_the_project(
         if ln.strip() and not ln.startswith("#")
     ]  # noqa: SIM115
     assert len(clips) == 108 and root == str(tmp_path)
-    train = tr.resolve_clips("kit_train")[0]
+    train = tr.kit_split(tr.KIT_CLIP_SETS["kit_train"])
     assert not set(clips) & set(open(train).read().splitlines())  # noqa: SIM115
     assert TaskEnvCfg().motion_file == "kit_train"
