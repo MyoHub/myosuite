@@ -116,6 +116,29 @@ def test_scene_rejects_incompatible_body(monkeypatch) -> None:
         DirectionalScene()
 
 
+@pytest.mark.parametrize("group", ["joint", "actuator"])
+def test_scene_rejects_reordered_names(scene, monkeypatch, group) -> None:
+    from myosuite.envs.myo.tasks.mimic.tracking import models
+
+    spec = models.scene_spec(models.model_cfg("myofullbody"))
+    first, second = getattr(spec, f"{group}s")[1:3]
+    first_name, second_name = first.name, second.name
+    first.name = "temporary_reorder_name"
+    second.name = first_name
+    first.name = second_name
+    reordered = spec.compile()
+    assert tuple(getattr(reordered, name) for name in ("nq", "nv", "na", "nu")) == (
+        scene.model.nq,
+        scene.model.nv,
+        scene.model.na,
+        scene.model.nu,
+    )
+    monkeypatch.setattr(models, "compiled_scene", lambda name: reordered)
+
+    with pytest.raises(ValueError, match=rf"{group} order"):
+        DirectionalScene()
+
+
 def test_role_heading_matches_planner() -> None:
     """The batched heading equals the teacher planner's (fence handling included)."""
     rng = np.random.default_rng(2)
