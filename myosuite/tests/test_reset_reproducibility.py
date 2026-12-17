@@ -7,7 +7,9 @@
 Covers the challenge envs whose reset leaked state across episodes or drew
 from an unseeded RNG (fatigue, Relocate's mocap goal, Bimanual's reset order,
 Baoding's targets, the Soccer goalkeeper, rough RunTrack terrain) and the
-fatigue reset of every env class that owns a ``CumulativeFatigue``.
+fatigue reset of every env class that owns a ``CumulativeFatigue``. The finger
+pose rollouts check on every platform the tasks whose numerical replay in
+test_parity.py runs only in the canonical CPU job.
 """
 
 from __future__ import annotations

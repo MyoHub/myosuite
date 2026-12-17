@@ -216,7 +216,9 @@ walked through in [adding-a-new-task.md](adding-a-new-task.md).
 
 `pytest myosuite/tests/test_parity.py -v` after every env change. CPU parity is
 gated at `atol ≤ 1e-6` (some contact-rich envs are relaxed); regressions block
-PRs. To regenerate a baseline after an
+PRs. The chaotic finger pose and Baoding P2 replays run only with
+`MYOSUITE_CANONICAL_CPU_PARITY=1`, which the Ubuntu / Python 3.11 cpu CI job
+sets; other configurations check them with same-seed invariants. To regenerate a baseline after an
 *intentional* change (with the package versions CI resolves, see [AGENTS.md](https://github.com/MyoHub/myosuite/blob/dev/AGENTS.md)):
 
 ```bash
