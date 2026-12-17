@@ -71,6 +71,10 @@ class TrainConfig:
     @staticmethod
     def from_task(task_id: str, features=()) -> "TrainConfig":
         """The task's default config; *features* (wrapper specs) rebuild the twin with them."""
+        from myosuite.core.registry import check_myo_sim_series
+
+        # An id of another myo-sim series is not registered with mjlab: name the series.
+        check_myo_sim_series(task_id)
         if features:
             from myosuite.envs.myo.backends.mjlab.tasks.registration import (
                 rebuild_twin_cfg,

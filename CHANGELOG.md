@@ -47,6 +47,7 @@ Changes since **v3.1.0** (2026-11-11).
 
 ### Changed
 
+* **One myo-sim release series per installation.** Each env ID runs on the models of one `myo-sim` release series (`register_env(myo_sim_series=...)`; every 3.1.0 ID uses `"0.2"`). `make_env` and `scripts/train_mjlab.py` refuse an ID of another series with an install hint, and `register_cpu_twins` registers only the mjlab twins of the installed series. With the default `myo-sim==0.2.5` nothing changes; with `myo-sim` 0.3 installed, the 3.1.0 IDs now raise instead of running on those models.
 * **Python 3.11 default across CI, docs and install guides ([#808]).** Workflows (`python-app.yml`, `docs.yml`,
   `pipy_release.yml`), Read the Docs and `uv` setup examples now pin to Python 3.11 instead of 3.10. Package metadata
   keeps `requires-python = ">=3.10"` (tested on Linux CI) until the MuJoCo 4 transition, and the full CI matrix adds
