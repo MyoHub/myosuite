@@ -93,7 +93,14 @@ def test_fixed_torso_pose_tracks_the_trunk(suffix: str) -> None:
             assert has_dgf_actuators(model)
             np.testing.assert_array_equal(model.actuator_user, trunk.actuator_user)
         else:
-            assert model.nu == 216
+            # Both legacy torso variants include the active abdomen and the exosuit is passive.
+            abdomen = myo_sim.load_spec("myotorso_abdomen")
+            expected_actuators = [trunk.actuator(i).name for i in range(trunk.nu)] + [
+                actuator.name for actuator in abdomen.actuators
+            ]
+            assert [
+                model.actuator(i).name for i in range(model.nu)
+            ] == expected_actuators
         initial, _ = env.reset(seed=42)
         obs, reward, _, _, info = env.step(np.full(env.action_space.shape, 0.5))
         assert np.isfinite(obs).all() and np.isfinite(reward)
