@@ -103,7 +103,10 @@ def test_parity(env_id: str) -> None:
         env_id in CANONICAL_CPU_ENVS
         and os.environ.get("MYOSUITE_CANONICAL_CPU_PARITY") != "1"
     ):
-        pytest.skip("This numerical replay uses the canonical CPU environment")
+        pytest.skip(
+            "Canonical CPU reference: the Ubuntu / Python 3.11 cpu CI job replays it "
+            "with MYOSUITE_CANONICAL_CPU_PARITY=1"
+        )
     pkl_path = BASELINE_DIR / f"{env_id}.pkl"
 
     with open(pkl_path, "rb") as fh:
