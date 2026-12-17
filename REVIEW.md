@@ -10,6 +10,15 @@ The matching [myo_sim agent instructions](https://github.com/MyoHub/myo_sim/blob
 - A review service may reconstruct a patch as a new local commit with a different SHA and service identity. Even `git show --format=fuller` on that object proves only the reconstructed object's metadata, not the submitted PR's authorship. Never treat local `HEAD`, a synthetic merge or a SHA absent from GitHub's PR commit list as the contributor's commit.
 - The human-attribution requirement in `AGENTS.md` still applies when **creating commits**. This review scope does not waive it.
 
+## Agent verdicts
+
+End an agent review with exactly one of these lines:
+- `VERDICT: pass` when applicable requirements are verified and no blocking findings remain.
+- `VERDICT: fail` when a concrete defect or explicit policy violation is demonstrated.
+- `VERDICT: unverified` when required evidence, access or execution capability is missing and no confirmed blocking finding warrants fail. State what remains unverified and how to resolve it.
+
+Missing or malformed verdicts are recorded as unverified. Unverified is not approval. Strict mode requires both pre-commit and agent review to pass. Advisory mode still records gaps without blocking a push. Human approval requirements remain applicable.
+
 ## Complexity
 
 Check the diff against [Agentic coding](AGENTS.md#agentic-coding). For any second path covered by rule 3, request changes unless the PR links explicit maintainer agreement obtained before implementation. Verify that the decision covers this path, that the existing implementation cannot meet the contract and that tests cover both paths. Check temporary aliases for a removal plan. Enforce stricter rules such as the single parity baseline.

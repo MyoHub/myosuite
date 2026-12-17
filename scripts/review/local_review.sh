@@ -95,7 +95,7 @@ Apply REVIEW.md and the checks in scripts/review/ownership_check.md, using the d
 and $( [[ -d "$other" ]] && echo "the myo_sim checkout at $other" || echo "no myo_sim checkout (say that cross-repo reuse is unverified)" )
 to look for existing primitives. $desc_note
 Report findings ranked by severity, each with file:line, the existing symbol to use, and the fix.
-End with exactly one line: 'VERDICT: pass' or 'VERDICT: fail'. Do not edit files."
+End with exactly one line: 'VERDICT: pass', 'VERDICT: fail' or 'VERDICT: unverified'. Do not edit files."
   tools=("Read" "Grep" "Glob" "Bash(git diff:*)" "Bash(git log:*)" "Bash(git show:*)" "Bash(git merge-base:*)")
   if ((fix)); then
     prompt="${prompt%Do not edit files.}
@@ -116,8 +116,8 @@ touch files outside the change. List what you changed and what you left for the 
     echo; echo "local_review: fixes are uncommitted; review, commit, then run scripts/review/local_review.sh to record the check."
     exit 0   # a review of a dirty tree is not recorded against a commit
   fi
-  verdict="$(grep -oE 'VERDICT: (pass|fail)' "$tmp" | tail -1 | cut -d' ' -f2 || true)"
-  record review "${verdict:-no verdict}" "$tmp" "$agent"
+  verdict="$(grep -oE 'VERDICT: (pass|fail|unverified)' "$tmp" | tail -1 | cut -d' ' -f2 || true)"
+  record review "${verdict:-unverified}" "$tmp" "$agent"
 fi
 
 # 3. Update the PR description, when the branch already has an open PR
