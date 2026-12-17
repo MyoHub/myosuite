@@ -59,6 +59,8 @@ Changes since **v3.1.0** (2026-11-11).
 
 ### Changed
 
+* CPU `buchanan_excitation` evaluates `expm1` in float64 and rounds the result to the action dtype. NumPy's float32 `expm1` differed by up to one float32 ulp between math libraries, so the same policy and seed produced different CPU controls on Linux, Windows and macOS. Controls now equal the exactly rounded value on every platform. The torch (mjlab) and JAX paths are unchanged.
+
 * **Default `buchanan_excitation` muscle action mapping across CPU and mjlab environments (`myosuite.core.terms.base_action`):**
   Normalized muscle environments (`normalize_act=True`) now default to `buchanan_excitation` (`u(e) = (exp(A * clip(e, 0, 1)) - 1) / (exp(A) - 1)` with `A = -2.0` on `e in [0, 1]`, Buchanan et al. 2004; Lloyd & Besier 2003) instead of the legacy `[-1, 1] -> (0.00055, 0.924)` logistic curve (`sigmoid_muscle_activation`), achieving exact `0.0` muscle rest, full `1.0` MVC capacity, unified `[0, 1]` sEMG-envelope muscle action bounds across basic, locomotion, and challenge suites, and matched CPU/mjlab twin execution (`MyoAction`, `MyoMuscleActivationAction`, `MuscleActionTerm`). Added `inverse_buchanan_excitation`, `apply_muscle_excitation`, `normalized_action_bounds`, `muscle_saturation_bounds(mode="buchanan")`, and `action_mapping`/`action_bounds` recording in checkpoint/deployment manifests; legacy 3.0/3.1 checkpoints remain supported via `muscle_excitation="sigmoid"` (pose/reach/manipulation) and `muscle_excitation="linear"` (3.0/3.1 walk baselines).
 * **Minimal base dependencies with opt-in extras (`[viz]`, `[biomechanics]`, `[capture]`, `[onnx]`, `[examples]`, `[all]`) ([#942]).**

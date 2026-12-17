@@ -96,6 +96,14 @@ def buchanan_excitation(
     if abs(a) < 1e-6:
         return e
     denom = math.expm1(a)
+    if xp is np:
+        # NumPy's float32 expm1 differs by up to 1 ulp between math libraries.
+        # Evaluating in float64 and rounding back gives the same CPU controls
+        # on every platform.
+        e = np.asarray(e)
+        dtype = e.dtype if np.issubdtype(e.dtype, np.floating) else np.float64
+        u = np.clip(np.expm1(a * e.astype(np.float64)) / denom, 0.0, 1.0)
+        return u.astype(dtype)[()]
     return xp.clip(xp.expm1(a * e) / denom, 0.0, 1.0)
 
 
