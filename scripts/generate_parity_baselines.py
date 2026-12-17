@@ -4,7 +4,7 @@ Generate parity baselines for all registered MyoSuite environments.
 
 Runs each registered env for N steps with a fixed seed, recording
 (obs, rwd, terminated, truncated, info) per step. Results are pickled
-under myosuite/tests/parity_baselines/ using the same engine selection as replay.
+to myosuite/tests/parity_baselines/<env_id>.pkl.
 
 These baselines are later used by test_parity.py to verify that refactored
 environments produce byte-identical outputs.
@@ -37,8 +37,9 @@ if str(_REPO_ROOT) not in sys.path:
 # Import myosuite at module level to trigger all env registrations
 import myosuite  # noqa: E402, F401
 from myosuite import make_env  # noqa: E402
-from myosuite.tests.support.parity import BASELINE_DIR, baseline_path  # noqa: E402
 
+
+BASELINE_DIR = Path(__file__).parent.parent / "myosuite" / "tests" / "parity_baselines"
 DEFAULT_N_STEPS = 200
 # Per-env step counts used unless --n-steps is given. The finger-pose baselines
 # stop after their first 100-step episode: the second episode of the seed-42
@@ -68,7 +69,7 @@ def generate_baseline(
     env_id: str,
     n_steps: int = DEFAULT_N_STEPS,
     seed: int = 42,
-    output_dir: Path | None = None,
+    output_dir: Path = BASELINE_DIR,
 ) -> bool:
     """Generate and save parity baseline for a single environment.
 
@@ -76,16 +77,14 @@ def generate_baseline(
         env_id: Gymnasium environment identifier.
         n_steps: Number of steps to record.
         seed: Random seed for reproducibility.
-        output_dir: Override the directory selected for the current engine.
+        output_dir: Directory to write the pickle file.
 
     Returns:
         True on success, False on failure.
     """
 
-    out_path = (
-        baseline_path(env_id) if output_dir is None else output_dir / f"{env_id}.pkl"
-    )
-    out_path.parent.mkdir(parents=True, exist_ok=True)
+    output_dir.mkdir(parents=True, exist_ok=True)
+    out_path = output_dir / f"{env_id}.pkl"
 
     env = None
     try:
@@ -163,7 +162,7 @@ def generate_baseline(
         with open(out_path, "wb") as f:
             pickle.dump(records, f, protocol=5)
 
-        print(f"  ✓ {env_id}  ({len(records)} steps → {out_path})")
+        print(f"  ✓ {env_id}  ({len(records)} steps → {out_path.name})")
         return True
 
     except Exception as exc:
@@ -197,8 +196,8 @@ def main() -> int:
     parser.add_argument(
         "--output-dir",
         type=Path,
-        default=None,
-        help="Override the default directory for the current engine",
+        default=BASELINE_DIR,
+        help=f"Output directory (default: {BASELINE_DIR})",
     )
     parser.add_argument(
         "--verbose", action="store_true", help="Print full tracebacks on failure"
@@ -212,7 +211,7 @@ def main() -> int:
         env_ids = _get_all_env_ids()
         print(f"Found {len(env_ids)} environments.")
 
-    print(f"Generating baselines → {args.output_dir or BASELINE_DIR}\n")
+    print(f"Generating baselines → {args.output_dir}\n")
 
     failures = []
     for env_id in sorted(env_ids):
