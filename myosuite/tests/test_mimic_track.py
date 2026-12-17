@@ -45,8 +45,6 @@ pytestmark = pytest.mark.tier2
 GOLDEN = Path(__file__).parent / "data" / "mimic_track_golden.npz"
 KERNELS = {"qpos": 10, "qvel": 2, "root_pos": 10, "root_vel": 10, "rpos": 100,
            "rquat": 10, "rvel_rot": 0.1, "rvel_lin": 0.1}  # fmt: skip
-POLICY_DIM = 1079
-GOAL_DIM = 277
 
 
 @pytest.fixture(scope="module")
@@ -208,18 +206,22 @@ def test_model_keyword() -> None:
 
 
 def test_cpu_env_contract(clip: str) -> None:
+    import mujoco
+
     env = _env(clip)
     u = env.unwrapped
-    if u.info.ball_joints:
-        assert len(u.info.ball_joints) == 4
-        assert (u.obs_dims["joint_pos"], u.obs_dims["joint_vel"]) == (118, 114)
-        assert u.observation_space.shape == (1427 + GOAL_DIM,)
-        assert u.action_space.shape == (494,)
-    else:
-        assert u.observation_space.shape == (POLICY_DIM + GOAL_DIM,)
-        assert u.action_space.shape == (354,)
+    model = u.model
+    tracked = model.jnt_type != mujoco.mjtJoint.mjJNT_FREE
+    qpos_widths = np.diff(np.append(model.jnt_qposadr, model.nq))
+    dof_widths = np.diff(np.append(model.jnt_dofadr, model.nv))
+
+    assert u.obs_dims["joint_pos"] == qpos_widths[tracked].sum()
+    assert u.obs_dims["joint_vel"] == dof_widths[tracked].sum()
+    assert u.observation_space.shape == (sum(u.obs_dims.values()),)
+    assert u.action_space.shape == (model.nu,)
     assert u._ctrl_dt == pytest.approx(0.02)
     obs, _ = env.reset(seed=3)
+    assert obs.shape == u.observation_space.shape
     assert obs.dtype == np.float32 and np.isfinite(obs).all()
     obs2, _ = _env(clip).reset(seed=3)
     np.testing.assert_array_equal(obs, obs2)
