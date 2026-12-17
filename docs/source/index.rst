@@ -88,6 +88,7 @@ Choose your path
    backend_parity
    fatigue_validation
    landmark_observability
+   form_hoi
 
 .. toctree::
    :maxdepth: 1

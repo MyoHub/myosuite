@@ -131,6 +131,22 @@ def _ckpt_step(path: Path) -> int | None:
     return int(suffix) if suffix.isdigit() else None
 
 
+# The name and the step of a snapshot: RSL-RL's ``model_<iteration>.pt`` and SB3's
+# ``<name>_<steps>_steps.zip`` (``CheckpointCallback``).
+_SNAPSHOT_NAMES = {
+    ".pt": re.compile(r"(model)_(\d+)"),
+    ".zip": re.compile(r"(.+)_(\d+)_steps"),
+}
+
+
+def snapshot_step(path: Path) -> int | None:
+    """Training step in a snapshot's name: ``model_400.pt`` (RSL-RL) or
+    ``<name>_4000_steps.zip`` (SB3); ``None`` for any other name."""
+    rule = _SNAPSHOT_NAMES.get(path.suffix)
+    match = rule.fullmatch(path.stem) if rule is not None else None
+    return int(match[2]) if match is not None else None
+
+
 def find_checkpoint(
     env_id: str,
     checkpoint: str | Path | None = None,
@@ -243,11 +259,17 @@ def find_vec_normalize(checkpoint: str | Path) -> Path | None:
 
     Returns:
         ``<stem>_vecnormalize.pkl``, ``vecnormalize.pkl`` or ``vec_normalize.pkl``
-        in the checkpoint's directory (the first that exists), or ``None``.
+        in the checkpoint's directory (the first that exists), or ``None``. For a
+        ``CheckpointCallback`` snapshot ``<name>_<steps>_steps.zip`` its own
+        ``<name>_vecnormalize_<steps>_steps.pkl`` comes first.
     """
     checkpoint = Path(checkpoint)
-    for name in _VEC_NORMALIZE_NAMES:
-        candidate = checkpoint.with_name(name.format(stem=checkpoint.stem))
+    names = [name.format(stem=checkpoint.stem) for name in _VEC_NORMALIZE_NAMES]
+    snapshot = _SNAPSHOT_NAMES[".zip"].fullmatch(checkpoint.stem)
+    if snapshot:
+        names.insert(0, f"{snapshot[1]}_vecnormalize_{snapshot[2]}_steps.pkl")
+    for name in names:
+        candidate = checkpoint.with_name(name)
         if candidate.is_file():
             return candidate
     return None
