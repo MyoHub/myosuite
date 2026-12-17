@@ -59,7 +59,6 @@ def refresh_geom_derived_fields(
     """
     for body_id in body_ids:
         _refresh_body(model, spec, int(body_id))
-    # Before 3.17, mj_setConst updates the statistics as well.
     user_stats = {
         name: np.copy(getattr(model.stat, name))
         for name in _STATISTICS
@@ -67,8 +66,8 @@ def refresh_geom_derived_fields(
     }
     data = mujoco.MjData(model)
     mujoco.mj_setConst(model, data)
-    if mujoco.mj_version() >= 3_017_000:
-        _recompute_statistics(model, data)
+    # MuJoCo 3.17 stopped updating model.stat in mj_setConst.
+    _recompute_statistics(model, data)
     for name, value in user_stats.items():
         setattr(model.stat, name, value if value.ndim else float(value))
 
