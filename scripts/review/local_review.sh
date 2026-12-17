@@ -91,7 +91,7 @@ $desc
     desc_note="No pull request is open yet: treat the commit message bodies as the pull request description."
   fi
   prompt="Review the change \`git diff $mb $head\` in this MyoSuite repository (commits: \`git log $mb..$head\`).
-Apply REVIEW.md, and answer the question in scripts/review/ownership_check.md, using the default branch ($base)
+Apply REVIEW.md and the checks in scripts/review/ownership_check.md, using the default branch ($base)
 and $( [[ -d "$other" ]] && echo "the myo_sim checkout at $other" || echo "no myo_sim checkout (say that cross-repo reuse is unverified)" )
 to look for existing primitives. $desc_note
 Report findings ranked by severity, each with file:line, the existing symbol to use, and the fix.
