@@ -478,6 +478,22 @@ _reg(
     },
 )
 
+# Multi-speed walking and running on the myo-sim 0.3 leg body ==============
+_registry.register_env(
+    env_id="myoLegWalkSpeed-v1",
+    entry_point="myosuite.envs.myo.tasks.basic.leg.walk_speed:LegWalkSpeedEnvV1",
+    max_episode_steps=1000,
+    kwargs={
+        "model_path": "myolegs",
+        "normalize_act": True,
+        "min_height": 0.8,  # minimum center of mass height before reset
+        "max_rot": 0.8,  # maximum rotation before reset
+        "hip_period": 100,  # desired periodic hip angle movement
+        "speed_range": (0.5, 3.0),  # forward speed command in m/s
+    },
+    myo_sim_series="0.3",
+)
+
 # Rough Terrain Walking  ==============================
 _reg(
     env_id="myoLegRoughTerrainWalk-v0",

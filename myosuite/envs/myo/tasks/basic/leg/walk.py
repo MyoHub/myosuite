@@ -118,7 +118,7 @@ class LegWalkEnvV0(CtrlStageHost, MyoGymnasiumEnv, EzPickle):
             **kwargs,
         )
 
-        builder = ModelBuilder.from_xml_file(model_path)
+        builder = self._model_builder(model_path)
         if scales is None and total_mass is None:
             self.model, self._mj_spec = builder.build()
         else:
@@ -188,6 +188,10 @@ class LegWalkEnvV0(CtrlStageHost, MyoGymnasiumEnv, EzPickle):
             else self.model.actuator_ctrlrange[:, 1].astype(np.float32)
         )
         self.action_space = gym.spaces.Box(act_low, act_high, dtype=np.float32)
+
+    def _model_builder(self, model_path: str) -> ModelBuilder:
+        """Builder of the task model; a subclass may assemble it from ``myo_sim``."""
+        return ModelBuilder.from_xml_file(model_path)
 
     def _apply_action(self, action: np.ndarray) -> None:
         ctrl = np.clip(action, self.action_space.low, self.action_space.high).astype(

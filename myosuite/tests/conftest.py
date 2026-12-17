@@ -90,11 +90,49 @@ _DARWIN_SKIP_ORIGINAL_NAMES: frozenset[str] = frozenset(
 )
 
 
+def _env_ids_in(value: Any) -> list[str]:
+    """Strings in a parametrize value (an env id or a tuple holding one)."""
+    if isinstance(value, str):
+        return [value]
+    if isinstance(value, (tuple, list)):
+        return [v for v in value if isinstance(v, str)]
+    return []
+
+
+def _skip_other_myo_sim_series(items: list[Any]) -> None:
+    """Skip parametrized cases of env ids registered for another myo-sim series.
+
+    One installation holds one myo-sim release series, and ``make_env`` refuses
+    the ids of the other one; an installation of that series runs these cases.
+    """
+    from myosuite.core.registry import (  # noqa: PLC0415
+        _ENV_REGISTRY,
+        runs_on_installed_myo_sim,
+    )
+
+    for item in items:
+        params = getattr(getattr(item, "callspec", None), "params", {})
+        for value in params.values():
+            other = [
+                env_id
+                for env_id in _env_ids_in(value)
+                if env_id in _ENV_REGISTRY and not runs_on_installed_myo_sim(env_id)
+            ]
+            if other:
+                series = _ENV_REGISTRY[other[0]]["myo_sim_series"]
+                item.add_marker(
+                    pytest.mark.skip(reason=f"{other[0]} needs myo-sim {series}")
+                )
+                break
+
+
 def pytest_collection_modifyitems(config: pytest.Config, items: list[Any]) -> None:
-    """Assign default tiers and the mjlab marker, then skip mjlab biped leg-walk on macOS."""
+    """Assign default tiers and the mjlab marker, skip env ids of another myo-sim
+    series, then skip mjlab biped leg-walk on macOS."""
     _ = config  # hook name is part of the pytest API contract
     _assign_default_tiers(items)
     _assign_mjlab_marker(items)
+    _skip_other_myo_sim_series(items)
     if sys.platform != "darwin":
         return
     skip = pytest.mark.skip(reason=_DARWIN_MJLAB_LEG_WALK_SKIP_REASON)

@@ -94,7 +94,7 @@ separate Python environment for each series.
        receive bug fixes only.
      - Default (``myo-sim==0.2.5``)
    * - 0.3
-     - IDs added for the new body models. None is registered yet.
+     - IDs added for the new body models: ``myoLegWalkSpeed-v1``.
      - ``myo-sim==0.3.*``, once released
 
 Verify
