@@ -32,7 +32,7 @@ Check the diff against [Agentic coding](AGENTS.md#agentic-coding). For any secon
 - Search both repositories and the relevant dependency APIs before adding a helper, class, wrapper or solver. Record the existing symbols considered and why configuration, composition or a small extension does not suffice. Review behavior and constraints, not a guessed similarity percentage.
 - Prefer the smallest compatible change. Reuse the current composition/physics primitives and public APIs; remove superseded code and update callers within the compatible migration; document any staged compatibility period. Keep only compatibility facades agreed under rule 3, not a second algorithm hidden behind a fallback. Preserve distinct numerical objectives when equivalence has not been demonstrated.
 - If the required library API is not released, link the prerequisite `myo_sim` PR and gate the consumer on a version that provides it. Do not copy the implementation into MyoSuite to bypass that dependency.
-- Every code PR and updated review summary must state, briefly, the owner, reused primitives, necessary new logic and code removed/simplified (or why none can be removed), with compatibility and validation evidence. Missing evidence needs revision before approval. Added/deleted line counts inform review; they are not a correctness quota.
+- Record the evidence below once in the PR or linked material. Reviewers cite it and report gaps. Line counts alone do not determine correctness.
 - Reviewers must check the actual diff and imports against that evidence. Existing lint/tests do not establish absence of duplication or correct ownership; do not describe them as enforcing this semantic review gate.
 
 ## Checks, approval and authorship
@@ -52,8 +52,13 @@ Check the diff against [Agentic coding](AGENTS.md#agentic-coding). For any secon
   trailers: CLA).
 - A bot's or an agent's clean review is not a human approval of design or implementation.
 
-## What a review summary states
+## PR evidence and review summary
 
-- Owner (`myo_sim` or MyoSuite) and why; the existing primitives reused, with paths; the new logic that was necessary; the code
-  removed or simplified, or why none could be.
-- Compatibility consequences, and the checks run versus not run.
+Use the [PR template](.github/pull_request_template.md) as a guide. Short prose or links suffice. Omit irrelevant sections.
+
+- Explain the problem and result. For bugs, include the [required reproduction](AGENTS.md#core-team-pr-review-and-merge-policy).
+- For code, name the owner, relevant existing symbols, why new logic is needed and what was removed or why it remains.
+- Give check results and relevant gaps. Reference generated checks without repeating them.
+- Document compatibility impact, prerequisite releases and required design decisions when applicable.
+
+Keep one review summary with the change category, evidence reviewed, outstanding risks and merge decision. Separate blocking findings from suggestions.

@@ -133,6 +133,8 @@ Use these boundaries for new code and small, compatible refactors. Migrations re
 
 ### Workflow
 
+Follow the [agent workflow](docs/source/developer/agent-workflow.md) for the development and review sequence.
+
 - Plan non-trivial tasks in `tasks/todo.md` before implementing.
 - After any user correction: update `tasks/lessons.md`.
   (`tasks/` is git-ignored local scratch space, not part of the repository.)
@@ -149,7 +151,7 @@ Use these boundaries for new code and small, compatible refactors. Migrations re
 - **Branching and CI.** Branch from `dev` and open PRs against `dev`.
   - Isolated or agent worktrees may start from `main`, so create the branch from `dev` explicitly.
   - CI runs for non-draft pull requests into `main` and `dev` (a draft stays quiet until it is marked ready) that touch code; docs, markdown, `training/` and tooling-config changes skip it. Run the Verification block below locally before pushing.
-  - A PR into `dev` runs Ubuntu / Python 3.11 as two parallel jobs, `mjlab` and `cpu` (`conftest.py` marks every module that uses mjlab / MuJoCo Warp with `mjlab`), and the tutorials only when it touches `tutorials/`. Python-only PRs can select affected tests with pytest-testmon, against the record of the last push to `dev`. The five Verification modules below plus `test_term_catalog.py`, `test_import_footprint.py`, `test_mjlab_warning_filters.py` and `test_train_mjlab.py` still run without testmon selection in their applicable group. Registration modules, `__init__.py`, data files under `myosuite/`, `tutorials/`, dependencies and test plumbing run the full job. The SQLite record is checkpointed before caching; a busy checkpoint fails the job. The push to `dev` after a merge, release PRs into `main` and the nightly run cover the full matrix: 3.11 on macOS, Ubuntu and Windows, 3.10, 3.14 and 3.15 on Ubuntu, the tutorials, and (nightly) the `slow` tests.
+  - Check [the Python workflow](.github/workflows/python-app.yml) for current triggers, test selection and platforms. For stacked PRs and standalone training changes, verify which jobs actually ran.
 - **Parity baselines.** Regenerate (`scripts/generate_parity_baselines.py --env-id <id>`) only the envs your change intentionally alters.
   - Use one reproducible reference for exact trajectory comparisons. Record the platform, Python and resolved dependency versions with the generation command so the reference can be recreated. Test other supported configurations against meaningful invariants (e.g. applied controls and termination conditions). Investigate drift before proposing a reference change. Do not add per-version or per-platform baseline sets. CI installs with `uv pip install -e ".[...]"` and sets `UV_NO_SYNC=true` so tests and tutorial subprocesses keep that fresh resolution. Its dependency report records the tested versions; `uv.lock` is not used for this job.
   - Never skip a case as "non-deterministic" without checking that a replay really differs between processes.
