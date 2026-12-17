@@ -1,6 +1,6 @@
 <!-- Describe the problem, resulting behavior and non-obvious tradeoffs in plain prose. -->
 
-<!-- Ownership/reuse: name the canonical repo and existing symbols considered/reused; explain necessary new logic and code removed/simplified, or why none. Name any second way of doing something this adds and the maintainer approval for it (AGENTS.md, Agentic coding). Link any prerequisite library PR/version. -->
+<!-- Ownership/reuse: name the canonical repo and existing symbols considered/reused; explain necessary new logic and code removed/simplified, or why none. For separate paths, explain which constraint prevents reuse. Link applicable design decisions. Link any prerequisite library PR/version. -->
 
 <!-- Validation: commands and results, compatibility consequences and required human approvals; distinguish checks run from checks not run. -->
 

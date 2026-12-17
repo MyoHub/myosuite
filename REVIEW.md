@@ -12,7 +12,7 @@ The matching [myo_sim agent instructions](https://github.com/MyoHub/myo_sim/blob
 
 ## Complexity
 
-Ask of every change: could it be smaller, and does it add a second way of doing something (see *Agentic coding* in `AGENTS.md`)? If it adds a version or model branch, flag, fallback, shim, copy, per-version data or a retyped value (such as a model dimension) without a maintainer's approval linked in the PR, request changes and name the existing path to reuse or the decision needed. A PR description that cites every rule does not answer this question; check the diff.
+Check the diff against [Agentic coding](AGENTS.md#agentic-coding). For a parallel implementation, identify the existing primitive and compare contracts. Request changes when it already covers the same behavior and constraints. If equivalence is unclear, ask for evidence. Check that distinct paths have relevant tests and temporary aliases have a removal plan. Apply the existing approval gates to the underlying decision.
 
 ## Ownership and reuse checks
 

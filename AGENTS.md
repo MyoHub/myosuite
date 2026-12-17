@@ -2,15 +2,13 @@
 
 ## Agentic coding
 
-These rules apply to every change, whoever writes it. They target the habits that make agent-written code hard to maintain; the project rules below are specific cases of them.
-
-1. **Make the smallest change that solves the stated problem.** No extra options, fallbacks or unrelated fixes; raise those separately.
-2. **Keep one way to do each thing.** Before adding a second path for something that already has one (a version or model branch, a flag, a fallback, a shim, a copy, per-version data), stop and ask a maintainer. Prefer replacing the old path.
-3. **Ask instead of choosing for maintainers.** When requirements conflict or a design choice is open, ask in the issue or PR instead of supporting both options.
-4. **Give every fact one source.** Read sizes, names, versions, paths and settings from where they are defined (the model, the config, the checkpoint). Never retype a value such as a model dimension.
-5. **Delete what the change makes obsolete,** in the same change. If the code grows, say why.
-6. **Test the behavior users rely on,** not internal plumbing or the workaround you just added (for example, do not fake a version string to reach a branch).
-7. **Put evidence in code and tests, not prose.** Keep PR descriptions, comments and docstrings short: the problem, the reproduction, the change and the checks run.
+1. **Keep the change focused.** Solve the stated problem and remove superseded code. Raise unrelated fixes separately.
+2. **Reuse the canonical implementation.** Check existing code and upstream APIs first. If a backend or numerical constraint requires a separate path, explain the difference and test it.
+3. **Decide routine details independently.** Follow established patterns within the agreed scope. Seek maintainer agreement before changing architecture, dependencies, public contracts or scientific assumptions, or when requirements conflict. Apply the review gates below.
+4. **Use authoritative values.** Derive dimensions and settings from the model, config or checkpoint. Validate them against independent contracts where applicable, such as a published policy's input shape.
+5. **Retire temporary aliases.** For documented public imports, warn with `DeprecationWarning`, name the replacement and removal version, and record both in the changelog. Test that only legacy imports warn. Remove aliases in the next release after deprecation unless maintainers agree to a longer window.
+6. **Test observable behavior.** Exercise the supported configurations that motivate the change. A mocked version string alone cannot establish compatibility.
+7. **Keep evidence concise.** Show the reproduction and checks. Explain non-obvious design decisions and scientific assumptions where they matter.
 
 ## Code Review Rules
 
@@ -153,7 +151,7 @@ Use these boundaries for new code and small, compatible refactors. Migrations re
   - CI runs for non-draft pull requests into `main` and `dev` (a draft stays quiet until it is marked ready) that touch code; docs, markdown, `training/` and tooling-config changes skip it. Run the Verification block below locally before pushing.
   - A PR into `dev` runs Ubuntu / Python 3.11 as two parallel jobs, `mjlab` and `cpu` (`conftest.py` marks every module that uses mjlab / MuJoCo Warp with `mjlab`), and the tutorials only when it touches `tutorials/`. Python-only PRs can select affected tests with pytest-testmon, against the record of the last push to `dev`. The five Verification modules below plus `test_term_catalog.py`, `test_import_footprint.py`, `test_mjlab_warning_filters.py` and `test_train_mjlab.py` still run without testmon selection in their applicable group. Registration modules, `__init__.py`, data files under `myosuite/`, `tutorials/`, dependencies and test plumbing run the full job. The SQLite record is checkpointed before caching; a busy checkpoint fails the job. The push to `dev` after a merge, release PRs into `main` and the nightly run cover the full matrix: 3.11 on macOS, Ubuntu and Windows, 3.10, 3.14 and 3.15 on Ubuntu, the tutorials, and (nightly) the `slow` tests.
 - **Parity baselines.** Regenerate (`scripts/generate_parity_baselines.py --env-id <id>`) only the envs your change intentionally alters.
-  - Baselines record one reference configuration: generate them only with the package versions CI resolves. Do not add per-version or per-platform baseline sets; check other versions with tests that do not depend on exact trajectories, or propose a new reference. CI installs with `uv pip install -e ".[...]"` and sets `UV_NO_SYNC=true` so tests and tutorial subprocesses keep that fresh resolution. Its dependency report records the tested versions; `uv.lock` is not used for this job.
+  - Use one reproducible reference for exact trajectory comparisons. Record the platform, Python and resolved dependency versions with the generation command so the reference can be recreated. Test other supported configurations against meaningful invariants (e.g. applied controls and termination conditions). Investigate drift before proposing a reference change. Do not add per-version or per-platform baseline sets. CI installs with `uv pip install -e ".[...]"` and sets `UV_NO_SYNC=true` so tests and tutorial subprocesses keep that fresh resolution. Its dependency report records the tested versions; `uv.lock` is not used for this job.
   - Never skip a case as "non-deterministic" without checking that a replay really differs between processes.
   - Make sure every tolerance fails on a known-bad mutation.
 - **Registered-env changes.** If a change alters a registered env's observations, actions, dynamics or task distribution, add a CHANGELOG entry and update the compatibility notes in `docs/baseline_checkpoints.md`. Published checkpoints are tied to the old contract.
