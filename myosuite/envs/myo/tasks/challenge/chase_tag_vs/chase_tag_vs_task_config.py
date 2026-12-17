@@ -342,6 +342,10 @@ def _gait_mapping(
     qpos, qvel = clip.qpos, clip.qvel
     if not np.isfinite(qpos).all() or not np.isfinite(qvel).all():
         raise ValueError("The gait clip needs finite qpos and qvel values.")
+    qpos_start = int(model.jnt_qposadr[ids[0]])
+    qvel_start = int(model.jnt_dofadr[ids[0]])
+    root_nq = int(model.jnt_qposadr[ids[1]]) - qpos_start
+    root_nv = int(model.jnt_dofadr[ids[1]]) - qvel_start
     widths = (qpos.shape[1], qvel.shape[1])
     expected = (model.nq // 2, model.nv // 2)
     error = (
@@ -355,7 +359,7 @@ def _gait_mapping(
         # Positional clips must already match the complete agent layout.
         if not same_layout:
             raise ValueError(error)
-        return {}, qpos[:, 7:], qvel[:, 6:]
+        return {}, qpos[:, root_nq:], qvel[:, root_nv:]
 
     target = [model.joint(i).name.removeprefix(prefix) for i in ids]
     # A full field without names follows model order independently of the other.
@@ -370,9 +374,24 @@ def _gait_mapping(
         target,
         field_name="gait clip qvel",
     )
-    if same_layout:
+    legacy_shoulders = {"elv_angle_r", "elv_angle_l"}
+    ball_shoulders = {"gh_joint_r", "gh_joint_l"}
+    legacy_clip = (
+        clip.qpos_joint_names is not None
+        and clip.qvel_joint_names is not None
+        and legacy_shoulders.issubset(names)
+        and ball_shoulders.isdisjoint(names)
+        and all(
+            name in target
+            and model.joint(prefix + name).type[0] == mujoco.mjtJoint.mjJNT_BALL
+            for name in ball_shoulders
+        )
+    )
+    if not legacy_clip:
+        if not same_layout:
+            raise ValueError(error)
         if names == rates == target:
-            return {}, qpos[:, 7:], qvel[:, 6:]
+            return {}, qpos[:, root_nq:], qvel[:, root_nv:]
         ordered = expand_motion_clip_to_model(
             replace(
                 clip,
@@ -382,49 +401,62 @@ def _gait_mapping(
             model,
         )
         # Position columns must follow agent order. Velocity columns may be permuted.
-        start = model.jnt_qposadr[ids[0]]
         if not np.array_equal(
-            ordered.qpos_model_indices, np.arange(start, start + expected[0])
+            ordered.qpos_model_indices,
+            np.arange(qpos_start, qpos_start + expected[0]),
         ):
             raise ValueError(error)
         assert ordered.qvel is not None
-        start = model.jnt_dofadr[ids[0]]
-        return {}, qpos[:, 7:], ordered.qvel[:, start + 6 : start + expected[1]]
+        return (
+            {},
+            qpos[:, root_nq:],
+            ordered.qvel[:, qvel_start + root_nv : qvel_start + expected[1]],
+        )
 
-    if len(rates) != len(names) or set(rates) != set(names):
-        raise ValueError(error)
+    # The legacy metadata describes one free root followed by scalar joints.
     hinge = mujoco.mjtJoint.mjJNT_HINGE
     if not (
-        expected == (125, 120)
-        and widths == (89, 88)
-        and len(names) == len(set(names)) == 83
+        len(rates) == len(names) == len(set(names))
+        and set(rates) == set(names)
         and names[0] == "root"
         and rates[0] == "root"
         and types is not None
-        and types.shape == (83,)
+        and types.shape == (len(names),)
         and types[0] == mujoco.mjtJoint.mjJNT_FREE
         and np.isin(types[1:], [hinge, mujoco.mjtJoint.mjJNT_SLIDE]).all()
-        and {"elv_angle_r", "elv_angle_l", *_SHARED_GAIT_HINGES}.issubset(names)
-        and {"gh_joint_r", "gh_joint_l", *_SHARED_GAIT_HINGES}.issubset(target)
+        and widths == (root_nq + len(names) - 1, root_nv + len(rates) - 1)
+        and set(_SHARED_GAIT_HINGES).issubset(names)
     ):
         raise ValueError(error)
 
-    source = [names.index(name) for name in _SHARED_GAIT_HINGES]
+    source = {name: index for index, name in enumerate(names)}
+    if any(
+        types[source[name]] != hinge
+        for name in (*legacy_shoulders, *_SHARED_GAIT_HINGES)
+    ):
+        raise ValueError(error)
     couplings = JointCouplings.from_model(model)
     driven = set(couplings.dep_dof) | set(couplings.locked_dof)
-    selected = {
-        agent: [model.joint(prefix + name).id for name in _SHARED_GAIT_HINGES]
-        for agent, prefix in _AGENT_PREFIXES.items()
-    }
-    if np.any(types[source] != hinge) or any(
+    try:
+        selected = {
+            agent: [model.joint(prefix + name).id for name in _SHARED_GAIT_HINGES]
+            for agent, prefix in _AGENT_PREFIXES.items()
+        }
+    except KeyError as exc:
+        raise ValueError(error) from exc
+    if any(
         model.jnt_type[j] != hinge or model.jnt_dofadr[j] in driven
         for joints in selected.values()
         for j in joints
     ):
         raise ValueError(error)
-    # The source has a free root followed by one scalar per joint.
-    velocity = [rates.index(name) for name in _SHARED_GAIT_HINGES]
-    return selected, qpos[:, np.asarray(source) + 6], qvel[:, np.asarray(velocity) + 5]
+    position = {name: index for index, name in enumerate(names[1:], start=root_nq)}
+    velocity = {name: index for index, name in enumerate(rates[1:], start=root_nv)}
+    return (
+        selected,
+        qpos[:, [position[name] for name in _SHARED_GAIT_HINGES]],
+        qvel[:, [velocity[name] for name in _SHARED_GAIT_HINGES]],
+    )
 
 
 @dataclass

@@ -163,6 +163,69 @@ def test_gait_reward_is_invariant_to_ball_quaternion_sign() -> None:
     assert score() < 1.0
 
 
+def test_legacy_gait_metadata_survives_unrelated_target_joints() -> None:
+    from dataclasses import replace
+
+    from myosuite.core.trajectory_io import MotionClip
+    from myosuite.envs.myo.tasks.challenge.chase_tag_vs.chase_tag_vs_task_config import (
+        _SHARED_GAIT_HINGES,
+        _gait_mapping,
+    )
+
+    # The added hinge changes the addresses of every scored joint.
+    body_xml = []
+    for prefix in ("a0_", "a1_"):
+        joints = (
+            ("added_hinge", "hinge"),
+            ("gh_joint_r", "ball"),
+            ("gh_joint_l", "ball"),
+            *((name, "hinge") for name in _SHARED_GAIT_HINGES),
+        )
+        children = "".join(
+            f'<body><joint name="{prefix}{name}" type="{kind}"/>'
+            '<geom size=".1"/></body>'
+            for name, kind in joints
+        )
+        body_xml.append(
+            f'<body><freejoint name="{prefix}root"/><geom size=".1"/>{children}</body>'
+        )
+    model = mujoco.MjModel.from_xml_string(
+        f"<mujoco><worldbody>{''.join(body_xml)}</worldbody></mujoco>"
+    )
+    ids = [
+        joint
+        for joint in range(model.njnt)
+        if model.joint(joint).name.startswith("a0_")
+    ]
+    names = ["root", "elv_angle_r", "elv_angle_l", *reversed(_SHARED_GAIT_HINGES)]
+    rates = ["root", *_SHARED_GAIT_HINGES, "elv_angle_l", "elv_angle_r"]
+    clip = MotionClip(
+        qpos=np.arange(7 + len(names) - 1, dtype=float)[None, :],
+        qvel=np.arange(6 + len(rates) - 1, dtype=float)[None, :],
+        site_xpos=None,
+        site_names=None,
+        qpos_joint_names=names,
+        qvel_joint_names=rates,
+    )
+    types = np.full(len(names), mujoco.mjtJoint.mjJNT_HINGE)
+    types[0] = mujoco.mjtJoint.mjJNT_FREE
+    selected, qpos, qvel = _gait_mapping(model, ids, clip, types)
+    for agent, prefix in (("agent_0", "a0_"), ("agent_1", "a1_")):
+        assert selected[agent] == [
+            model.joint(prefix + joint).id for joint in _SHARED_GAIT_HINGES
+        ]
+    np.testing.assert_array_equal(
+        qpos, clip.qpos[:, [6 + names.index(joint) for joint in _SHARED_GAIT_HINGES]]
+    )
+    np.testing.assert_array_equal(
+        qvel, clip.qvel[:, [5 + rates.index(joint) for joint in _SHARED_GAIT_HINGES]]
+    )
+    with pytest.raises(ValueError, match="gait clip"):
+        _gait_mapping(
+            model, ids, replace(clip, qpos_joint_names=["unknown", *names[1:]]), types
+        )
+
+
 @pytest.mark.skipif(
     resolve_walk_clip() is None,
     reason="gait clip (gated Hugging Face dataset) unavailable",
