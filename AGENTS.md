@@ -2,7 +2,7 @@
 
 ## Agentic coding
 
-1. **Keep the change focused.** Solve the stated problem and remove superseded code. Raise unrelated fixes separately.
+1. **Keep the change focused.** Solve the stated problem and remove superseded code. Raise unrelated fixes separately. For file moves or restructuring, identify a concrete maintenance benefit and demonstrate with a before/after example how a common developer task becomes simpler (e.g. adding a task or fixing a solver). Folder consistency alone is insufficient.
 2. **Reuse the canonical implementation.** Check existing code and upstream APIs first. Before proposing a second path, explain why the existing one cannot meet the contract. Test each approved path.
 3. **Decide routine details independently.** Follow established patterns within the agreed scope. **Before implementing a second path for the same behavior, stop and obtain explicit maintainer agreement in an issue or PR.** This includes version or model branches, fallbacks, compatibility shims and version- or platform-specific data. Link the decision in the PR. Justification and passing tests alone are insufficient. Stricter rules, including the single parity baseline, still apply. Seek maintainer agreement before changing architecture, dependencies, public contracts or scientific assumptions, or when requirements conflict. Apply the review gates below.
 4. **Use authoritative values.** Derive dimensions and settings from the model, config or checkpoint. Validate them against independent contracts where applicable, such as a published policy's input shape.

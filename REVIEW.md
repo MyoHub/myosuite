@@ -14,6 +14,8 @@ The matching [myo_sim agent instructions](https://github.com/MyoHub/myo_sim/blob
 
 Check the diff against [Agentic coding](AGENTS.md#agentic-coding). For any second path covered by rule 3, request changes unless the PR links explicit maintainer agreement obtained before implementation. Verify that the decision covers this path, that the existing implementation cannot meet the contract and that tests cover both paths. Check temporary aliases for a removal plan. Enforce stricter rules such as the single parity baseline.
 
+For file moves or restructuring, require a concrete maintenance benefit and a before/after example showing that a common developer task becomes simpler. Request revision when the rationale only describes folder consistency or does not demonstrate the benefit.
+
 ## Ownership and reuse checks
 
 - Apply the ownership and minimum-change review below to the actual diff, not just the PR description. For each new model transform or abstraction, search the existing primitives and cite the canonical symbol/path when flagging duplication or the wrong owner. Model scaling, mass/inertia and muscle/tendon transforms belong in `myo_sim`; source processing, subject-fitting workflows, task wiring and provenance may remain in MyoSuite. A thin compatibility facade for a documented public API requires prior agreement under rule 3; a copied algorithm behind a fallback is not a second canonical implementation.
