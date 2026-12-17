@@ -70,6 +70,7 @@ def _fati(env_id: str) -> str:
 # options go to gym.make.
 ROLLOUT_CASES = (
     [(env_id, {}) for env_id in CHALLENGE_IDS]
+    + [("myoFingerPoseFixed-v0", {}), ("myoFingerPoseRandom-v0", {})]
     + [("myoChallengeSoccerP2-v0", {"goalkeeper_probabilities": (0.0, 1.0, 0.0)})]
     + [(_fati(env_id), {"fatigue_reset_random": True}) for env_id in CHALLENGE_IDS]
     + [(env_id, {"fatigue_reset_random": True}) for env_id in BASIC_FATIGUE_IDS]
@@ -112,17 +113,21 @@ def _case_id(case: tuple[str, dict]) -> str:
     return env_id + "".join(f"-{k}" for k in kwargs)
 
 
-def _rollout(env: gym.Env, actions: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
-    """Return the obs and reward trajectory of ``reset(seed=SEED)`` + actions."""
+def _rollout(
+    env: gym.Env, actions: np.ndarray
+) -> tuple[np.ndarray, np.ndarray, list[tuple[bool, bool]]]:
+    """Record observations, rewards, and flags after a seeded reset."""
     obs, _ = env.reset(seed=SEED)
     obs_traj, rwd_traj = [np.asarray(obs, dtype=np.float64)], []
+    flags = []
     for action in actions:
         obs, rwd, terminated, truncated, _ = env.step(action)
         obs_traj.append(np.asarray(obs, dtype=np.float64))
         rwd_traj.append(float(rwd))
+        flags.append((terminated, truncated))
         if terminated or truncated:
             break
-    return np.stack(obs_traj), np.asarray(rwd_traj)
+    return np.stack(obs_traj), np.asarray(rwd_traj), flags
 
 
 def _actions(env: gym.Env) -> np.ndarray:
@@ -136,6 +141,7 @@ def _actions(env: gym.Env) -> np.ndarray:
 def _assert_same(ref: tuple, other: tuple, what: str) -> None:
     np.testing.assert_array_equal(other[0], ref[0], err_msg=f"{what}: obs differ")
     np.testing.assert_array_equal(other[1], ref[1], err_msg=f"{what}: reward differ")
+    assert other[2] == ref[2], f"{what}: termination or truncation flags differ"
 
 
 @pytest.mark.parametrize(
