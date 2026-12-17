@@ -34,7 +34,11 @@ dependencies = [
     "scipy",
     "pandas",
     "osqp",
-    "mujoco<4",
+    # MuJoCo 4.0 and 4.1 (Python >=3.11) run the CPU backend; Python 3.10, [mjx] and released
+    # mjlab (1.4-1.6, Python <3.14) resolve MuJoCo 3. MuJoCo 4 numerics: docs/baseline_checkpoints.md.
+    # mujoco-core 4.x has no Intel macOS wheels, only an sdist, so Intel Macs keep <4.
+    "mujoco<4.2; sys_platform != 'darwin' or platform_machine != 'x86_64'",
+    "mujoco<4; sys_platform == 'darwin' and platform_machine == 'x86_64'",
     # Patched Pillow wheels require Python >=3.11; 3.10 retains known advisories.
     "Pillow>=13.0.0; python_version >= '3.11'",
     "Pillow>=12.3.0,<13; python_version < '3.11'",
@@ -43,7 +47,9 @@ dependencies = [
     "colorednoise>=2.2.0",
     "packaging",
     "ml-collections>=0.1.1",
-    "myo-sim==0.2.5",
+    # Any 0.2.x patch release from 0.2.5 on. 0.2.5 declares mujoco<4, so MuJoCo 4 needs an
+    # install override until a patch release widens that range (docs/source/install.rst).
+    "myo-sim>=0.2.5,<0.3",
     # onnxruntime <=1.23.2 is the last line shipping cp310 wheels and >=1.24.1 the
     # first shipping cp314, so no single version spans 3.10-3.14; split by marker.
     "onnxruntime<1.21; python_version < '3.14'",
@@ -51,8 +57,8 @@ dependencies = [
     "scikit-learn>=1.7.2",
     "joblib>=1.5.3",
     "matplotlib>=3.10.8",
-    # mjviser>=0.0.17 depends on mujoco-core>=4.0.1, which installs MuJoCo 4
-    # into site-packages/mujoco/ over mujoco<4 on unpinned pip/uv installs.
+    # mjviser>=0.0.17 depends on mujoco-core>=4.0.1, which installs MuJoCo 4 into
+    # site-packages/mujoco/ over MuJoCo 3 whenever 3.x is resolved (see above).
     "mjviser>=0.0.14,<0.0.17",
     "loop-rate-limiters>=1.2.0",
     # solve_ik runs on mink. mink>=1.3.0, needed on 3.14 (the first release without its
@@ -132,9 +138,11 @@ mjx = [
     "mediapy>=1.2.0; python_version >= '3.10' and sys_platform != 'win32'",
     "imageio>=2.31.0; python_version >= '3.10' and sys_platform != 'win32'",
     "wandb>=0.21.0; python_version >= '3.10' and sys_platform != 'win32'",
-	"mujoco>=3.7",
+	# Keep MJX on MuJoCo 3, as before the core range allowed 4.0: mujoco-mjx 3.x
+	# accepts any newer mujoco, and the MJX backend is not tested on MuJoCo 4.
+	"mujoco>=3.7,<4",
 	# mujoco-mjx 4 requires mujoco-core 4, which installs a second `mujoco` module
-	# over MuJoCo 3 (core caps mujoco<4), so `mujoco.mjx` fails to import.
+	# over MuJoCo 3, so `mujoco.mjx` fails to import.
 	"mujoco-mjx>=3.7,<4",
 ]
 # CUDA-enabled MJX stack for GPU.
@@ -225,6 +233,7 @@ markers = [
     "tier3: Performance, tutorials, and legacy integration tests.",
     "slow: Slow-running tests (benchmarks, long rollouts, or heavy external deps).",
     "legacy: Tests that exercise deprecated BaseV0/env_base paths or legacy-style APIs.",
+    "mujoco3_reference: Frozen MuJoCo 3 reference results; skipped on MuJoCo 4 (docs/baseline_checkpoints.md, 'Baselines on MuJoCo 4').",
     "mjlab: Tests in modules that use mjlab / MuJoCo Warp (set by conftest.py; CI runs them in their own job).",
 ]
 # A test module with no explicit `pytestmark = pytest.mark.tierN` is defaulted to

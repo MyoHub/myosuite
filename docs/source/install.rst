@@ -50,6 +50,25 @@ From source
    pip install -e ".[rl]"        # CPU training (Stable-Baselines3)
    # or with uv: uv sync -p 3.11 --extra rl
 
+MuJoCo 4 (CPU backend)
+~~~~~~~~~~~~~~~~~~~~~~
+
+MyoSuite runs its CPU backend on MuJoCo 4.0 and 4.1 (Python 3.11+, not on Intel Macs). A plain
+install still resolves MuJoCo 3: ``myo-sim`` 0.2.5 declares ``mujoco<4``. To use MuJoCo 4 with
+these models, override that requirement:
+
+.. code-block:: bash
+
+   echo "mujoco==4.1.0" > mujoco_override.txt
+   uv pip install myosuite --override mujoco_override.txt
+   # pip: install MuJoCo afterwards; pip reports the myo-sim conflict and installs it anyway
+   pip install myosuite && pip install "mujoco==4.1.0"
+
+mjlab and MJX keep MuJoCo 3. MuJoCo 4 moves some muscle paths and contacts, so several envs do not
+replay their MuJoCo 3 trajectories and some baselines score differently; see *Compatibility notes
+for MuJoCo 4* in ``docs/baseline_checkpoints.md``. CI tests 4.0.1 and 4.1.0 this way
+(``.github/workflows/mujoco4.yml``).
+
 GPU training (mjlab)
 ~~~~~~~~~~~~~~~~~~~~
 
@@ -70,7 +89,7 @@ On a CUDA 12 driver, also install the CUDA 12 build of Warp from its
 
 Musculoskeletal models ship in the ``myo-sim`` pip package; the few MPL, YCB and
 furniture assets MyoSuite uses are bundled in the package. No git submodule checkout is required.
-A source install uses the ``myo-sim`` pin in ``pyproject.toml``.
+A source install uses the ``myo-sim`` range in ``pyproject.toml`` (0.2.5 or a later 0.2.x patch release).
 
 Verify
 ~~~~~~

@@ -289,6 +289,7 @@ def test_terra_actor() -> None:
     TerrainObservation(model)
 
 
+@pytest.mark.mujoco3_reference
 @pytest.mark.skipif(
     importlib.util.find_spec("musclemimic_models") is None,
     reason="needs musclemimic_models",
