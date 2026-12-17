@@ -466,16 +466,14 @@ def test_buchanan_excitation_rounds_numpy_controls_exactly():
     with localcontext() as ctx:
         ctx.prec = 60
         denom = shape_a.exp() - 1
-        expected = np.array(
-            [
-                _round_to_float32(((shape_a * Decimal(float(x))).exp() - 1) / denom)
-                for x in actions
-            ]
-        )
+        exact = [((shape_a * Decimal(float(x))).exp() - 1) / denom for x in actions]
+        expected = np.array([_round_to_float32(value) for value in exact])
     excitation = buchanan_excitation(actions, np)
     assert excitation.dtype == np.float32
     np.testing.assert_array_equal(excitation, expected)
-    # Float64 commands keep float64 precision.
+    # Float64 commands keep float64 precision; float32 rounding would fail here.
     wide = buchanan_excitation(actions.astype(np.float64), np)
     assert wide.dtype == np.float64
-    np.testing.assert_allclose(wide, expected, rtol=0, atol=6e-8)
+    np.testing.assert_allclose(
+        wide, [float(value) for value in exact], rtol=0, atol=1e-15
+    )
