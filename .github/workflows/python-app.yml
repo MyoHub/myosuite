@@ -209,6 +209,8 @@ jobs:
           # record: push to dev (the baseline for later PRs). Otherwise run everything.
           TESTMON: ${{ (github.base_ref == 'dev' && steps.changes.outputs.only_python == 'true' && steps.testmon.outputs.cache-matched-key != '') && 'select' || (github.event_name == 'push' && github.ref == 'refs/heads/dev' && matrix.python-version == '3.11' && matrix.group != 'all') && 'record' || 'off' }}
           NO_SYNC: ${{ matrix.python-version == '3.15' && '--no-sync' || '' }}
+          # The single exact reference for the finger pose and Baoding P2 replays.
+          MYOSUITE_CANONICAL_CPU_PARITY: ${{ (matrix.python-version == '3.11' && matrix.group == 'cpu') && '1' || '0' }}
         run: |
           set -euo pipefail
           echo "testmon: $TESTMON"
