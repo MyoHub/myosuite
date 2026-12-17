@@ -3,7 +3,7 @@
 ## Before Starting
 
 1. Read [docs/source/developer/index.md](index.md), then the relevant thematic page(s).
-2. **Search before writing** — `grep -r "keyword" myosuite/` and check [library-usage.md](library-usage.md). If something similar exists (≥ 80%), extend or import it.
+2. **Search before writing** — `grep -r "keyword" myosuite/` and check [library-usage.md](library-usage.md). If something similar exists, compare its behavior and constraints, then extend or import it instead of adding a second version.
 3. For tasks with 3+ steps or architectural decisions: write a plan to `tasks/todo.md` and confirm with the user.
 
 ## Work Loop
