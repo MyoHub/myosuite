@@ -537,9 +537,9 @@ def test_compatibility_shims_are_pure_aliases() -> None:
             for node in tree.body
             if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef))
         ]
-        assert (
-            not defs
-        ), f"Compatibility shim {shim_file} must not define classes/functions: {defs}"
+        assert not defs, (
+            f"Compatibility shim {shim_file} must not define classes/functions: {defs}"
+        )
         try:
             legacy = importlib.import_module(legacy_mod)
             canonical = importlib.import_module(canonical_mod)
@@ -548,9 +548,9 @@ def test_compatibility_shims_are_pure_aliases() -> None:
             if missing_top in _OPTIONAL_TOP_LEVEL_DEPS:
                 continue
             raise
-        assert (
-            legacy is canonical
-        ), f"{legacy_mod} ({legacy!r}) is not identical to {canonical_mod} ({canonical!r})"
+        assert legacy is canonical, (
+            f"{legacy_mod} ({legacy!r}) is not identical to {canonical_mod} ({canonical!r})"
+        )
 
     shim_files = {
         f"{legacy.replace('.', '/')}.py" for legacy, _ in _COMPATIBILITY_MODULE_SHIMS

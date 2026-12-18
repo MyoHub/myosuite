@@ -32,6 +32,6 @@ def test_catalog_includes_every_mjlab_mdp_module() -> None:
     entries = catalog(kind="mjlab", include_mjlab=True)
     assert all(entry.kind == "mjlab" for entry in entries)
     found = {entry.module for entry in entries}
-    assert (
-        expected <= found
-    ), f"mjlab MDP modules missing from the catalog: {sorted(expected - found)}"
+    assert expected <= found, (
+        f"mjlab MDP modules missing from the catalog: {sorted(expected - found)}"
+    )
