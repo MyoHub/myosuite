@@ -588,10 +588,12 @@ def distribution_matching_reward(
     elif mask is not None:
         estimator.update(xp, x[counted])
     else:
-        # the whole batch, without selecting rows (a device sync): a non-finite frame is
-        # replaced by a copy of a finite one (zeros when none is finite), so that it
-        # cannot poison the estimator
-        fill = xp.where(finite.any(), x[xp.argmax(finite * 1)], xp.zeros_like(x[0]))
+        # the whole batch, without selecting rows or indexing with a 0-d tensor (each a
+        # device sync): a non-finite frame is replaced by a copy of a finite one (zeros
+        # when none is finite), so that it cannot poison the estimator
+        fill = xp.where(
+            finite.any(), x[xp.argmax(finite * 1).reshape(1)][0], xp.zeros_like(x[0])
+        )
         estimator.update(xp, xp.where(finite[:, None], x, fill))
     false = xp.zeros_like(out["dense"], dtype=bool)
     return {**out, "solved": false, "done": false}

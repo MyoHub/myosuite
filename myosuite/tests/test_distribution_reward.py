@@ -374,6 +374,57 @@ def test_a_partial_mask_on_torch_matches_numpy(device: str) -> None:
     )  # the estimator corrects the later steps
 
 
+@pytest.mark.parametrize("device", ["cpu", "cuda"])
+def test_a_warmed_step_reads_nothing_back_from_the_device(device: str) -> None:
+    """Without a mask, a warmed kernel-density step makes no device sync on a finite, a mixed and an all-invalid
+    batch: no ``aten._local_scalar_dense`` (``.item()`` or a 0-d tensor index) and nothing ``HostSyncCounter`` counts.
+    """
+    torch = pytest.importorskip("torch")
+    if device == "cuda" and not torch.cuda.is_available():
+        pytest.skip("no CUDA device")
+    from torch.utils._python_dispatch import TorchDispatchMode
+
+    from myosuite.tests.support.host_sync import HostSyncCounter
+
+    class ScalarReads(TorchDispatchMode):
+        """Counts ``aten._local_scalar_dense``, which a 0-d tensor index calls below ``HostSyncCounter``."""
+
+        def __init__(self) -> None:
+            super().__init__()
+            self.count = 0
+
+        def __torch_dispatch__(
+            self, func: Any, types: Any, args: Any = (), kwargs: Any = None
+        ) -> Any:
+            self.count += func is torch.ops.aten._local_scalar_dense.default
+            return func(*args, **(kwargs or {}))
+
+    cfg = DistributionMatchingCfg(
+        feature=lambda a, s: a.x,
+        target=GaussianMixtureSpec.from_gaussian([0.0, 0.0], np.eye(2)),
+        estimator=KernelDensity(2, capacity=64),
+    )
+
+    def accessor(rows: Any) -> SimpleNamespace:
+        x = torch.as_tensor(np.asarray(rows), dtype=torch.float32, device=device)
+        return SimpleNamespace(x=x, array_module=lambda: torch)
+
+    rng = np.random.default_rng(0)
+    for _ in range(40):  # fills the buffer of 64 samples
+        distribution_matching_reward(
+            accessor(rng.normal(size=(2, 2))), {}, distribution=cfg
+        )
+    for rows in (
+        [[1.0, 2.0], [2.0, 3.0]],
+        [[np.nan, 8.0], [2.0, 3.0]],
+        [[np.nan, 8.0], [np.nan, 0.0]],
+    ):
+        frames = accessor(rows)
+        with HostSyncCounter(package_only=True) as syncs, ScalarReads() as reads:
+            distribution_matching_reward(frames, {}, distribution=cfg)
+        assert (syncs.total, reads.count) == (0, 0), (rows, reads.count, syncs.report())
+
+
 def test_save_adds_the_suffix_that_load_reads(tmp_path: Any) -> None:
     spec = GaussianMixtureSpec.from_gaussian([0.5], [[0.04]])
     spec.save(tmp_path / "target")
