@@ -166,6 +166,11 @@ class MimicEnv(CtrlStageHost, MyoGymnasiumEnv, EzPickle):
             muscle_length=d.actuator_length.copy(),
             muscle_velocity=d.actuator_velocity.copy(),
             muscle_force=d.actuator_force.copy(),
+            untrack_vcols=(
+                self._motion.untrack_vcols
+                if self._motion is not None and self._motion.untrack_vcols
+                else None
+            ),
         )
 
     def _goal(self) -> np.ndarray:

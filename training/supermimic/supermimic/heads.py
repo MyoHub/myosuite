@@ -209,7 +209,7 @@ class TrackingHeads:
             s = mt.TrackState(
                 root_pos=ctx.S[0], root_quat=mat_to_quat(Rp), root_qvel=qvel, joint_pos=q, joint_vel=qd,
                 body_pos=P, body_rot=R, body_lin_vel=V, body_ang_vel=W, act=ctx.S[6], excitation=ctx.a,
-                touch=ctx.S[7],
+                touch=ctx.S[7], untrack_vcols=getattr(self.motion, "untrack_vcols", None) or None,
             )  # fmt: skip
             local = torch.cat(
                 (_mv(Rp.transpose(-1, -2), qvel[..., :3]), qvel[..., 3:]), -1

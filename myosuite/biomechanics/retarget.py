@@ -48,6 +48,76 @@ from myosuite.physics.joint_coupling import JointCouplings, project_joint_coupli
 REFIT_META_KEY = "refit_meta"
 """Key of the JSON metadata in a refitted clip's ``.npz``."""
 
+HAND_ROOT_BODIES = ("lunate_r", "lunate_l", "hand_r", "hand_l")
+"""Body names rooting the right/left hand kinematic subtrees in compiled models."""
+
+
+def hand_subtree_body_ids(model: mujoco.MjModel) -> dict[int, frozenset[int]]:
+    """Map each hand root body id present in *model* to its strict descendant bodies.
+
+    Walks ``model.body_parentid`` without any joint-name prefix heuristics. Joints
+    attached to the hand root itself (e.g. wrist flexion/deviation on ``lunate_r``)
+    are excluded so only finger, thumb, and distal hand-mechanism bodies are returned.
+    """
+    roots = [
+        b for b in range(model.nbody) if model.body(b).name in HAND_ROOT_BODIES
+    ]
+    out: dict[int, frozenset[int]] = {}
+    for root in roots:
+        desc: set[int] = set()
+        frontier = {root}
+        changed = True
+        while changed:
+            changed = False
+            for b in range(model.nbody):
+                if b != root and b not in desc and int(model.body_parentid[b]) in frontier:
+                    desc.add(b)
+                    frontier.add(b)
+                    changed = True
+        if desc:
+            out[root] = frozenset(desc)
+    return out
+
+
+def hand_subtree_joint_ids(model: mujoco.MjModel) -> tuple[int, ...]:
+    """Non-free joint ids attached to strict descendant bodies of any hand root."""
+    subtrees = hand_subtree_body_ids(model)
+    if not subtrees:
+        return ()
+    hand_bodies = frozenset().union(*subtrees.values())
+    return tuple(
+        j
+        for j in range(model.njnt)
+        if model.jnt_type[j] != mujoco.mjtJoint.mjJNT_FREE
+        and int(model.jnt_bodyid[j]) in hand_bodies
+    )
+
+
+def untracked_hand_joints(model: mujoco.MjModel, lmap: LandmarkMap) -> list[str]:
+    """Hand-subtree joint names not observed by any landmark in *lmap*.
+
+    Checks each hand root subtree independently: if *lmap* places no landmark on any
+    strict descendant body of a hand root, all non-free joints in that subtree are
+    reported as untracked.
+    """
+    subtrees = hand_subtree_body_ids(model)
+    if not subtrees:
+        return []
+    landmark_bodies = {lm.body for lm in lmap.landmarks}
+    untracked_bodies: set[int] = set()
+    for desc in subtrees.values():
+        desc_names = {model.body(b).name for b in desc}
+        if not (desc_names & landmark_bodies):
+            untracked_bodies.update(desc)
+    if not untracked_bodies:
+        return []
+    return [
+        model.joint(j).name
+        for j in range(model.njnt)
+        if model.jnt_type[j] != mujoco.mjtJoint.mjJNT_FREE
+        and int(model.jnt_bodyid[j]) in untracked_bodies
+    ]
+
 
 @dataclass(frozen=True)
 class Landmark:
@@ -1332,6 +1402,11 @@ def refit_clip(
     qpos, targets, extra = source.finish(ik, targets, qpos)
     seconds = time.perf_counter() - t0
     metrics = validate_refit(ik, targets, qpos, thresholds)
+    untracked = (
+        None
+        if "untracked_joints" in extra
+        else untracked_hand_joints(model, lmap)
+    )
     meta = {
         "source": str(hash_src),
         "source_format": source.name,
@@ -1346,6 +1421,7 @@ def refit_clip(
         "iterations_mean": float(iters.mean()),
         "iterations_max": int(iters.max()),
         "metrics": metrics,
+        **({"untracked_joints": untracked} if untracked else {}),
         **extra,
     }
     return qpos, targets.frequency, meta
@@ -1674,6 +1750,8 @@ __all__ = [
     "empty_summary",
     "file_sha256",
     "find_cache_root",
+    "hand_subtree_body_ids",
+    "hand_subtree_joint_ids",
     "is_cached_refit",
     "kinematic_fingerprint",
     "merge_quality_flags",
@@ -1687,6 +1765,7 @@ __all__ = [
     "summarize",
     "summary_markdown",
     "twist_asymmetry",
+    "untracked_hand_joints",
     "validate_refit",
     "write_refit_report",
 ]
