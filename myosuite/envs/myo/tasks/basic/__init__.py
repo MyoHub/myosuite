@@ -8,6 +8,8 @@
 import myosuite.envs.myo.tasks.basic.specs  # noqa: F401
 
 import pathlib
+from functools import partial
+from typing import Any
 
 import numpy as np
 
@@ -39,35 +41,35 @@ def _resolve_hand_xml(filename: str) -> pathlib.Path:
     return local
 
 
-def _reg(env_id, entry_point, max_episode_steps, kwargs):
+def _reg(
+    env_id: str,
+    entry_point: str,
+    max_episode_steps: int,
+    kwargs: dict[str, Any],
+    *,
+    myo_sim_series: str = _registry.LEGACY_MYO_SIM_SERIES,
+) -> None:
     """Register base env plus myo* muscle-condition variants."""
-    _registry.register_env(
-        env_id=env_id,
+    register = partial(
+        _registry.register_env,
         entry_point=entry_point,
         max_episode_steps=max_episode_steps,
         kwargs=kwargs,
+        myo_sim_series=myo_sim_series,
     )
-    if env_id[:3] == "myo":
-        _registry.register_env(
+    register(env_id=env_id)
+    if env_id.startswith("myo"):
+        register(
             env_id="myoSarc" + env_id[3:],
-            entry_point=entry_point,
-            max_episode_steps=max_episode_steps,
-            kwargs=kwargs,
             additional_wrappers=condition_wrapper_specs("sarcopenia"),
         )
-        _registry.register_env(
+        register(
             env_id="myoFati" + env_id[3:],
-            entry_point=entry_point,
-            max_episode_steps=max_episode_steps,
-            kwargs=kwargs,
             additional_wrappers=condition_wrapper_specs("fatigue"),
         )
-    if env_id[:7] == "myoHand":
-        _registry.register_env(
+    if env_id.startswith("myoHand"):
+        register(
             env_id="myoReaf" + env_id[3:],
-            entry_point=entry_point,
-            max_episode_steps=max_episode_steps,
-            kwargs=kwargs,
             additional_wrappers=condition_wrapper_specs("reafferentation"),
         )
 

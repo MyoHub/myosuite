@@ -72,6 +72,24 @@ def test_deterministic_success_counts_the_same_episodes_per_env() -> None:
     assert modes == ["train"]
 
 
+def test_cli_reports_wrong_model_series_before_task_selection(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The CLI can explain a task omitted from mjlab for a model mismatch."""
+    pytest.importorskip("mjlab")
+    import sys
+
+    from myosuite.core import registry
+    from scripts import train_mjlab
+
+    env_id = "myoLegWalk-v0"
+    monkeypatch.setitem(registry._ENV_REGISTRY[env_id], "myo_sim_series", "99.0")
+    monkeypatch.setattr(train_mjlab, "list_tasks", lambda: ["Other-v0"])
+    monkeypatch.setattr(sys, "argv", ["train_mjlab.py", env_id])
+    with pytest.raises(ImportError, match="myo-sim==99"):
+        train_mjlab.main()
+
+
 def test_feature_args_become_wrapper_specs() -> None:
     from myosuite.utils.feature_cli import parse_feature_args
 

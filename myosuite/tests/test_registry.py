@@ -216,10 +216,35 @@ def test_make_env_refuses_an_env_id_of_another_myo_sim_series() -> None:
         myo_sim_series="99.0",
     )
     try:
-        assert not registry.runs_on_installed_myo_sim(env_id)
-        with pytest.raises(ImportError, match=re.escape('"myo-sim==99.0.*"')):
-            make_env(env_id)
+        for name in (env_id, "myoOtherSeriesTest"):
+            for alias in (name, f"myosuite:{name}"):
+                assert not registry.runs_on_installed_myo_sim(alias)
+                with pytest.raises(ImportError, match=re.escape('"myo-sim==99.0.*"')):
+                    make_env(alias)
     finally:
         gym.envs.registry.pop(env_id, None)
         registry._ENV_REGISTRY.pop(env_id, None)
         registry._REGISTERED_BY.pop(env_id, None)
+
+
+def test_condition_variants_inherit_the_base_model_series() -> None:
+    """All basic variants use the same model release as their base task."""
+    from myosuite.core import registry
+    from myosuite.envs.myo.tasks.basic import _reg
+
+    ids = [f"myo{prefix}HandSeriesTest-v1" for prefix in ("", "Sarc", "Fati", "Reaf")]
+    try:
+        _reg(
+            ids[0],
+            "myosuite.envs.myo.tasks.basic.arm.pose:PoseEnvV0",
+            100,
+            {},
+            myo_sim_series="99.0",
+        )
+        for env_id in ids:
+            assert not registry.runs_on_installed_myo_sim(env_id)
+    finally:
+        for env_id in ids:
+            gym.envs.registry.pop(env_id, None)
+            registry._ENV_REGISTRY.pop(env_id, None)
+            registry._REGISTERED_BY.pop(env_id, None)

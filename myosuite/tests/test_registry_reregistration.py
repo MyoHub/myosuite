@@ -118,3 +118,18 @@ def test_only_the_registering_module_can_change_a_spec() -> None:
         _register_from("other_module", env_id, far_th=3.0)
     assert gym.spec(env_id).kwargs["far_th"] == 2.0
     assert _REGISTERED_BY[env_id] == "owner_module"
+
+
+@pytest.mark.usefixtures("restore_registry")
+def test_another_module_cannot_reset_the_model_series() -> None:
+    env_id = "TestReregistrationSeries-v0"
+    register_env(
+        env_id,
+        _REACH_EP,
+        max_episode_steps=10,
+        kwargs={"far_th": 1.0},
+        myo_sim_series="99.0",
+    )
+    with pytest.raises(ValueError, match="already registered by"):
+        _register_from("other_module", env_id, far_th=1.0)
+    assert _ENV_REGISTRY[env_id]["myo_sim_series"] == "99.0"

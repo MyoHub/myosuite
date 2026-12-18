@@ -21,7 +21,13 @@ from typing import TYPE_CHECKING, Any
 
 import gymnasium as gym
 import numpy as np
-from gymnasium.envs.registration import WrapperSpec, registry as _gym_registry
+from gymnasium.envs.registration import (
+    WrapperSpec,
+    find_highest_version,
+    get_env_id,
+    parse_env_id,
+    registry as _gym_registry,
+)
 
 from myosuite.core.config import EnvConfig, TaskConfig, check_control_step
 from myosuite.core.multi_agent_config import MultiAgentTaskConfig
@@ -60,10 +66,25 @@ def installed_myo_sim_series() -> str:
     return f"{match[1]}.{match[2]}" if match else myo_sim.__version__
 
 
+def _incompatible_myo_sim_series(env_id: str) -> str | None:
+    """Resolve Gymnasium aliases before checking the registered model series."""
+    env_id = env_id.rsplit(":", 1)[-1]
+    if env_id not in _gym_registry:
+        try:
+            namespace, name, version = parse_env_id(env_id)
+        except gym.error.Error:
+            return None  # Non-Gymnasium tasks are validated by their own backend.
+        if version is None:
+            env_id = get_env_id(namespace, name, find_highest_version(namespace, name))
+    entry = _ENV_REGISTRY.get(env_id)
+    if entry is not None and entry["myo_sim_series"] != installed_myo_sim_series():
+        return entry["myo_sim_series"]
+    return None
+
+
 def runs_on_installed_myo_sim(env_id: str) -> bool:
     """Whether *env_id* runs with the installed myo-sim (True for unknown ids)."""
-    entry = _ENV_REGISTRY.get(env_id)
-    return entry is None or entry["myo_sim_series"] == installed_myo_sim_series()
+    return _incompatible_myo_sim_series(env_id) is None
 
 
 def check_myo_sim_series(env_id: str) -> None:
@@ -75,11 +96,11 @@ def check_myo_sim_series(env_id: str) -> None:
     Raises:
         ImportError: If the installed myo-sim belongs to another release series.
     """
-    if runs_on_installed_myo_sim(env_id):
+    required = _incompatible_myo_sim_series(env_id)
+    if required is None:
         return
     import myo_sim  # noqa: PLC0415
 
-    required = _ENV_REGISTRY[env_id]["myo_sim_series"]
     raise ImportError(
         f"{env_id} runs on the myo-sim {required} models, but myo-sim "
         f"{myo_sim.__version__} is installed. Use a separate Python environment "
@@ -155,7 +176,7 @@ def register_env(
 
     Registration is deterministic across import order. If *env_id* already
     exists with identical spec, this is a no-op. If the existing spec differs
-    (entry point / max steps / kwargs / wrappers), the module that first
+    (entry point / max steps / kwargs / wrappers / myo-sim series), the module that first
     registered *env_id* may replace it in place (e.g. on ``importlib.reload``);
     any other module gets a ``ValueError``, since the winner would otherwise
     depend on import order.
@@ -200,9 +221,11 @@ def register_env(
     gym_max_episode_steps = max_episode_steps if time_limit else None
     owner = _registering_module()
     existing = _gym_registry.get(env_id)
+    entry = _ENV_REGISTRY.get(env_id)
     same_spec = existing is not None and (
         existing.entry_point == entry_point
         and existing.max_episode_steps == gym_max_episode_steps
+        and (entry is None or entry["myo_sim_series"] == myo_sim_series)
         and _deep_equal(dict(existing.kwargs or {}), dict(kwargs.get("kwargs") or {}))
         and tuple(existing.additional_wrappers or ())
         == tuple(kwargs["additional_wrappers"] or ())

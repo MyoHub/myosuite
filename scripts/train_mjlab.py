@@ -34,6 +34,7 @@ from mjlab.utils.torch import configure_torch_backends
 from mjlab.utils.wandb import add_wandb_tags
 from mjlab.utils.wrappers import VideoRecorder
 
+from myosuite.core.registry import check_myo_sim_series
 from myosuite.utils.checkpoint_utils import resume_checkpoint
 from myosuite.utils.feature_cli import parse_feature_args
 
@@ -71,9 +72,6 @@ class TrainConfig:
     @staticmethod
     def from_task(task_id: str, features=()) -> "TrainConfig":
         """The task's default config; *features* (wrapper specs) rebuild the twin with them."""
-        from myosuite.core.registry import check_myo_sim_series
-
-        # An id of another myo-sim series is not registered with mjlab: name the series.
         check_myo_sim_series(task_id)
         if features:
             from myosuite.envs.myo.backends.mjlab.tasks.registration import (
@@ -443,6 +441,9 @@ def main():
     import myosuite.envs.myo.backends.mjlab  # noqa: F401  (registers the twins)
 
     all_tasks = list_tasks()
+    if len(sys.argv) > 1 and sys.argv[1] not in all_tasks:
+        # Explain missing tasks before tyro rejects them as invalid choices.
+        check_myo_sim_series(sys.argv[1])
     chosen_task, remaining_args = tyro.cli(
         tyro.extras.literal_type_from_choices(all_tasks),
         add_help=False,
