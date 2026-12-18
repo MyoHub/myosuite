@@ -398,13 +398,13 @@ class LandmarkIK:
         # start with joints at a limit that the gradient pushes outward held
         free[(lo >= -1e-12) & (g > 0)] = False
         free[(hi <= 1e-12) & (g < 0)] = False
-        delta = np.zeros(self.nr)
+        # Held steps start at zero or a bound. Newly held steps are clipped below.
+        delta = np.clip(np.zeros(self.nr), lo, hi)
         for _ in range(self.nr + 1):
             fixed = ~free
-            delta[fixed] = np.where(delta[fixed] <= lo[fixed], lo[fixed],
-                                    np.where(delta[fixed] >= hi[fixed], hi[fixed], 0.0))  # fmt: skip
-            rhs = -(g[free] + H[np.ix_(free, fixed)] @ delta[fixed])
-            delta[free] = np.linalg.solve(H[np.ix_(free, free)], rhs)
+            idx = free.nonzero()[0]
+            rhs = -(g[idx] + H[idx[:, None], fixed] @ delta[fixed])
+            delta[idx] = np.linalg.solve(H[idx[:, None], idx], rhs)
             low, high = free & (delta < lo), free & (delta > hi)
             if low.any() or high.any():
                 delta[low], delta[high] = lo[low], hi[high]
@@ -447,8 +447,9 @@ class LandmarkIK:
         for it in range(1, cfg.max_iters + 1):
             H = J.T @ J
             g = J.T @ r
-            Hd = H + lam * np.diag(np.diag(H)) + 1e-9 * np.eye(self.nr)
-            delta = self._box_step(Hd, g, q)
+            diagonal = H.diagonal()
+            np.fill_diagonal(H, diagonal + lam * diagonal + 1e-9)
+            delta = self._box_step(H, g, q)
             q_new = self._step(q, delta)
             r_new, J_new = self._evaluate(q_new, pos, quat, prev, True, posture)
             cost_new = r_new @ r_new

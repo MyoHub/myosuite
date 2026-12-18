@@ -191,6 +191,19 @@ def reject_removed_kwargs(env_cls: type, kwargs: dict[str, Any]) -> None:
             )
 
 
+def reject_personalisation_kwargs(env_cls: type, kwargs: dict[str, Any]) -> None:
+    """Raise ``ValueError`` for explicit subject ``scales`` or ``total_mass``."""
+    for name, given in (
+        ("scales", bool(kwargs.get("scales"))),
+        ("total_mass", kwargs.get("total_mass") is not None),
+    ):
+        if given:
+            raise ValueError(
+                f"{env_cls.__name__}() got {name!r}: subject personalisation is "
+                "not available in this release; build the nominal model."
+            )
+
+
 class CtrlStageHost:
     """Mixin of the CPU envs whose action pipeline runs wrapper-installed stages.
 
