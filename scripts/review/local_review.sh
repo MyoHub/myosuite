@@ -116,8 +116,9 @@ touch files outside the change. List what you changed and what you left for the 
     echo; echo "local_review: fixes are uncommitted; review, commit, then run scripts/review/local_review.sh to record the check."
     exit 0   # a review of a dirty tree is not recorded against a commit
   fi
-  verdict="$(grep -oE 'VERDICT: (pass|fail|unverified)' "$tmp" | tail -1 | cut -d' ' -f2 || true)"
-  record review "${verdict:-unverified}" "$tmp" "$agent"
+  # shellcheck source=scripts/review/verdict.sh
+  source "$root/scripts/review/verdict.sh"
+  record review "$(parse_verdict "$tmp")" "$tmp" "$agent"
 fi
 
 # 3. Update the PR description, when the branch already has an open PR
