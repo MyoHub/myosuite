@@ -81,6 +81,15 @@ class MjlabEnvAccessor(EnvAccessor):
         """Cartesian positions of requested sites, shape ``(N, len, 3)``."""
         return self._data.site_xpos[:, site_ids, :]
 
+    def site_xmat(self, site_ids: Any) -> torch.Tensor:
+        """Orientations of requested sites as rotation matrices, shape ``(N, len, 3, 3)``."""
+        return self._data.site_xmat[:, site_ids]
+
+    def site_ang_vel(self, site_ids: Any) -> torch.Tensor:
+        """Angular velocities of requested sites (their bodies'), shape ``(N, len, 3)``."""
+        # accepted: no stable API for raw cvel; the rotational part, as mjlab's site_ang_vel_w
+        return self._data.cvel[:, self._model.site_bodyid[site_ids], :3]
+
     def site_id(self, name: str) -> int:
         """Return the integer id for a site name."""
         if hasattr(self._model, "site"):
@@ -322,6 +331,16 @@ class MjlabEntityAccessor(EnvAccessor):
             return pos
         return pos - self._env.scene.env_origins[:, None, :]
 
+    def site_xmat(self, site_ids: Any) -> torch.Tensor:
+        """Orientations of the entity's sites in the world frame, as rotation matrices, ``(N, k, 3, 3)``."""
+        from mjlab.utils.lab_api.math import matrix_from_quat
+
+        return matrix_from_quat(self._entity.data.site_quat_w[:, site_ids, :])
+
+    def site_ang_vel(self, site_ids: Any) -> torch.Tensor:
+        """Angular velocities of the entity's sites (their bodies') in the world frame, ``(N, k, 3)``."""
+        return self._entity.data.site_ang_vel_w[:, site_ids, :]
+
     def site_id(self, name: str) -> int:
         """Entity-local id of site *name*."""
         ids, _ = self._entity.find_sites((f"^{name}$",), preserve_order=True)
@@ -397,20 +416,27 @@ class MjlabEntityAccessor(EnvAccessor):
         return torch
 
 
-try:
-    from mjlab.envs.mdp.events import resolve_env_ids as normalize_mjlab_env_ids
-except ImportError:
+_resolve_env_ids: Any = None
 
-    def normalize_mjlab_env_ids(env: Any, env_ids: Any) -> torch.Tensor:  # type: ignore[misc]
-        """Normalise env_ids to a 1-D long tensor (mjlab < 1.4 fallback)."""
-        import torch as _torch
 
-        if env_ids is None:
-            return _torch.arange(env.num_envs, device=env.device, dtype=_torch.long)
-        if isinstance(env_ids, slice):
-            return _torch.arange(env.num_envs, device=env.device, dtype=_torch.long)[
-                env_ids
-            ]
-        return _torch.as_tensor(env_ids, device=env.device, dtype=_torch.long).reshape(
-            -1
-        )
+def normalize_mjlab_env_ids(env: Any, env_ids: Any) -> torch.Tensor:
+    """Normalise *env_ids* to a 1-D long tensor on ``env.device``."""
+    global _resolve_env_ids
+    if _resolve_env_ids is None:
+        try:
+            from mjlab.envs.mdp.events import resolve_env_ids
+
+            _resolve_env_ids = resolve_env_ids
+        except ImportError:
+            _resolve_env_ids = False
+    if _resolve_env_ids is not False:
+        return _resolve_env_ids(env, env_ids)
+    import torch as _torch
+
+    if env_ids is None:
+        return _torch.arange(env.num_envs, device=env.device, dtype=_torch.long)
+    if isinstance(env_ids, slice):
+        return _torch.arange(env.num_envs, device=env.device, dtype=_torch.long)[
+            env_ids
+        ]
+    return _torch.as_tensor(env_ids, device=env.device, dtype=_torch.long).reshape(-1)

@@ -14,6 +14,16 @@ Each method should be a self-contained Python project with its own `pyproject.to
 
 Do not add method-specific training dependencies to the root MyoSuite `pyproject.toml`.
 
+## Canonical method names and iterative evolution
+
+For new general-purpose learning algorithms under `training/`, use generic family-level directory names rather than paper-specific or MyoSuite-prefixed names — for example `training/sac/`, `training/td3/`, and `training/ppo/` (rather than `training/flash_sac/`, `training/fast_dsac/`, `training/fast_td3/`, or `training/myo_sac/`). Existing directories (such as `training/dynsyn/` and `training/supermimic/`) keep their paths to preserve install URLs, and fundamentally distinct paradigms or task-specific pipelines whose training loop, model structure, or dependencies do not fit an existing family may use a dedicated `training/<method>/` directory. Family merges do not go into the PPO reference entry points (`scripts/train_sb3.py`, `scripts/train_mjlab.py`, and `myo_ppo_runner_cfg`; see [Existing training entry points and extras](#existing-training-entry-points-and-extras) and [Benchmark against PPO](#benchmark-against-ppo)).
+
+The first accepted implementation of a family under `training/` establishes `training/<family>/` and must satisfy [Benchmark against PPO](#benchmark-against-ppo). Each canonical trainer should maintain one cohesive implementation exposing only essential parameters, without carrying presets or switches solely to replicate external repositories 1:1. General-purpose PPO variants under `training/` live in `training/ppo/`, subject to the exceptions above for existing directories, distinct pipelines, and step 3 below. When a new variant of an existing `training/<family>/` trainer appears:
+
+1. Implement and benchmark it privately or on a separate fork/branch against the current `training/<family>/` baseline and PPO.
+2. If it yields a clear improvement in policy quality, sample efficiency, stability, or training speed, isolate the key mechanisms responsible and merge those features into `training/<family>/`. Benchmark the merged trainer at the revision being proposed following all requirements of [Benchmark against PPO](#benchmark-against-ppo), with the prior `training/<family>/` trainer as an additional arm; refresh the method's README table and pinned checkpoint/log revision, state whether existing checkpoints still load and resume, and update upstream attribution and license notices per [Attribution and licensing](#attribution-and-licensing).
+3. Introduce a larger rework of `training/<family>/` or a separate `training/<method>/` package only when the required changes are too structural or the algorithm is too different to integrate cleanly.
+
 ## Dependency isolation
 
 Different methods may require incompatible versions of PyTorch, JAX, mjlab, or other research dependencies. Do not assume training methods can share one environment.

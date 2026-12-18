@@ -132,9 +132,9 @@ class TrackingHeads:
 
     def __init__(self, kin: SkeletonKinematics, motion: MotionLib, geometry: MuscleGeometry, lookahead: int = 5,
                  stride: int = 20):  # fmt: skip
-        assert kin.tracked_on_root[
-            0
-        ], "the first tracked body must be rigid with the root"
+        assert kin.tracked_on_root[0], (
+            "the first tracked body must be rigid with the root"
+        )
         self.kin, self.motion, self.geo = kin, motion, geometry
         self.lookahead, self.stride = lookahead, stride
         self.nq = kin.num_q
