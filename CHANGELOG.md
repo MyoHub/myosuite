@@ -8,6 +8,11 @@ Changes since **v3.1.0** (2026-11-11).
 
 ### Added
 
+* **`ModelBuilder.from_myo_sim(name, root=None)`** seeds a model with a body composed by `myo_sim.load_spec`, or with a part
+  of it (`root="myoarm_r_root"` of `myohand_r` is the hand without the torso). New recipes: `elbow_pose`, `elbow_exo_pose`,
+  `finger`, `torso_pose`, `torso_exo_pose`, `challenge_soccer`, `challenge_osl_run`.
+* `make_env` and the mjlab configs raise if a body comes with a muscle model that this MyoSuite version cannot simulate,
+  instead of running it on MuJoCo's muscles (`myosuite.physics.muscle_model`).
 * **Mixtures of policy snapshots:** `myosuite.utils.policy_mixture` selects snapshots over the last part of a run and runs one per episode. `scripts/eval_mjlab_policy.py --mixture N` evaluates such a mixture; `scripts/train_sb3.py --snapshot-freq N` saves snapshots with SB3's `CheckpointCallback` to a folder that must be new or empty, and `find_vec_normalize` finds a snapshot's own normaliser.
 * **Site orientation and angular velocity in `EnvAccessor`:** `site_xmat(site_ids)` (rotation matrices, the site's axes as columns) and `site_ang_vel(site_ids)` (the site's body's angular velocity in the world frame, the rotational part of `cvel`, as mjlab's `site_ang_vel_w`) on the CPU, mjlab and MJX accessors, so a term can read a head's direction and turning rate.
 * **Subject-specific muscle strength facade (`myosuite.core.muscle_strength`):** delegates native active/passive muscle force scaling (`scale_muscle_strength`, `scale_muscle_strength_spec`) and isometric maximal voluntary torque probing & bounded strength calibration (`MaxTorqueMeasurement`, `StrengthCalibration`, `strength_factor_from_body_mass`, `max_torque_terms`, `calibrate_muscle_strength`) lazily to `myo_sim.physics.muscle_strength` (`MyoHub/myo_sim#186`, `MyoHub/myo_sim#195`), while keeping legacy gain-only sarcopenia (`apply_sarcopenia_to_model`) available without `myo_sim.physics.muscle_strength` ([#649]).
@@ -47,6 +52,10 @@ Changes since **v3.1.0** (2026-11-11).
 
 ### Changed
 
+* The elbow, finger, hand pose/reach/reorient, torso, Soccer and OslRun envs take their bodies from `myo_sim.load_spec` through a
+  `model_recipe` instead of XML files. Dynamics, observations and actions are unchanged; their `gym.spec(env_id).kwargs` hold
+  `model_recipe` instead of `model_path`. `myolegs_soccer.xml`, `myoosl_runtrack.xml` and `myotorso_exosuit.xml` are replaced by
+  scenes without anatomy (`soccer_scene.xml`, `osl_run_scene.xml`, `exosuit.xml`). OslRun draws the torso in its full-resolution mesh.
 * **Python 3.11 default across CI, docs and install guides ([#808]).** Workflows (`python-app.yml`, `docs.yml`,
   `pipy_release.yml`), Read the Docs and `uv` setup examples now pin to Python 3.11 instead of 3.10. Package metadata
   keeps `requires-python = ">=3.10"` (tested on Linux CI) until the MuJoCo 4 transition, and the full CI matrix adds

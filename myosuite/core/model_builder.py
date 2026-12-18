@@ -65,7 +65,7 @@ import logging
 import os
 import warnings
 from collections import OrderedDict
-from collections.abc import Callable, Hashable, Iterator
+from collections.abc import Callable, Hashable, Iterable, Iterator
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, NamedTuple, TypeAlias
@@ -288,7 +288,8 @@ def _try_myo_sim_compose(name: str) -> mujoco.MjSpec | None:
 
     Consults ``myo_sim.FRAGMENT_SPEC_BUILDERS`` so that names like ``"hand"``
     are transparently routed through the build-system compose path instead of
-    falling back to a static bundled XML.  Returns None if myo_sim is not
+    falling back to a static bundled XML.  Small models without fragments
+    (``"elbow"``) come from ``load_spec``.  Returns None if myo_sim is not
     installed, is too old to have the registry, or the name is not a composed
     fragment.  A builder that cannot run in this install (missing optional
     module or source file) is logged and also returns None; any other compose
@@ -303,7 +304,8 @@ def _try_myo_sim_compose(name: str) -> mujoco.MjSpec | None:
     aliases = {"leg": "myolegs", "legs": "myolegs"}
     builder = builders.get(name) or builders.get(aliases.get(name, ""), None)
     if builder is None:
-        return None
+        static = name in getattr(myo_sim, "REGISTRY", {})
+        return myo_sim.load_spec(name) if static else None
     try:
         return builder()
     except (ImportError, FileNotFoundError) as exc:
@@ -387,6 +389,53 @@ def _add_mesh_body_to_spec(spec: mujoco.MjSpec, mb: _MeshBodySpec) -> None:
     )
     geom.meshname = f"{mb.name}_mesh"
     geom.material = f"{mb.name}_mat"
+
+
+def _delete_unused_assets(spec: mujoco.MjSpec) -> None:
+    """Delete meshes, height fields, materials and textures nothing refers to."""
+
+    def prune(assets: Iterable[Any], used: set[str]) -> None:
+        for asset in list(assets):
+            if asset.name not in used:
+                spec.delete(asset)
+
+    prune(spec.meshes, {geom.meshname for geom in spec.geoms})
+    prune(spec.hfields, {geom.hfieldname for geom in spec.geoms})
+    users = (*spec.geoms, *spec.sites, *spec.tendons)
+    prune(spec.materials, {user.material for user in users})
+    prune(spec.textures, {t for mat in spec.materials for t in mat.textures})
+
+
+def myo_sim_body(
+    name: str, root: str | None = None, **load_kwargs: Any
+) -> mujoco.MjSpec:
+    """Return a musculoskeletal body composed by ``myo_sim.load_spec``.
+
+    This is the only way a registered env gets its muscles
+    (``test_env_bodies_from_myo_sim.py``). myo_sim's XML files are its building blocks:
+    what the composer adds to them is missing when a file is loaded directly.
+
+    Args:
+        name: Model name, see ``myo_sim.load_spec``.
+        root: Keep only this body with everything below it and the muscles, tendons
+            and equalities between those bodies. Its pose becomes relative to the world.
+        **load_kwargs: Passed to ``myo_sim.load_spec``.
+
+    Returns:
+        A new, uncompiled spec.
+    """
+    import myo_sim  # type: ignore[import-untyped]
+
+    spec = myo_sim.load_spec(name, **load_kwargs)
+    if root is None:
+        return spec
+    for key in list(spec.keys):  # poses of the whole model
+        spec.delete(key)
+    part = mujoco.MjSpec()
+    with suppress_empty_prefix_attach_warning():
+        part.worldbody.add_frame().attach_body(spec.body(root), "", "")
+    _delete_unused_assets(part)
+    return part
 
 
 class ModelBuilder:
@@ -483,6 +532,11 @@ class ModelBuilder:
         builder = cls()
         builder._xml_path = resolve_model_xml_path(Path(path))
         return builder
+
+    @classmethod
+    def from_myo_sim(cls, name: str, root: str | None = None) -> ModelBuilder:
+        """Create a builder seeded from a body of ``myo_sim`` (:func:`myo_sim_body`)."""
+        return cls.from_spec(myo_sim_body(name, root))
 
     @classmethod
     def from_xml_string(

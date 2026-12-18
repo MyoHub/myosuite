@@ -6,6 +6,7 @@
 from __future__ import annotations
 
 import collections
+from collections.abc import Mapping, Sequence
 from typing import Any
 
 import mujoco
@@ -14,7 +15,7 @@ import numpy as np
 import gymnasium as gym
 from gymnasium.utils import EzPickle
 
-from myosuite.core.model_builder import ModelBuilder
+from myosuite.core.model_builder import ModelBuilder, build_from_recipe
 from myosuite.envs.muscle_stages import CtrlStageHost
 from myosuite.envs.gymnasium_env import CpuEnvAccessor, MyoGymnasiumEnv
 from myosuite.envs.myo.assets._resolve import warn_torso_pip_calibration_divergence
@@ -23,18 +24,48 @@ from myosuite.terms.base_action import (
 )
 
 
+_ONE_DOF_JOINTS = (
+    int(mujoco.mjtJoint.mjJNT_HINGE),
+    int(mujoco.mjtJoint.mjJNT_SLIDE),
+)
+
+
+def torso_pose_target(
+    joint_names: Sequence[str],
+    joint_types: Sequence[int],
+    target_jnt_range: Mapping[str, tuple[float, float]] | None,
+) -> np.ndarray:
+    """Target angle of each torso joint: the middle of its range, or 0 (upright).
+
+    Args:
+        joint_names: The model's joints in ``qpos`` order. They depend on the body.
+        joint_types: Their types. Free joints (the exosuit's) have no target.
+        target_jnt_range: ``(low, high)`` of the joints that have one.
+
+    Raises:
+        ValueError: If the torso has no joint of a name in *target_jnt_range*.
+    """
+    names = [n for n, t in zip(joint_names, joint_types) if t in _ONE_DOF_JOINTS]
+    ranges = dict(target_jnt_range or {})
+    unknown = sorted(set(ranges) - set(names))
+    if unknown:
+        raise ValueError(f"The torso has no joints {unknown}, only {names}")
+    return np.array([np.mean(ranges.get(name, (0.0, 0.0))) for name in names])
+
+
 class TorsoEnvV0(CtrlStageHost, MyoGymnasiumEnv, EzPickle):
     """Pose-tracking task for the musculoskeletal torso model.
 
-    The environment presents a target joint configuration for the first 18
-    joints and rewards the agent for minimising the angular distance.
+    The environment presents a target angle for every joint of the torso and
+    rewards the agent for minimising the angular distance.
 
     Args:
-        model_path: Absolute path to the MuJoCo XML model.
+        model_path: MJCF path, used when no ``model_recipe`` kwarg is given.
         obsd_model_path: Unused (kept for API compatibility).
         seed: Random seed.
         viz_site_targets: Site names for target visualisation.
-        target_jnt_range: Dict ``{joint_name: (min, max)}`` for random targets.
+        target_jnt_range: Dict ``{joint_name: (min, max)}``. The target is the
+            middle of the range, and 0 (upright) for the joints without one.
         target_jnt_value: Fixed target joint vector.
         reset_type: One of ``"none"``, ``"init"``, or ``"random"``.
         obs_keys: Observation keys.
@@ -61,7 +92,7 @@ class TorsoEnvV0(CtrlStageHost, MyoGymnasiumEnv, EzPickle):
 
     def __init__(
         self,
-        model_path: str,
+        model_path: str = "",
         obsd_model_path: str | None = None,
         seed: int | None = None,
         viz_site_targets: tuple | None = None,
@@ -99,7 +130,11 @@ class TorsoEnvV0(CtrlStageHost, MyoGymnasiumEnv, EzPickle):
 
         # ── Load model ─────────────────────────────────────────────────────
         warn_torso_pip_calibration_divergence()
-        self.model, self._mj_spec = ModelBuilder.from_xml_file(model_path).build()
+        model_recipe = kwargs.pop("model_recipe", None)
+        if model_recipe is not None:
+            self.model, self._mj_spec = build_from_recipe(model_recipe)
+        else:
+            self.model, self._mj_spec = ModelBuilder.from_xml_file(model_path).build()
         self.data = mujoco.MjData(self.model)
         self._ctrl_dt = float(self.model.opt.timestep * frame_skip)
 
@@ -110,23 +145,15 @@ class TorsoEnvV0(CtrlStageHost, MyoGymnasiumEnv, EzPickle):
         self.reset_type = reset_type
         self.pose_thd = pose_thd
 
-        if target_jnt_range is not None:
-            jnt_ids, jnt_ranges = [], []
-            for jnt_name, jnt_range in target_jnt_range.items():
-                jnt_ids.append(self.model.joint(jnt_name).id)
-                jnt_ranges.append(jnt_range)
-            self._target_jnt_ids: list[int] | None = jnt_ids
-            self._target_jnt_range: np.ndarray | None = np.array(jnt_ranges)
-            self.target_jnt_value = np.mean(self._target_jnt_range, axis=1)
+        if target_jnt_value is not None and target_jnt_range is None:
+            self.target_jnt_value = np.array(target_jnt_value)
         else:
-            self._target_jnt_ids = None
-            self._target_jnt_range = None
-            self.target_jnt_value = (
-                np.array(target_jnt_value) if target_jnt_value is not None else None
+            self.target_jnt_value = torso_pose_target(
+                [self.model.joint(i).name for i in range(self.model.njnt)],
+                self.model.jnt_type,
+                target_jnt_range,
             )
-
-        # Number of torso joints tracked in pose_err (first 18)
-        self._n_pose_jnts = 18
+        self._n_pose_jnts = len(self.target_jnt_value)  # they come first in qpos
 
         # ── Reward / obs config ────────────────────────────────────────────
         self.rwd_keys_wt = weighted_reward_keys
