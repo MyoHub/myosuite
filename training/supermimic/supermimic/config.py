@@ -178,7 +178,7 @@ class SuperMimicRunnerCfg(RslRlBaseRunnerCfg):
     optimizer states, but restart the iteration count, the learning-rate schedule and the training clock, and skip
     the world-model-only warm-up (the world model is trained)."""
     accept_contract_mismatch: bool = False
-    """Load a checkpoint whose task contract (observation layout, actuators, model and version, timing) differs from
+    """Load a checkpoint whose task contract (observation layout, actuators, model, version and body digest, timing) differs from
     this env's. Off by default: equal widths do not make two observation layouts compatible. Set it only for an
     intentional transfer, e.g. fine-tuning onto a new model version."""
 
