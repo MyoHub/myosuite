@@ -184,70 +184,35 @@ See ``tutorials/3.2_Inverse_Kinematics.ipynb`` and
 `mink <https://github.com/kevinzakka/mink>`_, which the 3.2 viewer script also uses
 directly for realtime differential IK (``python tutorials/files/3.2/inverse_kinematics.py``).
 
-Before solving IK from sparse optical or video landmarks, check whether your marker set
-uniquely determines every target degree of freedom without relying on posture priors:
+Retargeting Body Captures
+-------------------------
 
-.. code-block:: python
-
-   from myosuite.biomechanics.observability import landmark_observability
-
-   obs_report = landmark_observability(model, data.qpos, landmarks)
-   print("Observable rank:", obs_report.rank, "/", len(obs_report.dofs))
+Beyond optical marker files, :mod:`myosuite.biomechanics` maps AMASS / SMPL+H body-mesh
+motions onto ``myoLeg`` and ``myoFullBody``: :mod:`myosuite.biomechanics.smplh`
+(``SMPLH``, ``load_amass``) and :mod:`myosuite.biomechanics.retarget_smplh`.
 
 
-Retargeting Body, Video, and Hand Captures
-------------------------------------------
+Replaying OpenSim Motion Files
+------------------------------
 
-Beyond optical marker files, :mod:`myosuite.biomechanics` converts common body-mesh,
-monocular-video, and dexterous hand-object captures into MuJoCo trajectories:
-
-* **AMASS / SMPL+H / SMPL-X & GVHMR video** — :mod:`myosuite.biomechanics.smplh`
-  (``SMPLH``, ``load_amass``, ``adapt_smplx_poses_to_smplh``),
-  :mod:`myosuite.biomechanics.gvhmr` (``load_gvhmr_result``, ``to_amass_clip``),
-  :mod:`myosuite.biomechanics.retarget_smplh`, and
-  :mod:`myosuite.biomechanics.retarget_instanthmr` map full-body captures onto
-  ``myoLeg`` and ``myoFullBody``.
-* **MANO hands & hand-object interaction (HOI)** — :mod:`myosuite.biomechanics.mano`
-  (``MANO``), :mod:`myosuite.biomechanics.hand_retarget` (``preset_for_model``,
-  ``DexHandRetargeter``), and :mod:`myosuite.biomechanics.hoi_retarget`
-  (``HOIClip``, ``retarget_hoi_mujoco``) retarget fingertip and contact-aware grasps
-  onto the 23-DoF ``myoHand``.
-
-.. code-block:: python
-
-   from myosuite.biomechanics.hand_retarget import DexHandRetargeter, preset_for_model
-
-   preset = preset_for_model(model, side="right")
-   retargeter = DexHandRetargeter(model, preset, mode="dexpilot")
-
-
-Replaying OpenSim Motion and Force-Plate Files
-----------------------------------------------
-
-MyoSuite can play back ``*.mot`` and ``*.sto`` files exported from OpenSim and map
-force-plate ``ExternalLoads`` XML definitions directly into generalised forces ``qfrc``.
+MyoSuite can play back ``*.mot`` and ``*.sto`` files exported from OpenSim.
 See ``tutorials/3.5_Playback_Mot_File.ipynb`` for the full workflow:
 
 .. code-block:: python
 
-   from myosuite.biomechanics.opensim_motion import load_opensim_motion
-   from myosuite.biomechanics.opensim_grf import (
-       normalize_opensim_motion,
-       opensim_grf_to_qfrc,
+   from myosuite.biomechanics.opensim_motion import (
+       opensim_motion_to_qpos,
+       read_opensim_motion,
    )
 
-   ik_motion, _ = normalize_opensim_motion(load_opensim_motion("walk_ik.mot"))
-   grf_motion = load_opensim_motion("walk_grf.mot")
-   qfrc_ext = opensim_grf_to_qfrc(
-       model, qpos_traj, ik_motion.time, grf_motion, "external_loads.xml"
-   )
+   mapped = opensim_motion_to_qpos(model, read_opensim_motion("walk_ik.mot"))
 
 The high-level playback steps are:
 
-1. Load and normalise the motion file (OpenSim 3 column names or OpenSim 4 ``/jointset/.../value`` paths map to joint names).
+1. Load the motion file; its coordinate columns map to joints of the same name.
 2. Iterate over frames, setting ``data.qpos`` to the corresponding angles.
 3. Call ``mujoco.mj_forward(model, data)`` to update all derived quantities.
-4. Extract muscle forces, contact forces, or pass ``qfrc_ext`` into inverse dynamics / static optimization.
+4. Extract muscle forces or contact forces, or run inverse dynamics / static optimization.
 
 
 Body Centre of Mass and Ground Reaction Forces
@@ -344,58 +309,27 @@ see :doc:`quickstart_neuroscience` for examples and ``docs/source/developer/cros
 take which features.
 
 
-Evaluating Effort, EMG, and Movement Smoothness
------------------------------------------------
+Evaluating Muscle Effort
+------------------------
 
 Once you have recorded rollouts or solved muscle trajectories, :mod:`myosuite.biomechanics`
-provides pure NumPy/SciPy analysis tools across three complementary levels:
+provides pure NumPy/SciPy analysis tools.
 
-1. **Muscle effort, co-contraction, and saturation** (:mod:`myosuite.biomechanics.effort`):
+**Muscle effort, co-contraction, and saturation** (:mod:`myosuite.biomechanics.effort`):
 
-   .. code-block:: python
+.. code-block:: python
 
-      from myosuite.biomechanics.effort import (
-          cocontraction_index,
-          muscle_saturation,
-          squared_activation,
-          wasted_torque,
-      )
+   from myosuite.biomechanics.effort import (
+       cocontraction_index,
+       muscle_saturation,
+       squared_activation,
+       wasted_torque,
+   )
 
-      effort = squared_activation(activations)          # mean squared activation
-      cci = cocontraction_index(moment_arms, forces)    # antagonist co-contraction per DoF
-      wasted = wasted_torque(moment_arms, forces)       # cancelled joint torque (N·m)
-      sat = muscle_saturation(actions)                  # fraction of commands near bounds
-
-2. **Surface/intramuscular EMG filtering and activation dynamics** (:mod:`myosuite.biomechanics.emg`):
-
-   .. code-block:: python
-
-      from myosuite.biomechanics.emg import (
-          EMGFilterConfig,
-          excitation_to_activation,
-          phase_normalize,
-          process_emg,
-      )
-
-      envelope = process_emg(raw_emg, fs=1000.0, config=EMGFilterConfig(lowpass_hz=6.0))
-      sim_act = excitation_to_activation(sim_ctrl, dt=0.002, model=model)
-      gait_cycles = phase_normalize(envelope, time_s, heel_strike_times, points=101)
-
-3. **Kinematic movement smoothness, Fitts' law, and reference-cohort distance**
-   (:mod:`myosuite.biomechanics.kinematic_metrics`):
-
-   .. code-block:: python
-
-      from myosuite.biomechanics.kinematic_metrics import (
-          compare_against_reference_cohorts,
-          dimensionless_squared_jerk,
-          spectral_arc_length,
-          summarize_kinematic_trial,
-      )
-
-      dsj = dimensionless_squared_jerk(hand_xyz, dt=0.02)
-      sparc = spectral_arc_length(hand_speed, dt=0.02)
-      trial = summarize_kinematic_trial(hand_xyz, dt=0.02, target_position=goal_xyz)
+   effort = squared_activation(activations)          # mean squared activation
+   cci = cocontraction_index(moment_arms, forces)    # antagonist co-contraction per DoF
+   wasted = wasted_torque(moment_arms, forces)       # cancelled joint torque (N·m)
+   sat = muscle_saturation(actions)                  # fraction of commands near bounds
 
 See :doc:`api/biomechanics` for the full API reference across all modules.
 
