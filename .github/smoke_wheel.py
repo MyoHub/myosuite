@@ -56,20 +56,20 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
 
     if args.expected_version is not None:
-        assert (
-            myosuite.__version__ == args.expected_version
-        ), f"Expected myosuite=={args.expected_version}, got {myosuite.__version__}"
+        assert myosuite.__version__ == args.expected_version, (
+            f"Expected myosuite=={args.expected_version}, got {myosuite.__version__}"
+        )
     if not args.allow_source_checkout:
-        assert (
-            importlib.util.find_spec("myosuite.tests") is None
-        ), "myosuite.tests leaked into installed wheel"
+        assert importlib.util.find_spec("myosuite.tests") is None, (
+            "myosuite.tests leaked into installed wheel"
+        )
 
     suites = myosuite.register_all_envs()
     required_suites = ("myobase", "myochallenge", "myomimic", "myoedits")
     for s in required_suites:
-        assert suites.get(
-            s
-        ), f"Required suite {s!r} is empty: { {k: len(v) for k, v in suites.items()} }"
+        assert suites.get(s), (
+            f"Required suite {s!r} is empty: { {k: len(v) for k, v in suites.items()} }"
+        )
 
     verified_counts: dict[str, int] = {}
     skipped_counts: dict[str, int] = {}
@@ -94,9 +94,9 @@ def main(argv: list[str] | None = None) -> int:
             verified += 1
             if args.limit_per_suite and verified >= args.limit_per_suite:
                 break
-        assert (
-            verified > 0
-        ), f"Suite {suite_name!r} verified 0 environments (skipped={skipped})"
+        assert verified > 0, (
+            f"Suite {suite_name!r} verified 0 environments (skipped={skipped})"
+        )
         verified_counts[suite_name] = verified
         skipped_counts[suite_name] = skipped
 

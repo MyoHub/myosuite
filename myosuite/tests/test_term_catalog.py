@@ -103,9 +103,9 @@ def test_catalog_covers_term_modules() -> None:
                 discovered.add(module.name)
     indexed = [name for names in TERM_MODULES.values() for name in names]
     assert len(indexed) == len(set(indexed)), "Term modules must have one category"
-    assert (
-        set(indexed) == discovered
-    ), "Update TERM_MODULES for added/moved/removed modules"
+    assert set(indexed) == discovered, (
+        "Update TERM_MODULES for added/moved/removed modules"
+    )
 
     # The CLI module keeps its old path.
     proc = subprocess.run(
@@ -130,9 +130,9 @@ def test_catalog_covers_public_wrappers() -> None:
     }
     assert set(_FEATURE_EXCLUSIONS) <= public, "Remove stale exclusions"
     assert all(_FEATURE_EXCLUSIONS.values()), "Explain each infrastructure exclusion"
-    assert {
-        name for _, name in _FEATURE_ALIASES
-    } <= public, "Remove stale feature aliases"
+    assert {name for _, name in _FEATURE_ALIASES} <= public, (
+        "Remove stale feature aliases"
+    )
     entries = catalog(kind="feature")
     assert {entry.qualname for entry in entries} == {
         f"{wrappers.__name__}.{name}" for name in public - _FEATURE_EXCLUSIONS.keys()
