@@ -18,10 +18,11 @@ Before any new class, function, or wrapper:
 
 | Kind of code | Canonical location |
 |---|---|
-| Obs / reward / action / event / termination term functions | `myosuite/terms/` |
-| Physics math (quat, fatigue, min-jerk) | `myosuite/physics/` |
+| Obs / reward / action / event / termination term functions | `myosuite/core/terms/` |
+| Physics math (quat, fatigue, min-jerk, colored noise) | `myosuite/physics/` |
 | Muscle noise / fatigue / reafferentation / sarcopenia (wrappers and stages) | `myosuite/envs/wrappers.py`, `myosuite/envs/muscle_stages.py` |
 | Building an env on either backend (`make_env`, `EnvConfig`) | `myosuite/core/registry.py`, `myosuite/core/config.py` |
+| Scene / MJCF / spec assembly helpers (scene library, `SceneBuilder`, spec processing, geom/joint utils, asset paths) | `myosuite/core/builder/` |
 | Generic utilities | `myosuite/utils/` |
 | MuscleMimic helpers | `myosuite/integrations/musclemimic/` |
 | mjlab action/obs/event wiring | `myosuite/envs/myo/backends/mjlab/` |
@@ -159,7 +160,7 @@ pre-commit hook blocks new imports of them.
 
 ## Terms Organization (what actually exists)
 
-Term functions live in `myosuite/terms/`, grouped by term *kind* (not motor
+Term functions live in `myosuite/core/terms/`, grouped by term *kind* (not motor
 domain):
 
 | File | Contents |
@@ -186,7 +187,7 @@ parity is mostly a matter of using the same terms on both sides.
 1. Write the env class in `envs/myo/tasks/<collection>/<effector>/<task>.py`,
    subclassing `MyoGymnasiumEnv`. Implement `_get_obs_dict`, `get_reward_dict`,
    `reset_task`; override `step`/`reset` only if needed.
-2. Reuse term helpers from `myosuite/terms/` where they fit.
+2. Reuse term helpers from `myosuite/core/terms/` where they fit.
 3. Register with `registry.register_env(...)` in the suite `__init__.py`.
 4. Add the env ID to `test_registry.py`; add a CPU parity baseline.
 5. Muscle noise, fatigue, reafferentation and sarcopenia are **wrappers**, not env
