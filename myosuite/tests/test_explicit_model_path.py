@@ -11,6 +11,7 @@ _ENV_IDS = (
     "myoElbowPose1D6MRandom-v0",
     "myoFingerReachFixed-v0",
     "myoChallengeSoccerP1-v0",
+    "myoChallengeRelocateP1-v0",
 )
 
 

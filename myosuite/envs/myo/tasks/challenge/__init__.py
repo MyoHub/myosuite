@@ -255,7 +255,7 @@ _reg(
     entry_point="myosuite.envs.myo.tasks.challenge.relocate:RelocateEnv",
     max_episode_steps=150,
     kwargs={
-        "model_path": str(_ASSETS_ROOT / "arm" / "myoarm_relocate.xml"),
+        "model_recipe": "challenge_relocate",
         "normalize_act": True,
         "frame_skip": 5,
         "pos_th": 0.1,  # cover entire base of the receptacle
@@ -271,7 +271,7 @@ _reg(
     entry_point="myosuite.envs.myo.tasks.challenge.relocate:RelocateEnv",
     max_episode_steps=150,
     kwargs={
-        "model_path": str(_ASSETS_ROOT / "arm" / "myoarm_relocate.xml"),
+        "model_recipe": "challenge_relocate",
         "normalize_act": True,
         "frame_skip": 5,
         "pos_th": 0.1,  # cover entire base of the receptacle
@@ -295,7 +295,7 @@ _reg(
     entry_point="myosuite.envs.myo.tasks.challenge.relocate:RelocateEnv",
     max_episode_steps=150,
     kwargs={
-        "model_path": str(_ASSETS_ROOT / "arm" / "myoarm_relocate.xml"),
+        "model_recipe": "challenge_relocate",
         "normalize_act": True,
         "frame_skip": 5,
         "pos_th": 0.1,  # cover entire base of the receptacle

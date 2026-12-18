@@ -15,19 +15,19 @@ import pytest
 
 import mujoco
 
+from myosuite.core.model_builder import build_from_recipe, myo_sim_body
 from myosuite.utils.asset_path_resolver import resolve_model_xml_path
 from pathlib import Path
 
 pytestmark = pytest.mark.tier2
 
 _ASSETS = Path(__file__).resolve().parents[1] / "envs" / "myo" / "assets"
-_RELOCATE_XML = _ASSETS / "arm" / "myoarm_relocate.xml"
 _TABLETENNIS_XML = _ASSETS / "arm" / "myoarm_tabletennis.xml"
 
 
 @pytest.fixture(scope="module")
 def relocate_model() -> mujoco.MjModel:
-    return mujoco.MjModel.from_xml_path(str(resolve_model_xml_path(_RELOCATE_XML)))
+    return build_from_recipe("challenge_relocate")[0]
 
 
 @pytest.fixture(scope="module")
@@ -72,6 +72,26 @@ class TestRelocateModel:
     def test_target_site_exists(self, relocate_model: mujoco.MjModel) -> None:
         sid = mujoco.mj_name2id(relocate_model, mujoco.mjtObj.mjOBJ_SITE, "target_o")
         assert sid >= 0, "target_o site not found"
+
+    def test_muscle_paths_are_those_of_the_arm(
+        self, relocate_model: mujoco.MjModel
+    ) -> None:
+        """Chest and back muscles start at the torso of ``myoarm_r``."""
+        arm = myo_sim_body("myoarm_r").compile()
+        joints = [arm.joint(i).name for i in range(arm.njnt)]
+        rng = np.random.default_rng(0)
+        for _ in range(5):
+            q = rng.uniform(arm.jnt_range[:, 0], arm.jnt_range[:, 1])
+            lengths = []
+            for model in (arm, relocate_model):
+                data = mujoco.MjData(model)
+                for joint, angle in zip(joints, q):
+                    data.joint(joint).qpos = angle
+                mujoco.mj_fwdPosition(model, data)
+                lengths.append(
+                    [data.actuator(arm.actuator(i).name).length for i in range(arm.nu)]
+                )
+            np.testing.assert_allclose(lengths[1], lengths[0], atol=1e-9)
 
 
 class TestTableTennisModel:
