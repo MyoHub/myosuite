@@ -42,6 +42,7 @@ from myosuite.core.model_recipes import (
     _add_tabletennis_furniture,
     _tabletennis_body_spec,
 )
+from myosuite.core.registry import runs_on_installed_myo_sim
 from myosuite.envs.myo.backends.mjlab.configs.table_tennis_cfg import TableTennisCfg
 from myosuite.envs.myo.backends.mjlab.mjlab_env_base import normalize_mjlab_env_ids
 from myosuite.envs.myo.backends.mjlab.tasks.cpu_reference import (
@@ -956,7 +957,11 @@ def register_table_tennis_mjlab_tasks() -> None:
         ("myoChallengeTableTennisP1-v0", TableTennisCfg.p1()),
         ("myoChallengeTableTennisP2-v0", TableTennisCfg.p2()),
     )
-    pending = [(task_id, cfg) for task_id, cfg in tasks if task_id not in existing]
+    pending = [
+        (task_id, cfg)
+        for task_id, cfg in tasks
+        if task_id not in existing and runs_on_installed_myo_sim(task_id)
+    ]
     if not pending:
         return
     _reference_model()

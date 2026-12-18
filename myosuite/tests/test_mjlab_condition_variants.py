@@ -45,3 +45,31 @@ def test_condition_variants_matches_myo_and_non_myo_ids() -> None:
             gym.envs.registry.pop(tid, None)
             myo_registry._ENV_REGISTRY.pop(tid, None)
             myo_registry._REGISTERED_BY.pop(tid, None)
+
+
+def test_cpu_twins_of_another_myo_sim_series_are_not_built() -> None:
+    """A twin whose models need another myo-sim series is neither built nor registered."""
+    from mjlab.tasks.registry import list_tasks  # noqa: PLC0415
+
+    from myosuite.envs.myo.backends.mjlab.tasks.registration import (  # noqa: PLC0415
+        register_cpu_twins,
+    )
+
+    env_id = "ElbowPoseOtherSeriesTest-v0"
+    myo_registry.register_env(
+        env_id,
+        "myosuite.envs.myo.tasks.basic.arm.pose:PoseEnvV0",
+        max_episode_steps=100,
+        myo_sim_series="99.0",
+    )
+
+    def _no_cfg(*_args: object, **_kwargs: object) -> None:
+        raise AssertionError("built the config of an id of another myo-sim series")
+
+    try:
+        register_cpu_twins((env_id,), _no_cfg, _no_cfg)
+        assert env_id not in list_tasks()
+    finally:
+        gym.envs.registry.pop(env_id, None)
+        myo_registry._ENV_REGISTRY.pop(env_id, None)
+        myo_registry._REGISTERED_BY.pop(env_id, None)

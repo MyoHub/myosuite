@@ -60,6 +60,49 @@ def test_register_cpu_twins_propagates_config_failure() -> None:
         register_cpu_twins(("__unregistered_broken_test_env-v0",), _boom, lambda: None)  # type: ignore[arg-type]
 
 
+def test_special_tasks_skip_incompatible_models(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Special registrations must check the CPU series before building models."""
+    pytest.importorskip("mjlab")
+    from myosuite.core import registry
+    from myosuite.envs.myo.backends.mjlab import register_mjlab_tabletennis as tennis
+    from myosuite.envs.myo.backends.mjlab import register_mjlab_tasks as tasks
+
+    def unexpected_build() -> None:
+        pytest.fail("built a model from another release series")
+
+    for module in (tasks, tennis):
+        monkeypatch.setattr(module, "list_tasks", lambda: [])
+    monkeypatch.setattr(tennis, "_reference_model", unexpected_build)
+    monkeypatch.setattr(tasks, "_make_chasetag_fbp2_env_cfg", unexpected_build)
+    for name in ("TableTennisP0", "TableTennisP1", "TableTennisP2", "ChaseTagFBP2"):
+        entry = registry._ENV_REGISTRY[f"myoChallenge{name}-v0"]
+        monkeypatch.setitem(entry, "myo_sim_series", "99.0")
+    tasks.register_mjlab_tasks()
+
+
+@pytest.mark.parametrize("env_id", ["myoMimicBimanual-v0", "myoMimicFullbody-v0"])
+def test_mimic_and_sar_check_the_same_model_series(
+    monkeypatch: pytest.MonkeyPatch, env_id: str
+) -> None:
+    from unittest.mock import Mock, patch
+
+    from myosuite.core import registry
+    from myosuite.envs.myo.backends.mjlab import mimic_mjlab_env as mimic
+
+    monkeypatch.setitem(registry._ENV_REGISTRY[env_id], "myo_sim_series", "99.0")
+    with patch("importlib.util.find_spec", return_value=None):
+        mimic._register_mimic_sar_tasks(Mock(), Mock(), Mock(), None)
+        with pytest.raises(ImportError, match="musclemimic_models is not installed"):
+            mimic.register_mimic_mjlab_tasks(Mock(), Mock())
+    with patch("importlib.util.find_spec", return_value=object()):
+        with pytest.raises(ImportError, match="myo-sim==99"):
+            mimic._register_mimic_sar_tasks(Mock(), Mock(), Mock(), None)
+        with pytest.raises(ImportError, match="myo-sim==99"):
+            mimic.register_mimic_mjlab_tasks(Mock(), Mock())
+
+
 def test_importing_mjlab_env_base_before_mjlab_avoids_circular_import() -> None:
     """Importing ``mjlab_env_base`` before ``mjlab`` must not trigger a circular ImportError."""
     code = (

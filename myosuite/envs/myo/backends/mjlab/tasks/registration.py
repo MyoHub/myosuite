@@ -14,6 +14,7 @@ from mjlab.envs import ManagerBasedRlEnvCfg
 from mjlab.rl import RslRlBaseRunnerCfg, RslRlOnPolicyRunnerCfg
 from mjlab.tasks.registry import list_tasks, register_mjlab_task
 
+from myosuite.core.registry import runs_on_installed_myo_sim
 from myosuite.envs.myo.backends.mjlab.tasks.cpu_reference import feature_overrides
 
 # Suffixes the CPU registry uses for muscle-condition variants (see _register_task_variants).
@@ -103,6 +104,8 @@ def register_cpu_twins(
 
     Idempotent: already-registered task IDs are skipped, while any model or
     config failure raises immediately instead of dropping the task silently.
+    Ids registered for another myo-sim release series than the installed one
+    are not registered, because their configs need that series' models.
 
     Args:
         env_ids: Base CPU env ids.
@@ -113,6 +116,8 @@ def register_cpu_twins(
     existing = set(list_tasks())
     for base_id in env_ids:
         for env_id in (base_id, *condition_variants(base_id)):
+            if not runs_on_installed_myo_sim(env_id):
+                continue
             _CFG_FACTORIES[env_id] = env_cfg_fn
             if env_id in existing:
                 _REGISTERED_TASK_IDS.add(env_id)

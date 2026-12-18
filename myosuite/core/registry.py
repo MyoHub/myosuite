@@ -14,13 +14,20 @@ from __future__ import annotations
 
 import dataclasses
 import importlib
+import re
 import sys
 from collections.abc import Iterable
 from typing import TYPE_CHECKING, Any
 
 import gymnasium as gym
 import numpy as np
-from gymnasium.envs.registration import WrapperSpec, registry as _gym_registry
+from gymnasium.envs.registration import (
+    WrapperSpec,
+    find_highest_version,
+    get_env_id,
+    parse_env_id,
+    registry as _gym_registry,
+)
 
 from myosuite.core.config import EnvConfig, TaskConfig, check_control_step
 from myosuite.core.multi_agent_config import MultiAgentTaskConfig
@@ -46,6 +53,59 @@ _MJ_INSTABILITY_WRAPPER_ENTRY_POINT = (
 _ATTRIBUTE_FORWARDING_WRAPPER_ENTRY_POINT = (
     "myosuite.envs.wrappers:AttributeForwardingWrapper"
 )
+# myo-sim release series (major.minor) of the models every 3.1.0 env id runs on.
+# Each env id runs only with the series it is registered for.
+LEGACY_MYO_SIM_SERIES = "0.2"
+
+
+def installed_myo_sim_series() -> str:
+    """Release series (major.minor) of the installed myo-sim, e.g. ``"0.2"``."""
+    import myo_sim  # noqa: PLC0415
+
+    match = re.match(r"(\d+)\.(\d+)", myo_sim.__version__)
+    return f"{match[1]}.{match[2]}" if match else myo_sim.__version__
+
+
+def _incompatible_myo_sim_series(env_id: str) -> str | None:
+    """Resolve Gymnasium aliases before checking the registered model series."""
+    env_id = env_id.rsplit(":", 1)[-1]
+    if env_id not in _gym_registry:
+        try:
+            namespace, name, version = parse_env_id(env_id)
+        except gym.error.Error:
+            return None  # Non-Gymnasium tasks are validated by their own backend.
+        if version is None:
+            env_id = get_env_id(namespace, name, find_highest_version(namespace, name))
+    entry = _ENV_REGISTRY.get(env_id)
+    if entry is not None and entry["myo_sim_series"] != installed_myo_sim_series():
+        return entry["myo_sim_series"]
+    return None
+
+
+def runs_on_installed_myo_sim(env_id: str) -> bool:
+    """Whether *env_id* runs with the installed myo-sim (True for unknown ids)."""
+    return _incompatible_myo_sim_series(env_id) is None
+
+
+def check_myo_sim_series(env_id: str) -> None:
+    """Raise if *env_id* is registered for another myo-sim series than the installed one.
+
+    Args:
+        env_id: Environment id.
+
+    Raises:
+        ImportError: If the installed myo-sim belongs to another release series.
+    """
+    required = _incompatible_myo_sim_series(env_id)
+    if required is None:
+        return
+    import myo_sim  # noqa: PLC0415
+
+    raise ImportError(
+        f"{env_id} runs on the myo-sim {required} models, but myo-sim "
+        f"{myo_sim.__version__} is installed. Use a separate Python environment "
+        f'with pip install "myo-sim=={required}.*".'
+    )
 
 
 def _append_default_wrappers(
@@ -109,13 +169,14 @@ def register_env(
     time_limit: bool = True,
     mjlab_task_kwargs: bool = False,
     models: tuple[str, ...] = (),
+    myo_sim_series: str = LEGACY_MYO_SIM_SERIES,
     **kwargs: Any,
 ) -> None:
     """Register an environment for the CPU (Gymnasium) path.
 
     Registration is deterministic across import order. If *env_id* already
     exists with identical spec, this is a no-op. If the existing spec differs
-    (entry point / max steps / kwargs / wrappers), the module that first
+    (entry point / max steps / kwargs / wrappers / myo-sim series), the module that first
     registered *env_id* may replace it in place (e.g. on ``importlib.reload``);
     any other module gets a ``ValueError``, since the winner would otherwise
     depend on import order.
@@ -136,6 +197,9 @@ def register_env(
             through ``EnvConfig.task_kwargs`` when rebuilt from the CPU registration.
         models: Body models the task runs on (``EnvConfig.model``, passed to the env
             as its ``model`` kwarg); empty for a task with one fixed model.
+        myo_sim_series: myo-sim release series (major.minor) whose models the task
+            uses. :func:`make_env` refuses the id when another series is installed,
+            and the mjlab twin is registered only with this series.
         **kwargs: Additional keyword arguments forwarded to gym.register().
 
     Raises:
@@ -157,9 +221,11 @@ def register_env(
     gym_max_episode_steps = max_episode_steps if time_limit else None
     owner = _registering_module()
     existing = _gym_registry.get(env_id)
+    entry = _ENV_REGISTRY.get(env_id)
     same_spec = existing is not None and (
         existing.entry_point == entry_point
         and existing.max_episode_steps == gym_max_episode_steps
+        and (entry is None or entry["myo_sim_series"] == myo_sim_series)
         and _deep_equal(dict(existing.kwargs or {}), dict(kwargs.get("kwargs") or {}))
         and tuple(existing.additional_wrappers or ())
         == tuple(kwargs["additional_wrappers"] or ())
@@ -177,6 +243,7 @@ def register_env(
         "backend_configs": backend_configs or {},
         "mjlab_task_kwargs": mjlab_task_kwargs,
         "models": tuple(models),
+        "myo_sim_series": myo_sim_series,
         "additional_wrappers": kwargs["additional_wrappers"],
     }
     if existing is None:
@@ -405,6 +472,8 @@ def make_env(
         An environment instance appropriate for the backend.
 
     Raises:
+        ImportError: If the env id runs on the models of another myo-sim release
+            series than the installed one.
         ValueError: If the backend is not recognised, or a config field does not
             apply to it (``num_envs > 1`` on the CPU).
         NotImplementedError: If ``features`` are given on the experimental "mjx" backend,
@@ -421,6 +490,7 @@ def make_env(
         >>> subject = make_env("myoLegWalk-v0", scales={"femur_r": 1.08}, total_mass=72)
     """
     config = env_id if isinstance(env_id, EnvConfig) else EnvConfig(env_id=env_id)
+    check_myo_sim_series(config.env_id)
     # A config edited after construction may hold classes or pairs: normalize again.
     config = dataclasses.replace(config, features=normalize_features(config.features))
     # EnvConfig fields given as keywords; a non-string ``model`` (e.g. an MjModel) stays

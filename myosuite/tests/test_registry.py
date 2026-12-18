@@ -10,6 +10,8 @@ Cheap ``reset()``/``step()`` smoke checks across every ID in
 
 from __future__ import annotations
 
+import re
+
 import mujoco
 import numpy as np
 import pytest
@@ -188,3 +190,61 @@ def test_make_env_passes_a_non_string_model_to_the_env() -> None:
             make_env("myoElbowPose1D6MRandom-v0", model="myofullbody")
     finally:
         env.close()
+
+
+def test_legacy_env_ids_follow_the_installed_myo_sim_series() -> None:
+    """3.1.0 ids build with the 0.2 models and refuse another installed series."""
+    from myosuite import make_env
+    from myosuite.core.registry import LEGACY_MYO_SIM_SERIES, installed_myo_sim_series
+
+    if installed_myo_sim_series() == LEGACY_MYO_SIM_SERIES:
+        make_env("myoElbowPose1D6MRandom-v0").close()
+    else:
+        with pytest.raises(ImportError, match=re.escape('"myo-sim==0.2.*"')):
+            make_env("myoElbowPose1D6MRandom-v0")
+
+
+def test_make_env_refuses_an_env_id_of_another_myo_sim_series() -> None:
+    """An id registered for another release series raises with an install hint."""
+    from myosuite import make_env
+    from myosuite.core import registry
+
+    env_id = "myoOtherSeriesTest-v0"
+    registry.register_env(
+        env_id,
+        "myosuite.envs.myo.tasks.basic.arm.pose:PoseEnvV0",
+        myo_sim_series="99.0",
+    )
+    try:
+        for name in (env_id, "myoOtherSeriesTest"):
+            for alias in (name, f"myosuite:{name}"):
+                assert not registry.runs_on_installed_myo_sim(alias)
+                with pytest.raises(ImportError, match=re.escape('"myo-sim==99.0.*"')):
+                    make_env(alias)
+    finally:
+        gym.envs.registry.pop(env_id, None)
+        registry._ENV_REGISTRY.pop(env_id, None)
+        registry._REGISTERED_BY.pop(env_id, None)
+
+
+def test_condition_variants_inherit_the_base_model_series() -> None:
+    """All basic variants use the same model release as their base task."""
+    from myosuite.core import registry
+    from myosuite.envs.myo.tasks.basic import _reg
+
+    ids = [f"myo{prefix}HandSeriesTest-v1" for prefix in ("", "Sarc", "Fati", "Reaf")]
+    try:
+        _reg(
+            ids[0],
+            "myosuite.envs.myo.tasks.basic.arm.pose:PoseEnvV0",
+            100,
+            {},
+            myo_sim_series="99.0",
+        )
+        for env_id in ids:
+            assert not registry.runs_on_installed_myo_sim(env_id)
+    finally:
+        for env_id in ids:
+            gym.envs.registry.pop(env_id, None)
+            registry._ENV_REGISTRY.pop(env_id, None)
+            registry._REGISTERED_BY.pop(env_id, None)

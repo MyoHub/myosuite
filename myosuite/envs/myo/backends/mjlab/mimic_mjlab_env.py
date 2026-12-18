@@ -68,6 +68,7 @@ from typing import TYPE_CHECKING, Any
 
 import numpy as np
 
+from myosuite.core.registry import check_myo_sim_series
 from myosuite.core.trajectory_io import MotionClip
 from myosuite.envs.myo.backends.mjlab.mjlab_env_base import (
     MjlabEntityAccessor,
@@ -1956,6 +1957,11 @@ def register_mimic_mjlab_tasks_with_clip(
         )
 
 
+def _check_mimic_model_series() -> None:
+    check_myo_sim_series("myoMimicBimanual-v0")
+    check_myo_sim_series("myoMimicFullbody-v0")
+
+
 def _register_mimic_tasks(
     register_mjlab_task: Callable[..., None],
     rl_cfg_fn: Callable[[], Any],
@@ -1975,6 +1981,7 @@ def _register_mimic_tasks(
             "musclemimic_models is not installed. "
             "Install it with: pip install 'myosuite[musclemimic]'"
         )
+    _check_mimic_model_series()
 
     from ml_collections import config_dict
 
@@ -2377,6 +2384,7 @@ def _register_mimic_sar_tasks(
 
     if importlib.util.find_spec("musclemimic_models") is None:
         return
+    _check_mimic_model_series()
 
     from myosuite.integrations.musclemimic.sar_torch_transform import SARTorchTransform
     from ml_collections import config_dict
