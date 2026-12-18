@@ -3,6 +3,8 @@ Installation
 
 Python 3.11+ is recommended (Python 3.10–3.14 is supported; the GPU ``[mjlab]`` extra needs Python ≤3.13).
 
+MyoSuite requires MuJoCo 3.11 or newer. Supported platforms are Linux (x86_64 and AArch64), Windows (x86_64), and macOS on Apple Silicon. Use a native ARM64 Python interpreter on macOS. Intel macOS support ends with this release because MuJoCo 3.11 publishes macOS wheels for ARM64.
+
 Security updates
 ~~~~~~~~~~~~~~~~
 
@@ -53,7 +55,7 @@ From source
 GPU training (mjlab)
 ~~~~~~~~~~~~~~~~~~~~
 
-An NVIDIA GPU on Linux (tested) or Windows; on macOS mjlab runs on the CPU only. The torch and Warp wheels on PyPI are built for the newest CUDA; on an
+An NVIDIA GPU on Linux (tested) or Windows; on Apple Silicon Macs mjlab runs on the CPU only. The torch and Warp wheels on PyPI are built for the newest CUDA; on an
 older driver they install but cannot use the GPU. `uv <https://docs.astral.sh/uv/>`_ picks the torch
 build that matches your driver:
 

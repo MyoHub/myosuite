@@ -1,39 +1,41 @@
-## Current Solution to release
-### Update the CHANGELOG.md
-- Update the root `CHANGELOG.md` (move `unreleased` to the release date)
+# Publish MyoSuite to PyPI
 
-### Update version
-- Update version in `myosuite/version.py` and the doc version in `docs/source/conf.py`
-- Or run the `MyoSuite PyPI Release` workflow: `current` releases `version.py` as-is,
-  `major`/`minor`/`patch` bump it first
+The [MyoSuite PyPI Release workflow](workflows/pipy_release.yml) publishes the version committed on `main`. Choose the version in a pull request before dispatching the workflow.
 
-### Make a tag
+## Prepare the release on dev
+
+Update the [changelog](../CHANGELOG.md) with the release date and set the version in [myosuite/version.py](../myosuite/version.py). Packaging and Sphinx read that file. For a minor release, the following command updates the version on your working branch. Run it once, then review the diff.
+
 ```bash
-git tag v0.0.2
+python .github/release_utils.py --release-type minor --update-version
 ```
-### Commit changes from branch `something`
+
+Use `patch` or `major` for the corresponding increment. Merge the reviewed changes into `dev`, then promote `dev` to `main` through the release pull request.
+
+## Check the release commit
+
+From a clean checkout of the release commit, run these commands at the repository root.
+
 ```bash
- git commit -m "[something] 0.0.2 release"
+git fetch origin main dev
+git rev-parse HEAD origin/main
+git diff --exit-code origin/main origin/dev
+python .github/release_utils.py --release-type current
 ```
-### Push and tag branch `something`
-```bash
-git push --tags origin [branch]
-```
-### build a new package (default repo in dist/)
-```bash
-python -m build
-```
-### Upload to pypi
-```bash
-python3 -m twine upload --repository pypi dist/*
-```
-### Verify proper upload
+
+The two commit IDs must match. The diff must be empty. Confirm that the last command prints the intended version and tag. Keep the file trees of `main` and `dev` identical through tagging.
+
+## Publish and verify
+
+In GitHub Actions, select **MyoSuite PyPI Release**, choose **Run workflow** and select `main`. The workflow takes no version input. It builds the distributions, checks the wheel and rechecks the branches. It creates the tag on the release commit or reuses a tag pointing to that commit. A tag pointing elsewhere stops the release.
+
+The workflow creates the GitHub Release before publishing to PyPI. Check the publish job and the installation tests for the exact version on Linux, macOS and Windows before announcing the release.
+
+## Optional installation check
+
+Use a disposable environment. If a Conda environment named `test_myosuite` already exists, stop before running these commands. Run direct Python imports outside the source checkout. Confirm that Python and pip use the disposable environment. Stop on any error or version mismatch. A successful installation of the latest package alone does not verify the intended release.
 
 ```bash
 ./.github/test_deploy.sh               # verifies PyPI myosuite==<version.py>
 ./.github/test_deploy.sh dist/*.whl    # or verify the built wheel locally before upload
 ```
-
-### Create a newly tagged release
-
-The `MyoSuite PyPI Release` workflow creates the GitHub Release for the tag it pushes, with auto-generated notes. A tag made by hand still needs a release from [the tags page](https://github.com/MyoHub/myosuite/tags).

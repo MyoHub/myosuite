@@ -1,0 +1,4 @@
+point-cloud-utils==0.34.0
+py-soma-x==0.2.3
+torch==2.14.1
+trimesh==5.2.4

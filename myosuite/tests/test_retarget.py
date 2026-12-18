@@ -106,6 +106,21 @@ def test_independent_joint_limits() -> None:
     np.testing.assert_allclose(ik.hi[ik.bounded], model.jnt_range[joints, 1])
 
 
+def test_box_step_releases_a_joint_after_its_neighbour_hits_a_bound() -> None:
+    model = mujoco.MjModel.from_xml_string("""
+    <mujoco><worldbody><body>
+      <joint type="slide" axis="1 0 0" range="0 1"/>
+      <joint type="slide" axis="0 1 0" range="0 1"/>
+      <geom size="0.1"/>
+    </body></worldbody></mujoco>
+    """)
+    ik = rt.LandmarkIK(model, rt.LandmarkMap("test", "0", ()))
+    # The second joint reaches its upper bound and reverses the first gradient.
+    H = np.array([[2.0, -1.0], [-1.0, 2.0]])
+    step = ik._box_step(H, np.array([0.25, -3.0]), np.array([0.0, 0.5]))
+    np.testing.assert_array_equal(step, [0.125, 0.5])
+
+
 def test_posture_prior_holds_an_open_joint(model, walk) -> None:
     # without hand targets the wrist deviation is left to the prior
     lmap = rt.LandmarkMap(

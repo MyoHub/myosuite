@@ -24,9 +24,9 @@ def is_multi_agent_env_spec(spec: Any) -> bool:
 
 def check_reset_tuple(reset_data: Any) -> None:
     """Assert Gymnasium ``(obs, info_dict)`` reset return shape."""
-    assert (
-        isinstance(reset_data, tuple) and len(reset_data) == 2
-    ), "Reset should return a tuple of length 2"
+    assert isinstance(reset_data, tuple) and len(reset_data) == 2, (
+        "Reset should return a tuple of length 2"
+    )
     assert isinstance(reset_data[1], dict), "second element returned should be a dict"
 
 
