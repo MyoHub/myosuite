@@ -1,5 +1,15 @@
 # Agent Instructions (AGENTS.md; CLAUDE.md imports this file)
 
+## Agentic coding
+
+1. **Keep the change focused.** Solve the stated problem and remove superseded code. Raise unrelated fixes separately. For file moves or restructuring, identify a concrete maintenance benefit and demonstrate with a before/after example how a common developer task becomes simpler (e.g. adding a task or fixing a solver). Folder consistency alone is insufficient.
+2. **Reuse the canonical implementation.** Check existing code and upstream APIs first. Before proposing a second path, explain why the existing one cannot meet the contract. Test each approved path.
+3. **Decide routine details independently.** Follow established patterns within the agreed scope. **Before implementing a second path for the same behavior, stop and obtain explicit maintainer agreement in an issue or PR.** A second path is another implementation of a behavior that already has one, e.g. a second retargeting solver; a new option on the existing solver is not. This includes version or model branches, fallbacks, compatibility shims and version- or platform-specific data. Link the decision in the PR. Justification and passing tests alone are insufficient. Stricter rules, including the single parity baseline, still apply. Seek maintainer agreement before changing architecture, dependencies, public contracts or scientific assumptions, or when requirements conflict. Apply the review gates below.
+4. **Use authoritative values.** Derive dimensions and settings from the model, config or checkpoint. Validate them against independent contracts where applicable, such as a published policy's input shape.
+5. **Retire temporary aliases.** For documented public imports, warn with `DeprecationWarning`, name the replacement and removal version, and record both in the changelog. Test that only legacy imports warn. Remove aliases in the next release after deprecation unless maintainers agree to a longer window.
+6. **Test observable behavior.** Exercise the supported configurations that motivate the change. A mocked version string alone cannot establish compatibility.
+7. **Keep evidence concise.** Show the reproduction and checks. Explain non-obvious design decisions and scientific assumptions where they matter.
+
 ## Code Review Rules
 
 The review rules for every reviewer (people, Claude Code Review, Codex, Antigravity/Gemini, local `scripts/review/local_review.sh`) are in [REVIEW.md](REVIEW.md). Read it before reviewing or opening a pull request.
@@ -27,7 +37,7 @@ The review rules for every reviewer (people, Claude Code Review, Codex, Antigrav
 Read the relevant developer-guide pages in `docs/source/developer/` before making substantial changes.
 
 ---
-add minimal comments and descriptions in the code / python files
+
 ## Non-Negotiables
 
 ### The Golden Rule
@@ -49,7 +59,7 @@ add minimal comments and descriptions in the code / python files
 
 ### CPU Env Contract
 
-The CLAUDE.md verification list does not cover these. `test_obs_contract.py`, `test_reset_reproducibility.py` and `test_runtime_geometry_consistency.py` check them.
+The Verification list below does not cover these. `test_obs_contract.py`, `test_reset_reproducibility.py` and `test_runtime_geometry_consistency.py` check them.
 
 - **Step overrides.**
   - Advance physics with `self._step_physics()`, which runs `mj_step` and then `mj_forward`. Finish with `self._finalize_step(obs_dict, rwd_dict)`.
@@ -89,17 +99,18 @@ The ownership (`myo_sim` vs MyoSuite) and minimum-change rules live in [REVIEW.m
 ### Code Quality
 
 - **Search before writing.** Follow the ownership and minimum-change rules in REVIEW.md: search both repositories and compare existing behavior and constraints before extending or importing a primitive.
-- **Don't duplicate across task variants.** When writing multiple variants of the same task (e.g. different host models, difficulty tiers, or agent counts), factor shared model-builder/config logic into one parameterized function or base class before duplicating a file — don't write near-identical sibling files side by side in the same change. (Flagged in PR #101 review: `chase_tag_vs_fullbody_model.py` / `chase_tag_vs_model.py` duplicated their model builders and `ModelMeta` classes wholesale instead of parameterizing one implementation.)
+- **Don't duplicate across task variants.** When writing multiple variants of the same task (e.g. different host models, difficulty tiers, or agent counts), factor shared model-builder/config logic into one parameterized function or base class before duplicating a file — don't write near-identical sibling files side by side in the same change.
 - **One CPU home and one mjlab home per task family.** Place CPU tasks under `myosuite/envs/myo/tasks/<collection>/<family>/` (`basic`, `challenge`, or `mimic` — do not add new task collections) and mjlab tasks under `myosuite/envs/myo/backends/mjlab/tasks/<family>/` (do not add new `register_mjlab_*.py` files or duplicate `mjlab.tasks.registry` in a separate task list). Keep `myosuite/integrations/` strictly for third-party adapters, and let registration errors raise instead of catching and warning.
 - **Use the library.** Check `docs/source/developer/library-usage.md` before writing any helper.
 - No commented-out dead code, unused imports, or silent `except: pass`.
+- Keep comments and docstrings minimal: say why, not what the code already shows.
 - Type hints on all signatures. Google-style docstrings on all public APIs.
 - Python 3.10+. PEP 8. `pathlib.Path` over `os.path`.
 - No `myo_` prefix on new modules or classes inside the package — it's redundant.
 
 ### Package Boundaries and Motion Analysis
 
-Use these boundaries for new code and small, compatible refactors. This PR defines ownership and dependency rules; migrations remain separate changes.
+Use these boundaries for new code and small, compatible refactors. Migrations remain separate changes.
 
 | Location | Responsibility |
 |---|---|
@@ -117,10 +128,12 @@ Use these boundaries for new code and small, compatible refactors. This PR defin
 - **Separate algorithms from workflows.** Numerical solvers must not own dataset traversal, caches, reports or rendering. Policy loading/export is reusable runtime functionality consumed by benchmarks, not owned by them.
 - **Explicit data contracts.** Document units, timing, coordinate frames, quaternion order, joint ordering and missing-data masks. Keep marker observations and source body-model poses distinct from model-coordinate trajectories. Compose EMG with optional kinematic data; support EMG-only trials. Return structured convergence/residual/quality diagnostics and document mutation/failure policy.
 - **Preserve numerical intent.** Site IK and coupling-aware landmark fitting have different objectives. Share contracts and demonstrated common primitives; do not merge solvers without proving equivalent constraint handling and numerical behavior.
-- **Small, compatible migrations.** Extract workflows first, then consolidate shared motion contracts. Preserve old public imports, serialization and checkpoint compatibility, update callers/docs, and verify numerical behavior. Keep lightweight readers installable without heavy perception stacks; avoid eager heavyweight and private cross-package imports. Test internal dependency boundaries as well as third-party imports.
-- **Separate design decisions.** Broader folder renames, CPU/GPU task co-location, moving PPO presets/entry points, test relocation or wheel exclusions, dependency-extra changes, and MuJoCo/myo-sim upgrades require separate proposals and validation. Preserve current training commands/default runners and the CPU/mjlab contract. Audit all runtime consumers (including reference-motion downloads) before changing extras; measure transitive installs and Python/platform coverage before claiming installation improvements. This guidance does not commit the broader layout to v3.2.0.
+- **Small, compatible migrations.** Extract workflows first, then consolidate shared motion contracts. Preserve serialization and checkpoint compatibility and, with agreement under rule 3, documented public imports (move internal modules without compatibility shims), update callers/docs, and verify numerical behavior. Keep lightweight readers installable without heavy perception stacks; avoid eager heavyweight and private cross-package imports. Test internal dependency boundaries as well as third-party imports.
+- **Separate design decisions.** Broader folder renames, CPU/GPU task co-location, moving PPO presets/entry points, test relocation or wheel exclusions, dependency-extra changes, and MuJoCo/myo-sim upgrades require separate proposals and validation. Preserve current training commands/default runners and the CPU/mjlab contract. Audit all runtime consumers (including reference-motion downloads) before changing extras; measure transitive installs and Python/platform coverage before claiming installation improvements.
 
 ### Workflow
+
+Follow the [agent workflow](docs/source/developer/agent-workflow.md) for the development and review sequence.
 
 - Plan non-trivial tasks in `tasks/todo.md` before implementing.
 - After any user correction: update `tasks/lessons.md`.
@@ -137,10 +150,10 @@ Use these boundaries for new code and small, compatible refactors. This PR defin
   - Enforced by the `no-model-weights` pre-commit hook. The three legacy tutorial checkpoints it exempts are to be migrated; don't add to that list.
 - **Branching and CI.** Branch from `dev` and open PRs against `dev`.
   - Isolated or agent worktrees may start from `main`, so create the branch from `dev` explicitly.
-  - CI runs for non-draft pull requests into `main` and `dev` (a draft stays quiet until it is marked ready) that touch code; docs, markdown, `training/` and tooling-config changes skip it. Run the Verification block below locally before pushing.
-  - A PR into `dev` runs Ubuntu / Python 3.11 as two parallel jobs, `mjlab` and `cpu` (`conftest.py` marks every module that uses mjlab / MuJoCo Warp with `mjlab`), and the tutorials only when it touches `tutorials/`. Python-only PRs can select affected tests with pytest-testmon, against the record of the last push to `dev`. The five Verification modules below plus `test_term_catalog.py`, `test_import_footprint.py`, `test_mjlab_warning_filters.py` and `test_train_mjlab.py` still run without testmon selection in their applicable group. Registration modules, `__init__.py`, data files under `myosuite/`, `tutorials/`, dependencies and test plumbing run the full job. The SQLite record is checkpointed before caching; a busy checkpoint fails the job. The push to `dev` after a merge, release PRs into `main` and the nightly run cover the full matrix: 3.11 on macOS, Ubuntu and Windows, 3.10, 3.14 and 3.15 on Ubuntu, the tutorials, and (nightly) the `slow` tests.
+  - CI runs only for non-draft pull requests into `main` and `dev`: a draft, or a stacked PR into another branch, runs nothing. `pre-commit` runs on every such PR; `docs` runs when `docs/`, `myosuite/` or `pyproject.toml` change; the Core tests skip docs, markdown, `training/` and tooling-config changes. Run the Verification block below locally before pushing.
+  - Check [the Python workflow](.github/workflows/python-app.yml) for current triggers, test selection and platforms. For stacked PRs and standalone training changes, verify which jobs actually ran.
 - **Parity baselines.** Regenerate (`scripts/generate_parity_baselines.py --env-id <id>`) only the envs your change intentionally alters.
-  - Generate them only with the package versions CI resolves. CI installs with `uv pip install -e ".[...]"` and sets `UV_NO_SYNC=true` so tests and tutorial subprocesses keep that fresh resolution. Its dependency report records the tested versions; `uv.lock` is not used for this job.
+  - Use one reproducible reference for exact trajectory comparisons, generated with the package versions CI resolves (otherwise a locally generated reference fails in CI). Record the platform, Python and resolved dependency versions with the generation command so the reference can be recreated. Test other supported configurations against meaningful invariants (e.g. applied controls and termination conditions). Investigate drift before proposing a reference change. Do not add per-version or per-platform baseline sets. CI installs with `uv pip install -e ".[...]"` and sets `UV_NO_SYNC=true` so tests and tutorial subprocesses keep that fresh resolution. Its dependency report records the tested versions; `uv.lock` is not used for this job.
   - Never skip a case as "non-deterministic" without checking that a replay really differs between processes.
   - Make sure every tolerance fails on a known-bad mutation.
 - **Registered-env changes.** If a change alters a registered env's observations, actions, dynamics or task distribution, add a CHANGELOG entry and update the compatibility notes in `docs/baseline_checkpoints.md`. Published checkpoints are tied to the old contract.
@@ -168,9 +181,6 @@ pytest myosuite/tests/test_fragment_compat.py -v
 pytest myosuite/tests/test_parity.py -v      # atol ≤ 1e-6 — regressions block PR
 pytest myosuite/tests/test_registry.py -v
 ```
-
-Boxing and beat-saber task implementations were removed from this repo (archived separately,
-commit `68a77811`) — there is no `test_boxing_registry.py` / `test_saber_env.py` to run anymore.
 
 ---
 
