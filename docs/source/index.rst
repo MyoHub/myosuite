@@ -110,6 +110,7 @@ Choose your path
    developer/cross-backend-contract
    developer/deployment-manifests
    developer/training-guidelines
+   developer/performance-cards
    developer/agent-workflow
    developer/log
 
