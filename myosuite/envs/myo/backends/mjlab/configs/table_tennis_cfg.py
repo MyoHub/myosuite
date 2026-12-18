@@ -7,6 +7,7 @@
 from __future__ import annotations
 
 import pathlib
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -34,6 +35,8 @@ class TableTennisCfg:
         paddle_mass_range: Optional ``(low, high)`` paddle body mass (kg).
         ball_friction_range: Optional ``{"low": [...], "high": [...]}`` geom friction.
         rally_count: Successful rallies before episode can end on ``solved``.
+        action_transform: Muscle action transform: ``"sigmoid"`` (default) or another
+            name or callable (muscle actions in ``[0, 1]``).
     """
 
     model_path: pathlib.Path = field(
@@ -50,6 +53,7 @@ class TableTennisCfg:
     paddle_mass_range: tuple[float, float] | None = None
     ball_friction_range: dict[str, list[float]] | None = None
     rally_count: int = 1
+    action_transform: str | Callable[[Any, Any], Any] = "sigmoid"
 
     @classmethod
     def p0(cls) -> TableTennisCfg:

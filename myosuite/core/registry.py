@@ -35,9 +35,10 @@ if TYPE_CHECKING:
 _ENV_REGISTRY: dict[str, dict[str, Any]] = {}
 # env_id -> module that registered it; only that module may change its spec
 _REGISTERED_BY: dict[str, str] = {}
-# Task kwargs that build a subject's model (myosuite.core.body_scaling); the only
-# ones the mjlab backend forwards to a twin.
+# Task kwargs that build a subject's model (myosuite.core.body_scaling).
 _SUBJECT_KWARGS = ("scales", "total_mass")
+# The only task kwargs the mjlab backend forwards to a twin.
+_TWIN_KWARGS = (*_SUBJECT_KWARGS, "action_transform")
 # MJX twins of register_task(..., backends={"mjx"}): env_id -> (task_config, overrides)
 _MJX_TASKS: dict[str, tuple[TaskConfig, dict[str, Any]]] = {}
 _MJ_INSTABILITY_WRAPPER_ENTRY_POINT = (
@@ -399,7 +400,8 @@ def make_env(
             ``ctrl_dt`` and a string ``model`` set the :class:`EnvConfig` fields of that
             name; any other ``model`` value is passed on as an env constructor kwarg.
             The subject kwargs ``scales`` and ``total_mass`` (:func:`~myosuite.core.body_scaling.scale_model`)
-            build the task's model on the CPU and on mjlab alike.
+            build the task's model on the CPU and on mjlab alike; ``action_transform``
+            (:mod:`myosuite.terms.base_action`) sets the muscle action transform on both.
 
     Returns:
         An environment instance appropriate for the backend.
@@ -547,26 +549,26 @@ def _make_mjlab(config: EnvConfig, overrides: dict[str, Any]) -> Any:
     # something else imported the backend first.
     import myosuite.envs.myo.backends.mjlab  # noqa: F401, PLC0415
 
-    # The subject (scales, total_mass) is a task kwarg every twin takes: it rebuilds
-    # the twin from the CPU registration, as it does on the CPU. Other task kwargs
-    # pass through only where the registration sets ``mjlab_task_kwargs``.
+    # The subject (scales, total_mass) and the action transform are task kwargs every
+    # twin takes: it rebuilds the twin from the CPU registration, as it does on the CPU.
+    # Other task kwargs pass through only where the registration sets ``mjlab_task_kwargs``.
     options = {**config.backend_options, **overrides}
-    subject = {
+    forwarded = {
         name: value
-        for name in _SUBJECT_KWARGS
+        for name in _TWIN_KWARGS
         if (value := options.pop(name, config.task_kwargs.get(name))) is not None
     }
     other_kwargs = {
         name: value
         for name, value in config.task_kwargs.items()
-        if name not in _SUBJECT_KWARGS
+        if name not in _TWIN_KWARGS
     }
     if other_kwargs and not _ENV_REGISTRY.get(config.env_id, {}).get(
         "mjlab_task_kwargs", False
     ):
         raise NotImplementedError(
             "EnvConfig.task_kwargs are CPU env constructor kwargs; the mjlab twin reads "
-            "them from the registration (only scales and total_mass pass through)."
+            "them from the registration (only scales, total_mass and action_transform pass through)."
         )
     if config.num_envs is not None:
         options["num_envs"] = config.num_envs
@@ -581,7 +583,7 @@ def _make_mjlab(config: EnvConfig, overrides: dict[str, Any]) -> Any:
             or config.task_kwargs
             or config.max_episode_steps is not None
             or config.ctrl_dt is not None
-            or subject
+            or forwarded
         )
     ):
         return mjlab.envs.make(env_id, **options)
@@ -606,7 +608,7 @@ def _make_mjlab(config: EnvConfig, overrides: dict[str, Any]) -> Any:
     # The registered cfg is built once at import; features and ctrl_dt rebuild it from
     # the CPU registration (extra wrappers, ``frame_skip``).
     cfg = load_env_cfg(env_id)
-    task_kwargs: dict[str, Any] = {**other_kwargs, **subject}
+    task_kwargs: dict[str, Any] = {**other_kwargs, **forwarded}
     # The twin-rebuild modules are imported only when needed: a plain call works with
     # any mjlab build that provides tasks.registry.
     if config.features or task_kwargs or config.ctrl_dt is not None:

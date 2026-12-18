@@ -11,7 +11,6 @@ from typing import Any
 import numpy as np
 
 from myosuite.envs.muscle_stages import CtrlStageHost
-from myosuite.terms.base_action import sigmoid_muscle_activation
 
 
 class MuscleActionMixin(CtrlStageHost):
@@ -22,6 +21,8 @@ class MuscleActionMixin(CtrlStageHost):
     The host env provides ``model``, ``data``, ``normalize_act``, ``np_random``,
     ``_muscle_act_ind`` and the actuator-name suffix ``_name_sfx``.
     """
+
+    supports_action_transform = True
 
     model: Any
     data: Any
@@ -43,9 +44,9 @@ class MuscleActionMixin(CtrlStageHost):
         ctrl = action.copy()
 
         if self.model.na > 0 and self.normalize_act:
-            # Muscle actuators: [-1, 1] -> [0, 1].
-            ctrl[self._muscle_act_ind] = sigmoid_muscle_activation(
-                ctrl[self._muscle_act_ind], np
+            # Muscle actuators: sigmoid [-1, 1] -> (0, 1), or the opt-in map.
+            ctrl[self._muscle_act_ind] = self._apply_action_transform(
+                ctrl[self._muscle_act_ind]
             )
         elif self.normalize_act:
             # Motor actuators: [-1, 1] -> ctrl range (float64 promotes the result).
