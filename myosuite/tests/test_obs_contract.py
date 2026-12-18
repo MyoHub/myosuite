@@ -21,6 +21,27 @@ from myosuite import make_env
 
 pytestmark = pytest.mark.tier1
 
+
+def test_flatten_observations_in_key_and_row_order() -> None:
+    """Scalar terms and strided matrices share the same flat observation."""
+    env = make_env("myoLegWalk-v0")
+    try:
+        base = env.unwrapped
+        base.obs_keys = ["matrix", "scalar"]
+        terms = {
+            "scalar": 7.0,
+            "matrix": np.arange(6, dtype=np.float32).reshape(2, 3).T,
+            "other": np.array([8], dtype=np.float32),
+        }
+        full = MyoGymnasiumEnv._obs_dict_to_vec(base, terms)
+        selected = base._obs_keys_to_vec(terms)
+        np.testing.assert_array_equal(full, [7, 0, 3, 1, 4, 2, 5, 8])
+        np.testing.assert_array_equal(selected, [0, 3, 1, 4, 2, 5, 7])
+        assert full.dtype == selected.dtype == np.float64
+    finally:
+        env.close()
+
+
 # One env id per MyoGymnasiumEnv class with its own step(), plus the base step().
 STEP_OVERRIDE_IDS = (
     "myoElbowPose1D6MRandom-v0",  # arm.pose.PoseEnvV0
