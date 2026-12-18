@@ -145,36 +145,6 @@ def test_distinct_cache_keys_build_distinct_specs() -> None:
     assert with_fingers.njnt > without_fingers.njnt
 
 
-def test_native_welding_requires_the_preview_version(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    import myo_sim
-    from myo_sim.build import hand
-
-    from myosuite.integrations.musclemimic import bimanual_model
-
-    prepare = bimanual_model._weld_native_fingers_or_get_legacy_tokens
-    spec = mujoco.MjSpec()
-    for token in bimanual_model.FINGER_JOINT_TOKENS:
-        spec.worldbody.add_body().add_joint(name=token)
-    for token in bimanual_model.FINGER_MUSCLE_TOKENS:
-        spec.add_actuator(name=token)
-
-    calls = []
-    monkeypatch.setattr(hand, "weld_hand_fingers", calls.append, raising=False)
-    for version in ("0.2.5", "0.3.0"):
-        monkeypatch.setattr(myo_sim, "__version__", version)
-        assert prepare(spec, True) == (
-            bimanual_model.FINGER_JOINT_TOKENS,
-            bimanual_model.FINGER_MUSCLE_TOKENS,
-        )
-    monkeypatch.setattr(myo_sim, "__version__", "0.3.0.dev0")
-    assert prepare(spec, False) == ((), ())
-    assert calls == []
-    assert prepare(spec, True) == ((), ())
-    assert calls == [spec]
-
-
 def test_native_fallback_specs_are_kept_per_disable_fingers() -> None:
     from ml_collections import config_dict
 
@@ -190,21 +160,17 @@ def test_native_fallback_specs_are_kept_per_disable_fingers() -> None:
         first, second, third = (getattr(module, build)(cfg) for _ in range(3))
         assert first is not second and second is not third
         assert getattr(module, native).cache_info().currsize == 1
-        welded = first.compile()
-        n_actuators = welded.nu
+        n_actuators = first.compile().nu
         assert second.compile().nu == third.compile().nu == n_actuators
         with_fingers = getattr(module, build)(config_dict.create(disable_fingers=False))
-        articulated = with_fingers.compile()
-        assert articulated.nu > n_actuators
+        assert with_fingers.compile().nu > n_actuators
+        joint_names = {joint.name for joint in first.joints}
         for side in ("r", "l"):
             finger = f"mcp2_flexion_{side}"
-            assert articulated.joint(finger).id >= 0
-            assert mujoco.mj_name2id(welded, mujoco.mjtObj.mjOBJ_JOINT, finger) == -1
-            assert welded.joint(f"flexion_{side}").id >= 0
-            assert welded.joint(f"pro_sup_{side}").id >= 0
-        assert not any(
-            welded.actuator(i).name.startswith("FDS2") for i in range(welded.nu)
-        )
+            assert with_fingers.joint(finger) is not None
+            assert finger not in joint_names
+            assert {f"flexion_{side}", f"pro_sup_{side}"} <= joint_names
+        assert not any(a.name.startswith("FDS2") for a in first.actuators)
 
 
 def test_bimanual_spec_cache_follows_the_scene_variable(monkeypatch) -> None:
