@@ -31,7 +31,7 @@ from myosuite.core.model_builder import cached_spec
 from myosuite.integrations.musclemimic.bimanual_model import (
     FINGER_JOINT_TOKENS,
     FINGER_MUSCLE_TOKENS,
-    _prepare_native_fingers,
+    _finger_tokens_to_remove,
     _resolve_musclemimic_xml,
 )
 from myosuite.integrations.musclemimic.model_versions import (
@@ -457,7 +457,7 @@ def _build_native_mimic_fullbody_spec(
     import myo_sim
 
     spec = myo_sim.load_spec(str(config.get("model_name", NATIVE_FULLBODY_MODEL)))
-    joint_tokens, muscle_tokens = _prepare_native_fingers(spec, config.disable_fingers)
+    joint_tokens, muscle_tokens = _finger_tokens_to_remove(spec, config.disable_fingers)
     return _apply_mimic_fullbody_spec_changes(
         spec, bool(config.disable_fingers), joint_tokens, muscle_tokens
     )

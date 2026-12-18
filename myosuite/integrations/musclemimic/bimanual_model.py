@@ -238,7 +238,7 @@ def _translate_finger_token(name: str, pool: frozenset[str]) -> str:
     )
 
 
-def _prepare_native_fingers(
+def _finger_tokens_to_remove(
     spec: mujoco.MjSpec, disable_fingers: bool
 ) -> tuple[tuple[str, ...], tuple[str, ...]]:
     """Resolve the joint and muscle names to remove from a native spec."""
@@ -390,7 +390,7 @@ def _build_native_mimic_bimanual_spec(
 
     spec = myo_sim.load_spec("myoarms")
 
-    joint_tokens, muscle_tokens = _prepare_native_fingers(spec, config.disable_fingers)
+    joint_tokens, muscle_tokens = _finger_tokens_to_remove(spec, config.disable_fingers)
     apply_mimic_bimanual_spec_edits(
         spec,
         config,
