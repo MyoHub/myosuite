@@ -264,3 +264,30 @@ jobs:
       - name: Execute tutorials (discovered; HF-heavy notebooks skipped in CI)
         if: ${{ runner.os == 'Linux' && matrix.python-version == '3.11' && matrix.group == 'cpu' && (github.base_ref != 'dev' || steps.changes.outputs.tutorials == 'true') }}
         run: source myosuite/tests/test_tutorials.sh
+
+  native-cpu-invariants:
+    name: Native CPU invariants
+    if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: astral-sh/setup-uv@38f3f104447c67c051c4a08e39b64a148898af3a # v4.2.0
+        with:
+          version: "0.13.17"
+      # Exercise the MuJoCo version installed by the base package without mjlab.
+      - name: Check registry and reset invariants
+        shell: bash
+        run: |
+          uv venv --python 3.12
+          uv pip install -e . pytest
+          uv pip check
+          uv pip list
+          uv run --no-sync python -m pytest -v \
+            myosuite/tests/test_registry.py::test_env_resets_and_steps \
+            myosuite/tests/test_reset_reproducibility.py::test_same_instance_reset_is_reproducible \
+            myosuite/tests/test_reset_reproducibility.py::test_fresh_instances_ignore_global_rng \
+            -k 'myoChallengeBaodingP2-v1 or myoChallengeRelocateP1-v0 or myoHandReorient8-v0 or myoLegRoughTerrainWalk-v0'
