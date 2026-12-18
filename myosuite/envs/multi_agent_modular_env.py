@@ -424,11 +424,9 @@ class ModularMultiAgentSingleAgentWrapper(gym.Wrapper):
 
         if opponent_policy is None:
             opp_space = env.action_space[self._opp_id]
-            self._opp_policy = lambda _obs: (
-                self.unwrapped.np_random.uniform(opp_space.low, opp_space.high).astype(
-                    opp_space.dtype
-                )
-            )
+            self._opp_policy = lambda _obs: self.unwrapped.np_random.uniform(
+                opp_space.low, opp_space.high
+            ).astype(opp_space.dtype)
         else:
             self._opp_policy = opponent_policy
 
