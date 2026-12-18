@@ -8,6 +8,10 @@ The CPU counterpart of ``scripts/train_mjlab.py``::
 Saves ``<out>.zip`` (default ``logs/sb3/<env_id>/model``) and, with ``--normalize``,
 ``<out>_vecnormalize.pkl``. Afterwards it scores the deterministic policy: mean return
 and the share of episodes that are solved on their final step.
+
+``--snapshot-freq N`` also saves the policy every N steps to ``<out>_snapshots/``, for a
+mixture of snapshots (``myosuite.utils.policy_mixture``). The folder must be new or
+empty, so that it holds one run.
 """
 
 from __future__ import annotations
@@ -17,6 +21,7 @@ from pathlib import Path
 
 import numpy as np
 from stable_baselines3 import PPO, SAC, TD3
+from stable_baselines3.common.callbacks import CheckpointCallback
 from stable_baselines3.common.monitor import Monitor
 from stable_baselines3.common.utils import set_random_seed
 from stable_baselines3.common.vec_env import DummyVecEnv, VecNormalize
@@ -43,6 +48,13 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     )
     p.add_argument(
         "--eval-episodes", type=int, default=20, help="0 skips the evaluation."
+    )
+    p.add_argument(
+        "--snapshot-freq",
+        type=int,
+        default=0,
+        help="Save a snapshot every this many steps to <out>_snapshots/, which must be "
+        "new or empty (0: off).",
     )
     return p.parse_args(argv)
 
@@ -84,6 +96,12 @@ def main(argv: list[str] | None = None) -> Path:
     """Train, save and evaluate; returns the path of the saved ``.zip``."""
     args = parse_args(argv)
     out = args.out or Path("logs") / "sb3" / args.env_id / "model"
+    snapshot_dir = Path(f"{out}_snapshots")
+    if args.snapshot_freq > 0 and snapshot_dir.is_dir() and any(snapshot_dir.iterdir()):
+        raise SystemExit(
+            f"{snapshot_dir} holds the snapshots of an earlier run: choose another "
+            "--out or remove it."
+        )
     out.parent.mkdir(parents=True, exist_ok=True)
     set_random_seed(args.seed)
 
@@ -97,10 +115,23 @@ def main(argv: list[str] | None = None) -> Path:
         verbose=1,
         tensorboard_log=str(args.tensorboard) if args.tensorboard else None,
     )
-    model.learn(total_timesteps=args.timesteps)
+    snapshots = (
+        CheckpointCallback(
+            save_freq=max(args.snapshot_freq // args.n_envs, 1),
+            save_path=str(snapshot_dir),
+            name_prefix=out.name,
+            save_vecnormalize=True,
+        )
+        if args.snapshot_freq > 0
+        else None
+    )
+    model.learn(total_timesteps=args.timesteps, callback=snapshots)
     model.save(out)
+    statistics = Path(f"{out}_vecnormalize.pkl")
     if args.normalize:
-        env.save(str(out) + "_vecnormalize.pkl")
+        env.save(str(statistics))
+    else:  # an earlier run's would be applied to this policy
+        statistics.unlink(missing_ok=True)
     print(f"Saved {out}.zip")
 
     if args.eval_episodes > 0:

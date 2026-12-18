@@ -81,7 +81,7 @@ def test_com_vel_is_the_centre_of_mass_velocity(env_id: str) -> None:
     for step in range(60):
         action = rng.uniform(0.0, 1.0, env.action_space.shape).astype(np.float32)
         obs, _, terminated, truncated, info = env.step(action)
-        expected = _true_com_vel(model, data)
+        expected = -_com_linear_velocity(model, data)[:2]
         obs_dict, rwd_dict = info["obs_dict"], info["rwd_dict"]
         np.testing.assert_allclose(
             obs_dict["com_vel"][0], expected, atol=1e-6, err_msg=f"step {step}"
