@@ -1,0 +1,33 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "myosuite-training"
+version = "0.1.0"
+description = "Shared vector-env adapter, replay buffer, evaluation and PPO benchmark helpers for MyoSuite training methods"
+readme = "README.md"
+requires-python = ">=3.10"
+license = { file = "LICENSE" }
+# Uses myosuite.utils.{sb3_sweep,export_onnx,onnx_checkpoint,checkpoint_manifest,deployment_manifest};
+# install MyoSuite from the same checkout (or dev) first.
+dependencies = [
+    "myosuite",
+    "numpy",
+]
+
+[project.optional-dependencies]
+torch = ["torch"]
+onnx = ["myosuite[onnx]", "onnx", "torch"]
+rl = ["myosuite[rl]"]
+mjlab = ["myosuite[mjlab]", "mjlab>=1.6", "tensorboard"]
+test = [
+    "pytest",
+    "torch",
+]
+
+[project.scripts]
+myosuite-training-bench = "myosuite_training.benchmark:main"
+
+[tool.setuptools.packages.find]
+include = ["myosuite_training*"]
