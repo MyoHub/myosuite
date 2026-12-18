@@ -14,6 +14,7 @@ from mjlab.envs import ManagerBasedRlEnvCfg
 from mjlab.rl import RslRlBaseRunnerCfg, RslRlOnPolicyRunnerCfg
 from mjlab.tasks.registry import list_tasks, register_mjlab_task
 
+from myosuite.core.registry import unavailable_envs
 from myosuite.envs.myo.backends.mjlab.tasks.cpu_reference import feature_overrides
 
 # Suffixes the CPU registry uses for muscle-condition variants (see _register_task_variants).
@@ -103,6 +104,8 @@ def register_cpu_twins(
 
     Idempotent: already-registered task IDs are skipped, while any model or
     config failure raises immediately instead of dropping the task silently.
+    A twin shares its CPU env's model source: an id whose CPU registration was
+    skipped because that source is not installed (or does not match) is skipped.
 
     Args:
         env_ids: Base CPU env ids.
@@ -111,7 +114,10 @@ def register_cpu_twins(
         rl_cfg_fn: Builds the PPO runner config.
     """
     existing = set(list_tasks())
+    unavailable = unavailable_envs()
     for base_id in env_ids:
+        if base_id in unavailable:
+            continue
         for env_id in (base_id, *condition_variants(base_id)):
             _CFG_FACTORIES[env_id] = env_cfg_fn
             if env_id in existing:

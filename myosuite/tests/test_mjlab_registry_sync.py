@@ -60,6 +60,25 @@ def test_register_cpu_twins_propagates_config_failure() -> None:
         register_cpu_twins(("__unregistered_broken_test_env-v0",), _boom, lambda: None)  # type: ignore[arg-type]
 
 
+def test_register_cpu_twins_skips_env_of_absent_model_source(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A twin whose CPU env was skipped for an absent model source is skipped too."""
+    pytest.importorskip("mjlab")
+    from mjlab.tasks.registry import list_tasks
+
+    from myosuite.core import registry
+    from myosuite.envs.myo.backends.mjlab.tasks.registration import register_cpu_twins
+
+    def _boom(_env_id: str, play: bool = False):
+        raise RuntimeError("must not build a config")
+
+    env_id = "__absent_source_test_env-v1"
+    monkeypatch.setitem(registry._UNAVAILABLE, env_id, "model source 'x': absent")
+    register_cpu_twins((env_id,), _boom, lambda: None)  # type: ignore[arg-type]
+    assert env_id not in list_tasks()
+
+
 def test_importing_mjlab_env_base_before_mjlab_avoids_circular_import() -> None:
     """Importing ``mjlab_env_base`` before ``mjlab`` must not trigger a circular ImportError."""
     code = (

@@ -120,6 +120,23 @@ Read [mjlab-design-guide.md](mjlab-design-guide.md) and
 > maintained long-term — do not build new work on it.** Prefer CPU
 > (`MyoGymnasiumEnv`) + GPU (mjlab) for anything you need to rely on.
 
+### Models from several model-package versions
+
+An env id runs on bodies from one **model source** (`myosuite.core.model_sources`); the default is
+`myo_sim`. To use another version of the model package side by side, that version must be installed under
+its own import name (packaging it is the model package's job), and MyoSuite registers it with
+`register_model_source(ModelSource(name, import_name, distribution, version_spec))`.
+
+- Keep the base name and add a new version suffix per model generation: `myoElbowPose1D6MRandom-v0` stays on
+  the default source; the same task on the other source becomes `-v1` (the next free `-vN`).
+- Pass `model_source=` to `registry.register_env(...)` with the task's `model_recipe`. The same recipe then takes its
+  bodies from that source (`ModelBuilder.from_myo_sim`, which calls the source's `load_spec`). Model files of a source are
+  never read, because its composer may add things the files do not contain, such as a muscle model of its own.
+- The env is registered only when the source is installed and its version matches; otherwise
+  `registry.unavailable_envs()` says why and `make_env` raises `ImportError`.
+- The CPU env and its mjlab twin share one env id and one source: the twin is built from the CPU registration,
+  and `register_cpu_twins` skips ids whose CPU registration was skipped. An id never changes its source.
+
 ### Non-negotiables (CPU env, GPU backend, or TaskConfig)
 
 - Register via `registry.register_env(...)` or `registry.register_task(...)` —

@@ -203,14 +203,9 @@ def _calibrate_compose_arm_root(spec: mujoco.MjSpec) -> mujoco.MjSpec:
 
 
 def _arm_builder() -> ModelBuilder:
-    """Return a ModelBuilder seeded with myo_sim's composed myoarm_r, or static fallback."""
-    try:
-        import myo_sim  # type: ignore[import-untyped]
-
-        arm_spec = _calibrate_compose_arm_root(myo_sim.load_spec("myoarm_r"))
-        return ModelBuilder().attach_spec(arm_spec, name="arm")
-    except (ImportError, AttributeError):
-        return ModelBuilder().attach_fragment("arm")
+    """Return a ModelBuilder seeded with the right arm on a passive torso."""
+    arm_spec = _calibrate_compose_arm_root(myo_sim_body("myoarm_r"))
+    return ModelBuilder().attach_spec(arm_spec, name="arm")
 
 
 @model_recipe("full_arm")
@@ -218,10 +213,9 @@ def _full_arm(b: ModelBuilder) -> ModelBuilder:
     """Full arm: shoulder through hand, right arm only.
 
     Sourced from myo_sim's ``myoarm_r`` composition (passive anatomical
-    torso scaffold + right arm, 63 muscles) when available, repositioned to
-    the legacy world frame via :func:`_calibrate_compose_arm_root`; falls
-    back to the bundled static ``"arm"`` fragment otherwise. For the
-    bimanual (left + right) model, use the ``bimanual_arm`` recipe.
+    torso scaffold + right arm, 63 muscles), repositioned to the legacy world
+    frame via :func:`_calibrate_compose_arm_root`. For the bimanual
+    (left + right) model, use the ``bimanual_arm`` recipe.
     """
     return _arm_builder()
 
@@ -1802,9 +1796,7 @@ def _tabletennis_body_spec() -> mujoco.MjSpec:
     entire runtime mirror-copy-and-hardcoded-correction-quaternion dance the
     legacy ``preprocess_tabletennis_spec()`` used to need.
     """
-    import myo_sim  # type: ignore[import-untyped]
-
-    spec = myo_sim.load_spec("myotorso_arms")
+    spec = myo_sim_body("myotorso_arms")
     _strip_tabletennis_left_arm_muscles(spec)
     _attach_tabletennis_legs(spec)
     _immobilize_tabletennis_legs_and_left_arm(spec)
