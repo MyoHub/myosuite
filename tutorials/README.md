@@ -33,6 +33,7 @@ simple to advanced; extra files of notebook `X.Y` live in `files/X.Y/`.
 | **1 — Basics** | | |
 | 1.1 | [Get Started](./1.1_Get_Started.ipynb) | `pip install -e .` |
 | 1.2 | [Load Policy](./1.2_Load_Policy.ipynb) — run a policy in a video rollout: your own mjlab/SB3 checkpoint, else the default policy from the Hugging Face baselines ([`myohub/myosuite-3-baselines`](https://huggingface.co/myohub/myosuite-3-baselines); random policy if none is found) | nothing (optional: a checkpoint from 2.1 or 2.2) |
+| 1.3 | [Browser Policy with mjswan](./1.3_Browser_Policy_mjswan.ipynb) — export the walking baseline to a static browser site (MuJoCo WASM + ONNX Runtime Web), with ONNX parity checks and a deployment manifest | a separate environment with `mjswan==0.14.0` (see the notebook) |
 | **2 — Training** | | |
 | 2.1 | [Train SB3 Policy](./2.1_Train_SB3_Policy.ipynb) — PPO on CPU | `pip install -e ".[rl]"` |
 | 2.2 | [Train MjLab Policy](./2.2_Train_MjLab_Policy.ipynb) — thousands of parallel envs on GPU, playback on CPU | NVIDIA GPU (Linux or Windows), `pip install -e ".[mjlab]"` |
