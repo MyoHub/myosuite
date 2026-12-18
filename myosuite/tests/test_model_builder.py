@@ -414,12 +414,12 @@ def test_hand_standard_numerically_equivalent_to_myo_sim_main():
     m_ref, _ = myo_sim.load("myohand_r")
 
     # Structural counts must match.
-    assert (
-        m_recipe.njnt == m_ref.njnt
-    ), f"njnt mismatch: recipe={m_recipe.njnt} myo_sim={m_ref.njnt}"
-    assert (
-        m_recipe.nu == m_ref.nu
-    ), f"nu mismatch: recipe={m_recipe.nu} myo_sim={m_ref.nu}"
+    assert m_recipe.njnt == m_ref.njnt, (
+        f"njnt mismatch: recipe={m_recipe.njnt} myo_sim={m_ref.njnt}"
+    )
+    assert m_recipe.nu == m_ref.nu, (
+        f"nu mismatch: recipe={m_recipe.nu} myo_sim={m_ref.nu}"
+    )
 
     def _joint_names(m):
         return sorted(
@@ -440,9 +440,9 @@ def test_hand_standard_numerically_equivalent_to_myo_sim_main():
         ref_id = mujoco.mj_name2id(m_ref, mujoco.mjtObj.mjOBJ_JOINT, name)
         lo_r, hi_r = m_recipe.jnt_range[jnt_id]
         lo_f, hi_f = m_ref.jnt_range[ref_id]
-        assert (
-            abs(lo_r - lo_f) < 1e-6 and abs(hi_r - hi_f) < 1e-6
-        ), f"joint {name!r}: range ({lo_r:.4f},{hi_r:.4f}) != ({lo_f:.4f},{hi_f:.4f})"
+        assert abs(lo_r - lo_f) < 1e-6 and abs(hi_r - hi_f) < 1e-6, (
+            f"joint {name!r}: range ({lo_r:.4f},{hi_r:.4f}) != ({lo_f:.4f},{hi_f:.4f})"
+        )
 
 
 @pytest.mark.skipif(
@@ -465,9 +465,9 @@ def test_attach_fragment_hand_routes_through_compose():
         mujoco.mj_id2name(model, mujoco.mjtObj.mjOBJ_JOINT, i)
         for i in range(model.njnt)
     ]
-    assert all(
-        n.endswith("_r") for n in joint_names
-    ), f"Expected all joints to end with '_r' (compose path); got: {joint_names}"
+    assert all(n.endswith("_r") for n in joint_names), (
+        f"Expected all joints to end with '_r' (compose path); got: {joint_names}"
+    )
 
 
 def test_model_builder_from_xml_string_and_from_spec():
@@ -584,8 +584,57 @@ def test_build_from_recipe_cache_keys_recipe_and_cwd(monkeypatch, tmp_path):
     assert len(calls) == 4
 
 
+def test_build_from_recipe_keys_registered_spec_callback(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Replacing a spec callback rebuilds only that recipe and keeps private copies."""
+    from collections.abc import Callable
+
+    import mujoco
+
+    from myosuite.core import model_builder
+
+    calls: list[float] = []
+    regular_calls: list[int] = []
+    unrelated_calls: list[int] = []
+
+    def factory(radius: float) -> Callable[[], mujoco.MjSpec]:
+        def build() -> mujoco.MjSpec:
+            calls.append(radius)
+            spec = mujoco.MjSpec()
+            spec.worldbody.add_geom(size=[radius, 0.0, 0.0])
+            return spec
+
+        return build
+
+    name = "_test_registered_spec"
+    monkeypatch.setitem(model_builder._RECIPES, name, _counting_recipe(regular_calls))
+    monkeypatch.setitem(model_builder._SPEC_RECIPES, name, factory(0.1))
+    monkeypatch.setitem(
+        model_builder._RECIPES,
+        "_test_unrelated_spec",
+        _counting_recipe(unrelated_calls),
+    )
+    for _ in range(3):
+        model_builder.build_from_recipe("_test_unrelated_spec")
+        model, _ = model_builder.build_from_recipe(name)
+        assert model.geom_size[0, 0] == pytest.approx(0.1)
+
+    model_builder.register_spec_recipe(name, factory(0.2))
+    for _ in range(3):
+        model, spec = model_builder.build_from_recipe(name)
+        assert model.geom_size[0, 0] == pytest.approx(0.2)
+        model.geom_size[:] = 9.0
+        spec.geoms[0].size = [0.9, 0.0, 0.0]
+    model_builder.build_from_recipe("_test_unrelated_spec")
+
+    assert calls == [0.1, 0.1, 0.2, 0.2]
+    assert regular_calls == []
+    assert len(unrelated_calls) == 2
+
+
 def test_build_from_recipe_caches_the_edit_with_the_recipe(monkeypatch):
-    """An edit_fn runs once, on the compiled recipe spec; the plain recipe stays unedited."""
+    """An edit_fn runs once, on the uncompiled recipe spec; the plain recipe stays unedited."""
     from myosuite.core import model_builder
 
     calls: list[int] = []
@@ -607,6 +656,54 @@ def test_build_from_recipe_caches_the_edit_with_the_recipe(monkeypatch):
     assert len(calls) == 3
     assert [model.nsite for model in edited] == [1, 1, 1]
     assert plain.nsite == 0
+
+
+def test_recipe_edit_fn_and_recursive_immobilize_skip_throwaway_compiles() -> None:
+    """Recipe edits run before compilation and recursive_immobilize accepts temp_model=None."""
+    import mujoco
+
+    from myosuite.core import model_builder
+    from myosuite.core.model_builder import ModelBuilder
+    from myosuite.tests.support.model_compare import assert_same_model
+    from myosuite.utils.spec_processing import recursive_immobilize
+
+    spec_a = mujoco.MjSpec()
+    child_a = spec_a.worldbody.add_body(name="arm")
+    child_a.add_geom(size=[0.05, 0.0, 0.0])
+    child_a.add_joint(name="hinge_a", type=mujoco.mjtJoint.mjJNT_HINGE)
+    child_a.add_site(name="tip_a")
+    spec_b = spec_a.copy()
+
+    removed = recursive_immobilize(spec_a, spec_a.copy().compile(), spec_a.body("arm"))
+    assert removed == [0]
+    assert recursive_immobilize(spec_b, None, spec_b.body("arm")) == []
+    assert_same_model(spec_a.compile(), spec_b.compile())
+
+    seen_specs: list[mujoco.MjSpec] = []
+
+    def _prune(spec: mujoco.MjSpec) -> None:
+        seen_specs.append(spec)
+        spec.delete(spec.meshes[0])
+        spec.delete(spec.worldbody.bodies[0])
+
+    def _recipe(builder: ModelBuilder) -> ModelBuilder:
+        def _seed(spec: mujoco.MjSpec) -> mujoco.MjSpec:
+            spec.add_mesh(name="pruned_before_compile", file="missing_pruned_mesh.stl")
+            body = spec.worldbody.add_body(name="tmp")
+            body.add_geom(size=[0.02, 0.0, 0.0])
+            return spec
+
+        return builder.apply_transform(_seed)
+
+    model_builder._RECIPES["_test_uncompiled_edit"] = _recipe
+    try:
+        model, _ = model_builder.build_from_recipe(
+            "_test_uncompiled_edit", edit_fn=_prune
+        )
+        assert model.nbody == 1
+        assert len(seen_specs) == 1
+    finally:
+        model_builder._RECIPES.pop("_test_uncompiled_edit", None)
 
 
 def test_spec_cache_opt_out_builds_every_call(monkeypatch):
@@ -833,3 +930,151 @@ def test_materialize_recipe_xml_default_file_is_named_by_content(
     assert list(first.parent.iterdir()) == [first]
     assert first.parent == (tmp_path / "myosuite_recipes").resolve()
     mujoco.MjModel.from_xml_path(str(first))
+
+
+# Visual-only target geoms added through the MjSpec API after an empty-prefix
+# attach: MuJoCo 3 gave them the attached body's main default (contype 0),
+# MuJoCo 4 gives them the parent's (1/1), so they must set 0/0 explicitly.
+_TARGET_GEOM_RECIPES = (
+    "hand_sar",
+    "hand_pen",
+    "hand_hold",
+    "hand_keyturn",
+    "arm_reach",
+)
+# hand_pen's target cylinder collides on MuJoCo 3 and 4 alike; kept as it is.
+_COLLIDING_TARGETS = {("hand_pen", "target")}
+
+
+@_REQUIRES_MYO_SIM
+@pytest.mark.parametrize("recipe", _TARGET_GEOM_RECIPES)
+def test_recipe_target_geoms_do_not_collide(recipe: str) -> None:
+    """Translucent target/goal/marker geoms of a recipe have contype=conaffinity=0."""
+    import myosuite.core.model_recipes  # noqa: F401
+    from myosuite.core.model_builder import build_from_recipe
+
+    model, _ = build_from_recipe(recipe)
+    colliding = [
+        model.geom(i).name
+        for i in range(model.ngeom)
+        if any(k in model.geom(i).name.lower() for k in ("target", "goal", "marker"))
+        and model.geom_rgba[i][3] < 1.0
+        and (recipe, model.geom(i).name) not in _COLLIDING_TARGETS
+        and (model.geom_contype[i] or model.geom_conaffinity[i])
+    ]
+    assert not colliding, f"{recipe}: visual target geoms collide: {colliding}"
+
+
+@_REQUIRES_MYO_SIM
+@pytest.mark.parametrize(
+    "env_id",
+    [
+        f"myo{v}HandReorient{s}-v0"
+        for v in ("", "Fati", "Sarc", "Reaf")
+        for s in ("8", "100", "ID", "OOD")
+    ],
+)
+def test_hand_reorient_target_does_not_collide(env_id: str) -> None:
+    """The HandReorient goal ellipsoid is visual only in every registered variant."""
+    env = make_env(env_id)
+    model = env.unwrapped.model
+    for name in ("target", "t_top", "t_bot"):
+        geom = model.geom(name)
+        assert (int(geom.contype[0]), int(geom.conaffinity[0])) == (0, 0), name
+    env.close()
+
+
+def _tint_first_geom(spec: object, alpha: float = 1.0) -> None:
+    spec.geoms[0].rgba = [1.0, 0.0, 0.0, alpha]
+
+
+def test_a_partial_edit_fn_hits_the_recipe_cache() -> None:
+    """``gymnasium.make`` deep-copies kwargs; a copied partial must still hit."""
+    import copy
+    import functools
+
+    import myosuite.core.model_recipes  # noqa: F401
+    from myosuite.core import model_builder
+
+    model_builder.clear_spec_caches()
+    edit = functools.partial(_tint_first_geom, alpha=0.5)
+    for _ in range(4):
+        model, _ = model_builder.build_from_recipe(
+            "elbow_standard", edit_fn=copy.deepcopy(edit)
+        )
+    info = model_builder._recipe_spec.cache_info()
+    assert (info.hits, info.misses) == (2, 2)
+    assert model.geom_rgba[0][3] == pytest.approx(0.5)
+
+
+@_REQUIRES_MYO_SIM
+def test_empty_prefix_attach_warning_is_suppressed_without_hiding_others(
+    tmp_path: Path,
+) -> None:
+    """Intentional empty-prefix fragment builds suppress only MuJoCo's prefix warning."""
+    import warnings
+
+    import myosuite.core.model_recipes  # noqa: F401
+    from myosuite.core.model_builder import (
+        ModelBuilder,
+        build_from_recipe,
+        clear_spec_caches,
+        suppress_empty_prefix_attach_warning,
+    )
+    from myosuite.core.model_recipes import materialize_recipe_xml
+
+    clear_spec_caches()
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        ModelBuilder().attach_fragment("elbow").build()
+        build_from_recipe("elbow_sarcopenia")
+        materialize_recipe_xml("hand_pose", tmp_path / "hand_pose.xml")
+        with suppress_empty_prefix_attach_warning():
+            warnings.warn(
+                "Attaching a spec with an empty prefix may prevent the model from "
+                "being saved correctly.",
+                UserWarning,
+                stacklevel=1,
+            )
+            warnings.warn("Unrelated compiler warning", UserWarning, stacklevel=1)
+
+    messages = [str(w.message) for w in caught]
+    assert not any("empty prefix" in m for m in messages), messages
+    assert any("Unrelated compiler warning" in m for m in messages), messages
+
+
+def test_attached_fragments_accumulate_nuserdata() -> None:
+    """Fragment nuserdata (such as myo_sim 0.3 compliant tendon state) survives attach."""
+    import warnings
+
+    import mujoco
+
+    from myosuite.core.model_builder import ModelBuilder
+
+    def fragment(body_name: str, nuserdata: int) -> mujoco.MjSpec:
+        spec = mujoco.MjSpec()
+        spec.nuserdata = nuserdata
+        body = spec.worldbody.add_body(name=body_name)
+        body.add_geom(size=[0.05, 0.0, 0.0], mass=1.0)
+        return spec
+
+    seed = fragment("base", 10)
+    arm_r = fragment("arm_r", 72)
+    arm_l = fragment("arm_l", 72)
+    builder = (
+        ModelBuilder.from_spec(seed)
+        .attach_spec(arm_r, name="arm_r")
+        .attach_spec(arm_l, name="arm_l")
+    )
+
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        single, _ = ModelBuilder().attach_spec(fragment("leg", 144), name="leg").build()
+        first, _ = builder.build()
+        second, _ = builder.build()
+
+    assert single.nuserdata == 144
+    assert first.nuserdata == 154
+    assert second.nuserdata == 154
+    assert (seed.nuserdata, arm_r.nuserdata, arm_l.nuserdata) == (10, 72, 72)
+    assert not any("nuserdata" in str(w.message) for w in caught)

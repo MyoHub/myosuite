@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import dataclasses
 import importlib
+import sys
 from collections.abc import Iterable
 from typing import TYPE_CHECKING, Any
 
@@ -26,10 +27,17 @@ from myosuite.core.multi_agent_config import MultiAgentTaskConfig
 from myosuite.envs.wrappers import normalize_features
 
 if TYPE_CHECKING:
+    from types import FrameType
+
     from myosuite.core.specs import EnvSpec
 
 # Internal store: env_id -> registration metadata
 _ENV_REGISTRY: dict[str, dict[str, Any]] = {}
+# env_id -> module that registered it; only that module may change its spec
+_REGISTERED_BY: dict[str, str] = {}
+# Task kwargs that build a subject's model (myosuite.core.body_scaling); the only
+# ones the mjlab backend forwards to a twin.
+_SUBJECT_KWARGS = ("scales", "total_mass")
 # MJX twins of register_task(..., backends={"mjx"}): env_id -> (task_config, overrides)
 _MJX_TASKS: dict[str, tuple[TaskConfig, dict[str, Any]]] = {}
 _MJ_INSTABILITY_WRAPPER_ENTRY_POINT = (
@@ -84,6 +92,14 @@ def _deep_equal(a: Any, b: Any) -> bool:
     return bool(a == b)
 
 
+def _registering_module() -> str:
+    """Name of the module that called into this registry (first frame outside it)."""
+    frame: FrameType | None = sys._getframe(1)
+    while frame is not None and frame.f_globals.get("__name__") == __name__:
+        frame = frame.f_back
+    return frame.f_globals.get("__name__", "") if frame is not None else ""
+
+
 def register_env(
     env_id: str,
     entry_point: str,
@@ -99,7 +115,10 @@ def register_env(
 
     Registration is deterministic across import order. If *env_id* already
     exists with identical spec, this is a no-op. If the existing spec differs
-    (entry point / max steps / kwargs), the stale spec is replaced in-place.
+    (entry point / max steps / kwargs / wrappers), the module that first
+    registered *env_id* may replace it in place (e.g. on ``importlib.reload``);
+    any other module gets a ``ValueError``, since the winner would otherwise
+    depend on import order.
 
     Args:
         env_id: Gymnasium env id (e.g. "myoElbowPose1D6MRandom-v0").
@@ -119,6 +138,10 @@ def register_env(
             as its ``model`` kwarg); empty for a task with one fixed model.
         **kwargs: Additional keyword arguments forwarded to gym.register().
 
+    Raises:
+        ValueError: If *env_id* is already registered by another module with a
+            different spec.
+
     Example:
         >>> register_env(
         ...     "myoElbowPose1D6MRandom-v0",
@@ -131,6 +154,23 @@ def register_env(
         kwargs.get("additional_wrappers", ()),
         wrap_mj_instability_termination=wrap_mj_instability_termination,
     )
+    gym_max_episode_steps = max_episode_steps if time_limit else None
+    owner = _registering_module()
+    existing = _gym_registry.get(env_id)
+    same_spec = existing is not None and (
+        existing.entry_point == entry_point
+        and existing.max_episode_steps == gym_max_episode_steps
+        and _deep_equal(dict(existing.kwargs or {}), dict(kwargs.get("kwargs") or {}))
+        and tuple(existing.additional_wrappers or ())
+        == tuple(kwargs["additional_wrappers"] or ())
+    )
+    if existing is not None and not same_spec:
+        first_owner = _REGISTERED_BY.get(env_id, owner)
+        if first_owner != owner:
+            raise ValueError(
+                f"{env_id!r} is already registered by {first_owner} with a different "
+                f"spec; {owner} must register it under its own env id."
+            )
     _ENV_REGISTRY[env_id] = {
         "entry_point": entry_point,
         "max_episode_steps": max_episode_steps,
@@ -139,20 +179,14 @@ def register_env(
         "models": tuple(models),
         "additional_wrappers": kwargs["additional_wrappers"],
     }
-    gym_max_episode_steps = max_episode_steps if time_limit else None
-    if env_id in _gym_registry:
-        existing = _gym_registry[env_id]
-        new_kwargs = kwargs.get("kwargs", {})
-        same_spec = (
-            existing.entry_point == entry_point
-            and existing.max_episode_steps == gym_max_episode_steps
-            and _deep_equal(dict(existing.kwargs or {}), dict(new_kwargs or {}))
-            and tuple(existing.additional_wrappers or ())
-            == tuple(kwargs["additional_wrappers"] or ())
-        )
-        if same_spec:
-            return
-        # Replace stale registration deterministically (avoids import-order drift).
+    if existing is None:
+        _REGISTERED_BY[env_id] = owner
+    else:
+        _REGISTERED_BY.setdefault(env_id, owner)
+    if same_spec:
+        return
+    if existing is not None:
+        # The owning module re-registers with a new spec (e.g. on reload): replace it.
         del _gym_registry[env_id]
     gym.register(
         id=env_id,
@@ -281,7 +315,7 @@ def _register_task_mjx(
         task_config: Task specification.
         features: Wrapper specs of the registration (see :func:`mjx_feature_overrides`).
     """
-    _MJX_TASKS.setdefault(env_id, (task_config, mjx_feature_overrides(features) or {}))
+    _MJX_TASKS[env_id] = (task_config, mjx_feature_overrides(features) or {})
 
 
 def _register_task_variants(
@@ -313,13 +347,15 @@ def _register_task_variants(
     for vspec in variants:
         if base_env_id.startswith("myo"):
             variant_id = "myo" + vspec.suffix + base_env_id[3:]
-        else:
+        elif "-" in base_env_id:
             # e.g. "ElbowPoseTask-v0" → "ElbowPoseTaskSarc-v0"
             base, ver = base_env_id.rsplit("-", 1)
             variant_id = f"{base}{vspec.suffix}-{ver}"
+        else:
+            variant_id = f"{base_env_id}{vspec.suffix}"
 
         # Build variant config by replacing fields from config_delta
-        variant_cfg = copy.copy(task_config)
+        variant_cfg = copy.deepcopy(task_config)
         for field_name, value in vspec.config_delta.items():
             if dataclasses.is_dataclass(variant_cfg):
                 object.__setattr__(variant_cfg, field_name, value)
@@ -362,6 +398,8 @@ def make_env(
             ``seed`` etc. on mjlab, ``config_overrides`` on "mjx".
             ``ctrl_dt`` and a string ``model`` set the :class:`EnvConfig` fields of that
             name; any other ``model`` value is passed on as an env constructor kwarg.
+            The subject kwargs ``scales`` and ``total_mass`` (:func:`~myosuite.core.body_scaling.scale_model`)
+            build the task's model on the CPU and on mjlab alike.
 
     Returns:
         An environment instance appropriate for the backend.
@@ -369,7 +407,8 @@ def make_env(
     Raises:
         ValueError: If the backend is not recognised, or a config field does not
             apply to it (``num_envs > 1`` on the CPU).
-        NotImplementedError: If ``features`` are given on the experimental "mjx" backend.
+        NotImplementedError: If ``features`` are given on the experimental "mjx" backend,
+            or ``scales`` / ``total_mass`` to a task that does not take them.
 
     Example:
         >>> env = make_env("myoElbowPose1D6MRandom-v0")
@@ -379,6 +418,7 @@ def make_env(
         ... )
         >>> env = make_env(cfg)  # CPU
         >>> envs = make_env(cfg, backend="mjlab", num_envs=4096)
+        >>> subject = make_env("myoLegWalk-v0", scales={"femur_r": 1.08}, total_mass=72)
     """
     config = env_id if isinstance(env_id, EnvConfig) else EnvConfig(env_id=env_id)
     # A config edited after construction may hold classes or pairs: normalize again.
@@ -453,6 +493,13 @@ def _make_cpu(config: EnvConfig, overrides: dict[str, Any]) -> Any:
 
 
 def _make_mjx(config: EnvConfig, overrides: dict[str, Any]) -> Any:
+    if any(
+        {**config.task_kwargs, **overrides}.get(name) is not None
+        for name in _SUBJECT_KWARGS
+    ):
+        raise NotImplementedError(
+            "scales and total_mass build a subject on the cpu and mjlab backends only."
+        )
     feature_options = mjx_feature_overrides(config.features)
     if feature_options is None:
         raise NotImplementedError(
@@ -500,14 +547,27 @@ def _make_mjlab(config: EnvConfig, overrides: dict[str, Any]) -> Any:
     # something else imported the backend first.
     import myosuite.envs.myo.backends.mjlab  # noqa: F401, PLC0415
 
-    if config.task_kwargs and not _ENV_REGISTRY.get(config.env_id, {}).get(
+    # The subject (scales, total_mass) is a task kwarg every twin takes: it rebuilds
+    # the twin from the CPU registration, as it does on the CPU. Other task kwargs
+    # pass through only where the registration sets ``mjlab_task_kwargs``.
+    options = {**config.backend_options, **overrides}
+    subject = {
+        name: value
+        for name in _SUBJECT_KWARGS
+        if (value := options.pop(name, config.task_kwargs.get(name))) is not None
+    }
+    other_kwargs = {
+        name: value
+        for name, value in config.task_kwargs.items()
+        if name not in _SUBJECT_KWARGS
+    }
+    if other_kwargs and not _ENV_REGISTRY.get(config.env_id, {}).get(
         "mjlab_task_kwargs", False
     ):
         raise NotImplementedError(
             "EnvConfig.task_kwargs are CPU env constructor kwargs; the mjlab twin reads "
-            "them from the registration."
+            "them from the registration (only scales and total_mass pass through)."
         )
-    options = {**config.backend_options, **overrides}
     if config.num_envs is not None:
         options["num_envs"] = config.num_envs
     env_id = config.env_id
@@ -521,6 +581,7 @@ def _make_mjlab(config: EnvConfig, overrides: dict[str, Any]) -> Any:
             or config.task_kwargs
             or config.max_episode_steps is not None
             or config.ctrl_dt is not None
+            or subject
         )
     ):
         return mjlab.envs.make(env_id, **options)
@@ -545,7 +606,9 @@ def _make_mjlab(config: EnvConfig, overrides: dict[str, Any]) -> Any:
     # The registered cfg is built once at import; features and ctrl_dt rebuild it from
     # the CPU registration (extra wrappers, ``frame_skip``).
     cfg = load_env_cfg(env_id)
-    task_kwargs: dict[str, Any] = dict(config.task_kwargs)
+    task_kwargs: dict[str, Any] = {**other_kwargs, **subject}
+    # The twin-rebuild modules are imported only when needed: a plain call works with
+    # any mjlab build that provides tasks.registry.
     if config.features or task_kwargs or config.ctrl_dt is not None:
         from myosuite.envs.myo.backends.mjlab.tasks.registration import (  # noqa: PLC0415
             rebuild_twin_cfg,

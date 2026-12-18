@@ -53,7 +53,10 @@ are not predicted.
 from __future__ import annotations
 
 import copy
+import warnings
+from collections import Counter
 from dataclasses import dataclass, fields, replace
+from typing import Any, Literal, get_args
 
 import mujoco
 import numpy as np
@@ -71,6 +74,15 @@ _CONTACT_ROWS = (
     mujoco.mjtConstraint.mjCNSTR_CONTACT_FRICTIONLESS,
     mujoco.mjtConstraint.mjCNSTR_CONTACT_PYRAMIDAL,
 )
+OnFailure = Literal["warn", "raise", "nan"]
+
+
+class StaticOptimizationWarning(UserWarning):
+    """OSQP did not solve some frames of a static optimization."""
+
+
+class StaticOptimizationError(RuntimeError):
+    """OSQP did not solve a frame of a static optimization (``on_failure="raise"``)."""
 
 
 @dataclass(frozen=True)
@@ -104,6 +116,13 @@ class StaticOptimizationConfig:
         residual_optimal_force: Optimal force of the free-joint residuals when
             contacts are estimated [N or N m]; ``None`` is a tenth of the body
             weight. Without contacts residuals are not penalised.
+        on_failure: What to do with a frame OSQP did not solve (any status but
+            ``"solved"``, e.g. ``"maximum iterations reached"``): ``"warn"``
+            keeps its unconverged solution and warns
+            (:func:`static_optimization` once per clip, with the failed frame
+            count), ``"raise"`` raises :class:`StaticOptimizationError`, and
+            ``"nan"`` returns NaN activations and forces for it (``joint_torque``,
+            ``status`` and solver diagnostics stay).
     """
 
     reserve_optimal_force: float | tuple[float, ...] | None = None
@@ -115,6 +134,7 @@ class StaticOptimizationConfig:
     contact_distance: float = 0.01
     contact_optimal_force: float | None = None
     residual_optimal_force: float | None = None
+    on_failure: OnFailure = "warn"
 
 
 @dataclass(frozen=True)
@@ -132,6 +152,9 @@ class StaticOptimizationResult:
         joint_torque: ``(..., nv)`` inverse dynamics ``tau``, the sum of the actuator,
             reserve and constraint generalized forces.
         status: ``(...)`` OSQP status, ``"solved"`` when converged.
+        iterations: ``(...)`` OSQP iteration count.
+        primal_residual: ``(...)`` OSQP primal residual of the QP.
+        dual_residual: ``(...)`` OSQP dual residual of the QP.
         contact_force: ``(..., nbody, 3)`` world-frame contact force on each body
             (zero without ``contact_forces``); body 0 holds the reaction on the world.
         contact_qfrc: ``(..., nv)`` generalized force of those contact forces, the
@@ -146,6 +169,32 @@ class StaticOptimizationResult:
     status: np.ndarray
     contact_force: np.ndarray
     contact_qfrc: np.ndarray
+    iterations: np.ndarray
+    primal_residual: np.ndarray
+    dual_residual: np.ndarray
+
+
+def _near_optimal(
+    matrix: sparse.csc_matrix,
+    lower: np.ndarray,
+    upper: np.ndarray,
+    weight: np.ndarray,
+    primal: np.ndarray,
+    dual: np.ndarray,
+    tolerance: float,
+) -> bool:
+    """Check the previous solution against the rebuilt QP's absolute tolerance."""
+    if not (np.isfinite(primal).all() and np.isfinite(dual).all()):
+        return False
+    activity = matrix @ primal
+    active = np.abs(dual) > tolerance
+    bounds = np.where(dual[active] > 0, upper[active], lower[active])
+    return bool(
+        np.all(activity >= lower - tolerance)
+        and np.all(activity <= upper + tolerance)
+        and np.all(np.abs(activity[active] - bounds) <= tolerance)
+        and np.all(np.abs(2.0 * weight * primal + matrix.T @ dual) <= tolerance)
+    )
 
 
 class StaticOptimizer:
@@ -170,10 +219,29 @@ class StaticOptimizer:
 
         Raises:
             ValueError: If an actuator's force is clamped (``forcelimited``,
-                joint ``actuatorfrcrange``) or has more than one activation.
+                joint ``actuatorfrcrange``) or has more than one activation, or
+                ``on_failure`` is not one of ``"warn"``, ``"raise"``, ``"nan"``.
         """
+        self._initialize(copy.deepcopy(model), config)
+
+    @classmethod
+    def _from_owned_model(
+        cls, model: mujoco.MjModel, config: StaticOptimizationConfig | None = None
+    ) -> StaticOptimizer:
+        """Take ownership of a private model that no caller will reuse."""
+        optimizer = cls.__new__(cls)
+        optimizer._initialize(model, config)
+        return optimizer
+
+    def _initialize(
+        self, m: mujoco.MjModel, config: StaticOptimizationConfig | None
+    ) -> None:
+        """Prepare the model owned by this optimizer."""
         cfg = config or StaticOptimizationConfig()
-        m = copy.deepcopy(model)
+        if cfg.on_failure not in get_args(OnFailure):
+            raise ValueError(
+                f"on_failure must be one of {get_args(OnFailure)}: {cfg.on_failure!r}"
+            )
         unsupported = [
             m.actuator(i).name
             for i in range(m.nu)
@@ -218,8 +286,17 @@ class StaticOptimizer:
         body_weight = float(
             m.body_mass[m.body_weldid != 0].sum() * np.linalg.norm(m.opt.gravity)
         )
-        self._contact_force = cfg.contact_optimal_force or body_weight
-        residual = cfg.residual_optimal_force or 0.1 * body_weight
+        default_force = body_weight if body_weight > 0.0 else 1.0
+        self._contact_force = (
+            cfg.contact_optimal_force
+            if cfg.contact_optimal_force is not None
+            else default_force
+        )
+        residual = (
+            cfg.residual_optimal_force
+            if cfg.residual_optimal_force is not None
+            else 0.1 * default_force
+        )
         if cfg.reserve_optimal_force is None:
             peak = self.peak_actuator_qfrc()
             spanned = peak > 1e-9 * peak.max(initial=0.0)
@@ -247,13 +324,14 @@ class StaticOptimizer:
         )
         self._solver: osqp.OSQP | None = None
         self._pattern: np.ndarray | None = None
+        self._warm_start: tuple[np.ndarray, np.ndarray] | None = None
 
     def peak_actuator_qfrc(self) -> np.ndarray:
         """Per dof, ``sum_i |R_ij| F_i`` at ``qpos0`` and rest [N m or N].
 
         ``R`` are the moment arms; ``F`` each muscle's peak isometric force and,
-        for other actuators, the force at the larger-magnitude end of the
-        activation or control range. This scales the default reserves.
+        for other actuators, the largest absolute force at either end of the
+        activation or control range, including bias. This scales the default reserves.
 
         Returns:
             ``(nv,)`` peak generalized force the actuators can apply at each dof
@@ -264,8 +342,8 @@ class StaticOptimizer:
         mujoco.mj_fwdPosition(m, d)
         mujoco.mj_fwdVelocity(m, d)
         lo, hi = self._probe
-        gain = (self._actuator_force(hi) - self._actuator_force(lo)) / (hi - lo)
-        force = np.abs(gain) * np.maximum(np.abs(lo), np.abs(hi))
+        f_hi, f_lo = self._actuator_force(hi), self._actuator_force(lo)
+        force = np.maximum(np.abs(f_hi), np.abs(f_lo))
         muscle = m.actuator_gaintype == mujoco.mjtGain.mjGAIN_MUSCLE
         force[muscle] = np.abs(_peak_force(m)[muscle])
         moment = np.zeros((m.nu, m.nv))
@@ -284,39 +362,52 @@ class StaticOptimizer:
 
     def _solve_qp(
         self, A: np.ndarray, lower: np.ndarray, upper: np.ndarray, weight: np.ndarray
-    ) -> tuple[np.ndarray, str]:
+    ) -> tuple[np.ndarray | None, Any]:
         """Minimise the cost subject to ``lower <= A x <= upper``, warm-started.
 
         OSQP's matrix keeps the union of all sparsity patterns seen so far, so most
-        frames only update values; a new nonzero rebuilds the problem.
+        frames only update values. A rebuild can reuse converged primal and
+        dual values if they still approximately satisfy the new problem.
         """
         pattern = A != 0
-        if self._pattern is not None and self._pattern.shape == pattern.shape:
-            if not (pattern & ~self._pattern).any():
-                self._solver.update(Ax=A.T[self._pattern.T], l=lower, u=upper)
-                res = self._solver.solve(raise_error=False)
-                return res.x, res.info.status
-            pattern |= self._pattern
-        self._pattern = pattern
-        cols, rows = np.nonzero(pattern.T)  # CSC order
-        indptr = np.r_[0, np.cumsum(np.bincount(cols, minlength=A.shape[1]))]
-        A_csc = sparse.csc_matrix((A[rows, cols], rows, indptr), shape=A.shape)
-        self._solver = osqp.OSQP()
-        self._solver.setup(
-            sparse.diags(2.0 * weight, format="csc"),
-            np.zeros(A.shape[1]),
-            A_csc,
-            lower,
-            upper,
-            verbose=False,
-            eps_abs=self.config.tolerance,
-            eps_rel=self.config.tolerance,
-            max_iter=self.config.max_iter,
-            polishing=True,
-            warm_starting=True,
-        )
+        previous_pattern = self._pattern
+        same_shape = previous_pattern is not None and previous_pattern.shape == A.shape
+        if same_shape and not (pattern & ~previous_pattern).any():
+            self._solver.update(Ax=A.T[previous_pattern.T], l=lower, u=upper)
+        else:
+            if same_shape:
+                pattern |= previous_pattern
+            cols, rows = np.nonzero(pattern.T)
+            indptr = np.r_[0, np.cumsum(np.bincount(cols, minlength=A.shape[1]))]
+            A_csc = sparse.csc_matrix((A[rows, cols], rows, indptr), shape=A.shape)
+            solver = osqp.OSQP()
+            solver.setup(
+                sparse.diags(2.0 * weight, format="csc"),
+                np.zeros(A.shape[1]),
+                A_csc,
+                lower,
+                upper,
+                verbose=False,
+                eps_abs=self.config.tolerance,
+                eps_rel=self.config.tolerance,
+                max_iter=self.config.max_iter,
+                polishing=True,
+                warm_starting=True,
+            )
+            if same_shape and self._warm_start is not None:
+                primal, dual = self._warm_start
+                if _near_optimal(
+                    A_csc, lower, upper, weight, primal, dual, self.config.tolerance
+                ):
+                    solver.warm_start(x=primal, y=dual)
+            self._solver, self._pattern = solver, pattern
         res = self._solver.solve(raise_error=False)
-        return res.x, res.info.status
+        self._warm_start = (
+            (res.x, res.y)
+            if res.info.status == "solved" and res.x is not None and res.y is not None
+            else None
+        )
+        return res.x, res.info
 
     def solve(
         self,
@@ -343,6 +434,14 @@ class StaticOptimizer:
 
         Returns:
             The solution of this frame.
+
+        Raises:
+            StaticOptimizationError: If OSQP did not solve it and
+                ``on_failure="raise"``.
+
+        Warns:
+            StaticOptimizationWarning: If OSQP did not solve it and
+                ``on_failure="warn"``.
         """
         lo, hi = self._lo, self._hi
         if max_activation is not None:
@@ -387,12 +486,32 @@ class StaticOptimizer:
             np.full(n_eq, _CONSTRAINT_WEIGHT),
             np.ones(n_c),
         ]
-        x, status = self._solve_qp(A, lower, upper, weight)
+        x, solver = self._solve_qp(A, lower, upper, weight)
+        status = solver if isinstance(solver, str) else solver.status
+        iterations = 0 if isinstance(solver, str) else solver.iter
+        primal_residual = np.nan if isinstance(solver, str) else solver.prim_res
+        dual_residual = np.nan if isinstance(solver, str) else solver.dual_res
+        if x is None or x.dtype == object or not np.all(np.isfinite(x)):
+            zero_a = np.clip(np.zeros(nu), lo, hi)
+            failed = StaticOptimizationResult(
+                activation=zero_a,
+                actuator_force=gain * zero_a + bias,
+                reserve=np.zeros(nv),
+                constraint_force=np.zeros(nv),
+                joint_torque=tau,
+                status=np.asarray(status),
+                contact_force=np.zeros((m.nbody, 3)),
+                contact_qfrc=np.zeros(nv),
+                iterations=np.asarray(iterations),
+                primal_residual=np.asarray(primal_residual),
+                dual_residual=np.asarray(dual_residual),
+            )
+            return self._apply_failure_policy(failed)
 
         a = np.clip(x[:nu], lo, hi)
         f = capacity * np.maximum(x[nu + nv + n_eq :], 0.0)
         contact_qfrc = efc_J[rows].T @ f
-        return StaticOptimizationResult(
+        result = StaticOptimizationResult(
             activation=a,
             actuator_force=gain * a + bias,
             reserve=self._optimal_force * x[nu : nu + nv],
@@ -402,6 +521,42 @@ class StaticOptimizer:
             status=np.asarray(status),
             contact_force=self._body_contact_forces(rows, f),
             contact_qfrc=contact_qfrc,
+            iterations=np.asarray(iterations),
+            primal_residual=np.asarray(primal_residual),
+            dual_residual=np.asarray(dual_residual),
+        )
+        return self._apply_failure_policy(result)
+
+    def _apply_failure_policy(
+        self, result: StaticOptimizationResult
+    ) -> StaticOptimizationResult:
+        """*result* as ``config.on_failure`` says, if OSQP did not solve its frame."""
+        status = str(result.status)
+        if status == "solved":
+            return result
+        if self.config.on_failure == "raise":
+            raise StaticOptimizationError(f"OSQP did not solve the frame: {status}")
+        if self.config.on_failure == "warn":
+            warnings.warn(
+                f"OSQP did not solve the frame ({status}); its activations are not optimal",
+                StaticOptimizationWarning,
+                stacklevel=3,
+            )
+            return result
+        kept = (
+            "joint_torque",
+            "status",
+            "iterations",
+            "primal_residual",
+            "dual_residual",
+        )
+        return replace(
+            result,
+            **{
+                f.name: np.full(np.shape(getattr(result, f.name)), np.nan)
+                for f in fields(result)
+                if f.name not in kept
+            },
         )
 
     def _contact_rows(self) -> tuple[np.ndarray, np.ndarray]:
@@ -453,24 +608,58 @@ def static_optimization(
         qacc: ``(T, nv)`` accelerations, e.g. from
             :func:`~myosuite.biomechanics.inverse_dynamics.clip_kinematics`.
         external_qfrc: Optional ``(T, nv)`` known external generalized forces.
-        config: Weights and tolerances.
+        config: Weights, tolerances and ``on_failure``.
 
     Returns:
         The per-frame solutions stacked along a leading axis.
+
+    Raises:
+        StaticOptimizationError: At the first frame OSQP did not solve, with
+            ``on_failure="raise"``.
+
+    Warns:
+        StaticOptimizationWarning: Once, with the number of frames OSQP did not
+            solve and their statuses, with ``on_failure="warn"``.
     """
-    so = StaticOptimizer(model, config)
-    frames = [
-        so.solve(
-            qpos[t],
-            qvel[t],
-            qacc[t],
-            None if external_qfrc is None else external_qfrc[t],
-        )
-        for t in range(len(qpos))
-    ]
-    return StaticOptimizationResult(
+    return _solve_clip(
+        StaticOptimizer(model, config), qpos, qvel, qacc, external_qfrc, stacklevel=3
+    )
+
+
+def _solve_clip(
+    so: StaticOptimizer,
+    qpos: np.ndarray,
+    qvel: np.ndarray,
+    qacc: np.ndarray,
+    external_qfrc: np.ndarray | None = None,
+    *,
+    stacklevel: int = 2,
+) -> StaticOptimizationResult:
+    """Solve a clip on an existing optimizer, including private sampled models."""
+    frames = []
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", StaticOptimizationWarning)
+        for t in range(len(qpos)):
+            ext = None if external_qfrc is None else external_qfrc[t]
+            try:
+                frames.append(so.solve(qpos[t], qvel[t], qacc[t], ext))
+            except StaticOptimizationError as exc:
+                raise StaticOptimizationError(
+                    f"frame {t} of {len(qpos)}: {exc}"
+                ) from exc
+    result = StaticOptimizationResult(
         **{
             f.name: np.stack([getattr(fr, f.name) for fr in frames])
             for f in fields(StaticOptimizationResult)
         }
     )
+    failed = result.status != "solved"
+    if failed.any() and so.config.on_failure == "warn":
+        warnings.warn(
+            f"OSQP did not solve {int(failed.sum())} of {len(failed)} frames "
+            f"({dict(Counter(result.status[failed].tolist()))}); their activations "
+            "are not optimal (StaticOptimizationConfig: max_iter, tolerance, on_failure)",
+            StaticOptimizationWarning,
+            stacklevel=stacklevel,
+        )
+    return result

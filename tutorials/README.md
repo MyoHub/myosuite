@@ -33,6 +33,7 @@ simple to advanced; extra files of notebook `X.Y` live in `files/X.Y/`.
 | **1 — Basics** | | |
 | 1.1 | [Get Started](./1.1_Get_Started.ipynb) | `pip install -e .` |
 | 1.2 | [Load Policy](./1.2_Load_Policy.ipynb) — run a policy in a video rollout: your own mjlab/SB3 checkpoint, else the default policy from the Hugging Face baselines ([`myohub/myosuite-3-baselines`](https://huggingface.co/myohub/myosuite-3-baselines); random policy if none is found) | nothing (optional: a checkpoint from 2.1 or 2.2) |
+| 1.3 | [Browser Policy with mjswan](./1.3_Browser_Policy_mjswan.ipynb) — export the walking baseline to a static browser site (MuJoCo WASM + ONNX Runtime Web), with ONNX parity checks and a deployment manifest | a separate environment with `mjswan==0.14.0` (see the notebook) |
 | **2 — Training** | | |
 | 2.1 | [Train SB3 Policy](./2.1_Train_SB3_Policy.ipynb) — PPO on CPU | `pip install -e ".[rl]"` |
 | 2.2 | [Train MjLab Policy](./2.2_Train_MjLab_Policy.ipynb) — thousands of parallel envs on GPU, playback on CPU | NVIDIA GPU (Linux or Windows), `pip install -e ".[mjlab]"` |
@@ -40,15 +41,16 @@ simple to advanced; extra files of notebook `X.Y` live in `files/X.Y/`.
 | 2.4 | [MyoReflex Walk](./2.4_MyoReflex_Walk.ipynb) — reflex-based walking baseline | — |
 | **3 — Analysis** | | |
 | 3.1 | [Analyse Movements](./3.1_Analyse_Movements.ipynb) — kinematics and synergies | `pip install stable-baselines3 scikit-learn` |
-| 3.2 | [Inverse Kinematics](./3.2_Inverse_Kinematics.ipynb) | `pip install "myosuite[examples]"` (mink) |
+| 3.2 | [Inverse Kinematics](./3.2_Inverse_Kinematics.ipynb) — pose a site with `solve_ik` | — |
 | 3.3 | [Inverse Dynamics](./3.3_Inverse_Dynamics.ipynb) | `osqp` |
 | 3.4 | [Computed Muscle Control](./3.4_Computed_Muscle_Control.ipynb) | — |
 | 3.5 | [Playback Mot File](./3.5_Playback_Mot_File.ipynb) — OpenSim `.mot` playback | — |
 | 3.6 | [Blender Rendering](./3.6_Blender_Rendering.ipynb) — studio renders of a rollout with volumetric muscles | `pip install usd-core`, [Blender](https://www.blender.org/download/) 4.5+ |
+| 3.7 | [Marker Retargeting](./3.7_Marker_Retargeting.ipynb) — marker trajectories to a `MotionClip` with `retarget` | — (`.c3d` files: `pip install "myosuite[capture]"`) |
 | **4 — Modelling and conditions** | | |
 | 4.1 | [Move Hand Fingers](./4.1_Move_Hand_Fingers.ipynb) | — |
 | 4.2 | [Fatigue Modeling](./4.2_Fatigue_Modeling.ipynb) | — |
-| 4.3 | [Modular Task Config](./4.3_Modular_Task_Config.ipynb) — **experimental**; prefer the `TaskSpec` / `ModelBuilder` workflow (`docs/wiki/adding-a-new-task.md`) | — |
+| 4.3 | [Modular Task Config](./4.3_Modular_Task_Config.ipynb) — **experimental**; prefer the `TaskSpec` / `ModelBuilder` workflow (`docs/source/developer/adding-a-new-task.md`) | — |
 | 4.4 | [Programmatic Waypoint Tasks](./4.4_Programmatic_Waypoint_Tasks.ipynb) — scene + actor + ordered waypoints (`myoFullBodyWaypoint-v0`), with optional TERRA-4B policy playback; [Open in Colab](https://colab.research.google.com/github/MyoHub/myosuite/blob/main/tutorials/4.4_Programmatic_Waypoint_Tasks.ipynb) ([pending-branch preview](https://colab.research.google.com/github/MyoHub/myosuite/blob/dev/tutorials/4.4_Programmatic_Waypoint_Tasks.ipynb)) | `.[musclemimic]` + `orbax-checkpoint`; downloads public TERRA-4B; generates its terrain reference locally |
 | 4.4 ADL | [Optional furnished apartment extension](./files/4.4/adl_apartment/README.md) — a standalone TERRA policy walkthrough; **not run in CI** | manual/Colab execution; public TERRA checkpoint and rendering dependencies |
 | **5 — Full body (MuscleMimic, myoSuperMimic, MyoChallenge)** | | |
@@ -77,11 +79,12 @@ The models come from the `myo-sim` package, which MyoSuite pins to 0.2.5 on PyPI
 
 The `.[dev]` extra is only for development (tests and linters), not for models. Do not install a different `myo-sim` version unless you intend to retrain: the baseline policies in the tutorials are tied to 0.2.5.
 
-## Inverse kinematics
+## Inverse kinematics and retargeting
 
 ```bash
-python tutorials/files/3.2/inverse_kinematics.py --no-viewer
-# interactive (macOS): mjpython tutorials/files/3.2/inverse_kinematics.py
+python tutorials/files/3.2/inverse_kinematics.py --no-viewer   # solve_ik check, no GUI
+# interactive mink viewer (macOS): mjpython tutorials/files/3.2/inverse_kinematics.py
+python tutorials/files/3.7/marker_retargeting.py                 # retarget check
 ```
 
 SAR full training (notebook 2.3) is hours of SB3. The notebook skips those cells unless `MYOSUITE_FULL_SAR=1`. Precomputed-SAR cells still run. Check the install with:

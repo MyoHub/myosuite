@@ -22,13 +22,19 @@ import mujoco
 import numpy as np
 from scipy.spatial.transform import Rotation as np_R
 
-from myosuite.integrations.musclemimic.running_stats import (
-    numpy_running_mean_std_update as running_mean_std_update,
-)
 from myosuite.core.trajectory_io import (
     MotionClip,
     expand_motion_clip_to_model,
     read_npz_names,
+)
+from myosuite.integrations.musclemimic.actor_tree import (
+    residual_block_indices as _residual_block_indices,
+)
+from myosuite.integrations.musclemimic.actor_tree import (
+    sorted_prefix_indices as _sorted_prefix_indices,
+)
+from myosuite.integrations.musclemimic.running_stats import (
+    numpy_running_mean_std_update as running_mean_std_update,
 )
 
 
@@ -52,31 +58,6 @@ def _silu(x: np.ndarray) -> np.ndarray:
 
 def _dense(x: np.ndarray, kernel: np.ndarray, bias: np.ndarray) -> np.ndarray:
     return np.matmul(x, kernel) + bias
-
-
-def _sorted_prefix_indices(tree: dict[str, Any], prefix: str) -> list[int]:
-    """Return sorted integer suffixes for keys like ``f"{prefix}{i}"``."""
-    indices: list[int] = []
-    for key in tree:
-        if not key.startswith(prefix):
-            continue
-        suffix = key[len(prefix) :]
-        if suffix.isdigit():
-            indices.append(int(suffix))
-    return sorted(indices)
-
-
-def _residual_block_indices(actor: dict[str, Any]) -> list[int]:
-    """Return sorted residual block indices present in an actor tree."""
-    indices: list[int] = []
-    suffix = "_layer0_dense"
-    for key in actor:
-        if not key.startswith("block") or not key.endswith(suffix):
-            continue
-        idx = key[len("block") : -len(suffix)]
-        if idx.isdigit():
-            indices.append(int(idx))
-    return sorted(indices)
 
 
 @dataclass(frozen=True)
@@ -516,6 +497,9 @@ class FullbodyStateAdapter:
         self._model = model
         self._egocentric_root = egocentric_root
         flags = obs_flags or {}
+        self._exclude_non_actor_joints = bool(
+            flags.get("exclude_non_actor_joints", False)
+        )
         self._obs_flags = {
             key: bool(flags.get(key, default))
             for key, default in _FULLBODY_OBS_FLAG_DEFAULTS.items()
@@ -541,7 +525,7 @@ class FullbodyStateAdapter:
         actor_root = int(model.body_rootid[model.jnt_bodyid[root_jid]])
         for jid in range(model.njnt):
             if (
-                flags.get("exclude_non_actor_joints", False)
+                self._exclude_non_actor_joints
                 and int(model.body_rootid[model.jnt_bodyid[jid]]) != actor_root
             ):
                 continue
@@ -721,6 +705,7 @@ class FullbodyObsAdapter(FullbodyStateAdapter):
             "use_concise_lookahead": g.use_concise_lookahead,
             "enable_mimic_site_rpos_observations": g.enable_mimic_site_rpos_observations,
             "sites_for_mimic": list(g.sites_for_mimic),
+            "exclude_non_actor_joints": self._exclude_non_actor_joints,
         }
         gp.update(self._obs_flags)
         return FullbodyObsAdapter(self._model, clip, gp)
@@ -1083,6 +1068,7 @@ class LocalPolicyRunner:
         n_substeps = max(1, int(self.frame_skip))
         for _ in range(n_substeps):
             mujoco.mj_step(model, data)
+        mujoco.mj_forward(model, data)
 
 
 def read_checkpoint_config_metadata(checkpoint_root: Path) -> dict[str, Any]:
@@ -1255,6 +1241,7 @@ class OnnxPolicyRunner:
         data.ctrl[:] = ctrl
         for _ in range(max(1, int(self.frame_skip))):
             mujoco.mj_step(model, data)
+        mujoco.mj_forward(model, data)
 
 
 __all__ = [
@@ -1353,15 +1340,15 @@ class StandaloneBCPolicy:
         """
         import pickle
 
-        pack = np.load(str(Path(path)), allow_pickle=False)
-        params = pickle.loads(pack["actor_params_blob"].tobytes())
-        artifacts = LocalPolicyArtifacts(
-            params=params,
-            obs_mean=np.asarray(pack["obs_mean"], dtype=np.float32),
-            obs_var=np.asarray(pack["obs_var"], dtype=np.float32),
-            obs_count=np.asarray(pack["obs_count"], dtype=np.float32),
-            obs_dim=int(np.asarray(pack["obs_dim"]).item()),
-            action_dim=int(np.asarray(pack["action_dim"]).item()),
-        )
-        goal_params = json.loads(str(pack["goal_params_json"]))
+        with np.load(str(Path(path)), allow_pickle=False) as pack:
+            params = pickle.loads(pack["actor_params_blob"].tobytes())
+            artifacts = LocalPolicyArtifacts(
+                params=params,
+                obs_mean=np.asarray(pack["obs_mean"], dtype=np.float32),
+                obs_var=np.asarray(pack["obs_var"], dtype=np.float32),
+                obs_count=np.asarray(pack["obs_count"], dtype=np.float32),
+                obs_dim=int(np.asarray(pack["obs_dim"]).item()),
+                action_dim=int(np.asarray(pack["action_dim"]).item()),
+            )
+            goal_params = json.loads(str(pack["goal_params_json"]))
         return cls(artifacts), goal_params

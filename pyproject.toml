@@ -21,12 +21,14 @@ classifiers = [
     "Programming Language :: Python :: 3.13",
     "Programming Language :: Python :: 3.14",
     "Topic :: Scientific/Engineering :: Artificial Intelligence",
-    "Operating System :: OS Independent",
+    "Operating System :: MacOS",
+    "Operating System :: Microsoft :: Windows",
+    "Operating System :: POSIX :: Linux",
 ]
 dependencies = [
     "click>=8.3.3",
     "imageio[ffmpeg]",
-    "gymnasium<1.3",
+    "gymnasium>=1.0,<2",
     "termcolor",
     "flatten_dict",
     "h5py",
@@ -34,7 +36,9 @@ dependencies = [
     "scipy",
     "pandas",
     "osqp",
-    "mujoco<4",
+    # 3.11 fixes a crash when reading tendon wrap targets on copied specs
+    # (google-deepmind/mujoco#3406); every recipe spec is a copy.
+    "mujoco>=3.11,<4",
     # Patched Pillow wheels require Python >=3.11; 3.10 retains known advisories.
     "Pillow>=13.0.0; python_version >= '3.11'",
     "Pillow>=12.3.0,<13; python_version < '3.11'",
@@ -51,8 +55,13 @@ dependencies = [
     "scikit-learn>=1.7.2",
     "joblib>=1.5.3",
     "matplotlib>=3.10.8",
-    "mjviser>=0.0.14",
+    # mjviser>=0.0.17 depends on mujoco-core>=4.0.1, which installs MuJoCo 4
+    # into site-packages/mujoco/ over mujoco<4 on unpinned pip/uv installs.
+    "mjviser>=0.0.14,<0.0.17",
     "loop-rate-limiters>=1.2.0",
+    # solve_ik runs on mink. 1.3.0 is the first release without a <3.14 cap; its
+    # mujoco>=3.10 floor is below the core MuJoCo floor.
+    "mink>=1.3.0",
     # Core registered envs (myoFullBodyDirectional-v0, ChaseTagFBVs) download
     # reference gait clips at runtime via hf_hub_download -- not gated behind
     # the [musclemimic] extra since these envs are reachable via plain make_env.
@@ -74,17 +83,17 @@ rl = [
     "wandb>=0.25.0",
     "tensorboard>=2.20.0",
 ]
-# mink dropped its "examples" extra in 1.0.0 (depend on the plain package instead); split by
-# interpreter because mink>=1.3.0 -- needed on 3.14, the first release without its own <3.14
-# cap -- also raises mink's own mujoco floor, which an unconditional pin would drag in everywhere.
-examples = [
-    "mink; python_version >= '3.10' and python_version < '3.14'",
-    "mink>=1.3.0; python_version >= '3.14'",
-]
+# mink, which the examples needed, is a core dependency now; the extra stays so that
+# `pip install "myosuite[examples]"` keeps working.
+examples = []
+# Read .c3d marker files in myosuite.core.retargeting.retarget.
+capture = ["ezc3d>=1.5"]
 mjlab = [
-    "torch>=2.13.0; python_version >= '3.10'",
-    "mjlab>=1.4.0; python_version >= '3.10' and python_version < '3.14'",
-    "mujoco-warp>=3.7.0,<4; python_version >= '3.10' and python_version < '3.14'",
+    # mjlab 1.6.1 decorates functions with torch.jit.script, which torch 2.16 removed.
+    "torch>=2.13.0,<2.16; python_version >= '3.10'",
+    # mjlab 1.6 pins MuJoCo 3.11, which meets the core floor.
+    "mjlab>=1.6.0; python_version >= '3.10' and python_version < '3.14'",
+    "mujoco-warp>=3.11.0,<4; python_version >= '3.10' and python_version < '3.14'",
     "warp-lang>=1.12.0; python_version >= '3.10'",
     # mjlab's own rsl_rl dependency (rsl-rl-lib) still passes the deprecated
     # wandb.Settings(start_method=...) kwarg; wandb>=0.29.0 rewrote Settings to
@@ -128,10 +137,10 @@ mjx = [
     "mediapy>=1.2.0; python_version >= '3.10' and sys_platform != 'win32'",
     "imageio>=2.31.0; python_version >= '3.10' and sys_platform != 'win32'",
     "wandb>=0.21.0; python_version >= '3.10' and sys_platform != 'win32'",
-	"mujoco>=3.7",
-	# mujoco-mjx 4 requires mujoco-core 4, which installs a second `mujoco` module
-	# over MuJoCo 3 (core caps mujoco<4), so `mujoco.mjx` fails to import.
-	"mujoco-mjx>=3.7,<4",
+    "mujoco>=3.11",
+    # mujoco-mjx 4 requires mujoco-core 4, which installs a second `mujoco` module
+    # over MuJoCo 3 (core caps mujoco<4), so `mujoco.mjx` fails to import.
+    "mujoco-mjx>=3.11,<4",
 ]
 # CUDA-enabled MJX stack for GPU.
 # Install with: uv sync --extra mjx-cuda
@@ -143,6 +152,8 @@ docs = [
     "sphinx>=7.0",
     "sphinx-rtd-theme>=2.0",
     "sphinx-autodoc-typehints>=2.0",
+    "sphinx-autoapi>=2.0",
+    "myst-parser>=2.0",
 ]
 
 musclemimic = [
@@ -181,12 +192,12 @@ packages = { find = { include = ["myosuite", "myosuite.*"], exclude = ["myosuite
     # `myosuite.agents` is intentionally excluded from `packages` (see above),
     # but we also need to avoid shipping large training assets that live under
     # `myosuite/agents/` via broad package-data globs.
+    "biomechanics/**",
     "core/**",
     "envs/**",
     "integrations/**",
     "logger/**",
     "physics/**",
-    "robot/**",
     "scenes/**",
     "terms/**",
     "utils/**",
@@ -195,10 +206,16 @@ packages = { find = { include = ["myosuite", "myosuite.*"], exclude = ["myosuite
 
 [tool.setuptools.exclude-package-data]
 # Keep docs-only MJX benchmark plots and local bytecode caches out of the wheel.
-"myosuite" = ["envs/myo/backends/mjx/*.png", "**/__pycache__/*", "**/*.pyc"]
+"myosuite" = [
+    "envs/myo/backends/mjx/*.png",
+    "**/__pycache__/*",
+    "**/*.pyc",
+    "**/.myosuite_resolved_*.xml",
+]
 
 [project.scripts]
 myosuite-export-onnx = "myosuite.utils.export_onnx:main"
+myosuite-terms = "myosuite.terms.catalog:main"
 # MuscleMimic full-body: native --path trajectory playback, preview, or MJX smoke.
 myosuite-musclemimic-fullbody-eval = "myosuite.integrations.musclemimic.fullbody_eval_cli:main"
 # Demo motion cache (HF); runs in MuscleMimic tree — see integrations/musclemimic/README.md.
@@ -237,10 +254,12 @@ extend-exclude = ["tutorials"]
 "tutorials/**" = ["E402"]
 
 [tool.uv]
+# macOS uses native Apple Silicon wheels.
+environments = ["sys_platform != 'darwin' or platform_machine == 'arm64'"]
 # Floors for vulnerable transitive deps. The `[mjx]` extra still pins jax<0.5.3
 # while orbax-checkpoint wants jax>=0.6; MJX is opt-in and not part of `[dev]`.
 constraint-dependencies = [
-    "torch>=2.13.0",
+    "torch>=2.13.0,<2.16",
     "certifi>=2026.10.18",
     "cryptography>=48.0.1",
     "idna>=3.15",
