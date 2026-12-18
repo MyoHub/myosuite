@@ -535,6 +535,9 @@ def _make_cpu(config: EnvConfig, overrides: dict[str, Any]) -> Any:
             "backend='mjlab' for parallel envs."
         )
     kwargs = {**config.task_kwargs, **config.backend_options, **overrides}
+    if kwargs.get("model_path") and "model_recipe" not in kwargs:
+        # An explicit model file takes the place of the registered default recipe.
+        kwargs["model_recipe"] = None
     recipe = kwargs.get("model_recipe")
     source = _MODEL_SOURCE.get(config.env_id, DEFAULT_MODEL_SOURCE)
     if isinstance(recipe, str) and ":" not in recipe and source != DEFAULT_MODEL_SOURCE:

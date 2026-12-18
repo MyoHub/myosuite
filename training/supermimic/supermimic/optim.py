@@ -41,7 +41,9 @@ class MuonAdam:
         adam = [
             p for p in model.parameters() if id(p) not in hidden and p.requires_grad
         ]
-        assert muon, "MuonAdam: no hidden weight matrix (every MLP has fewer than 3 Linear layers)"
+        assert muon, (
+            "MuonAdam: no hidden weight matrix (every MLP has fewer than 3 Linear layers)"
+        )
         self.capturable = capturable
         if capturable:
             dev = muon[0].device
@@ -189,9 +191,9 @@ class MuonAdam:
                 self.muon.step()
                 for t, k in zip(ps + bufs(), keep):
                     t.copy_(torch.where(ok, t, k))
-            assert self.adam.defaults[
-                "fused"
-            ], "a gated step needs the fused Adam (fused_adam)"
+            assert self.adam.defaults["fused"], (
+                "a gated step needs the fused Adam (fused_adam)"
+            )
             self.adam.found_inf = (
                 ~ok
             ).float()  # the fused kernel skips the step and undoes the step count
@@ -227,9 +229,9 @@ def gated_step(opt, ok: torch.Tensor):
     if isinstance(opt, MuonAdam):
         opt.step(ok=ok)
         return
-    assert isinstance(opt, torch.optim.Optimizer) and opt.defaults.get(
-        "fused"
-    ), "a gated step needs the fused Adam (fused_adam)"
+    assert isinstance(opt, torch.optim.Optimizer) and opt.defaults.get("fused"), (
+        "a gated step needs the fused Adam (fused_adam)"
+    )
     opt.found_inf = (~ok).float()
     try:
         opt.step()
