@@ -66,7 +66,21 @@ class TaskView:
         mus = None if not len(info.motor_ids) else info.muscle_ids
         self.kin = SkeletonKinematics(mc.tracked_bodies, dev, m)
         self.muscle = MuscleActivation(m, env.cfg.decimation, env.physics_dt, dev, mus)
-        self.geo = MuscleGeometry(m, dev, muscle_ids=mus)
+        self.observes_muscles = any(
+            t.params.get("name") in MUSCLE_OBSERVATIONS
+            for g in env.cfg.observations.values()
+            if g is not None
+            for t in g.terms.values()
+            if t is not None
+        )
+        # MuJoCo-Hill muscle geometry: only the muscle observations read it. A body with other muscle models or
+        # tendon paths (the myo_sim 1.0 bodies) has none and trains without muscle observations.
+        try:
+            self.geo = MuscleGeometry(m, dev, muscle_ids=mus)
+        except AssertionError:
+            if self.observes_muscles:
+                raise
+            self.geo = None
         task = cmd.task
         self.lookahead, self.stride = task.obs.goal_frames, cmd.goal_stride
         self.heads = TrackingHeads(
@@ -78,13 +92,6 @@ class TaskView:
             cmd.goal_frame,
             cmd.goal_bodies,
             cmd.goal_anchor,
-        )
-        self.observes_muscles = any(
-            t.params.get("name") in MUSCLE_OBSERVATIONS
-            for g in env.cfg.observations.values()
-            if g is not None
-            for t in g.terms.values()
-            if t is not None
         )
         # the shared pieces of each step's terms in one compiled call (muscle geometry only if observed); a
         # precompute with the muscle geometry stays eager where Triton cannot compile its tendon-wrap kernels
