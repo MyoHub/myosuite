@@ -1,0 +1,35 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "myosuite-td3"
+version = "0.1.0"
+description = "Canonical TD3 trainer (FastTD3 variant: distributional twin critic, parallel environments) for MyoSuite"
+readme = "README.md"
+requires-python = ">=3.10"
+license = { file = "LICENSE" }
+# myosuite-training is not on PyPI: install training/common first (see README).
+dependencies = [
+    "myosuite",
+    "myosuite-training[torch]>=0.1,<0.2",
+    "numpy",
+    "torch",
+    "tyro",
+]
+
+[project.optional-dependencies]
+onnx = ["myosuite-training[onnx]>=0.1,<0.2"]
+mjlab = ["myosuite-training[mjlab]>=0.1,<0.2"]
+rl = ["myosuite-training[rl]>=0.1,<0.2"]
+test = ["pytest"]
+
+[project.scripts]
+myosuite-td3 = "myosuite_td3.train:cli"
+
+[tool.setuptools.packages.find]
+include = ["myosuite_td3*"]
+
+# uv resolves the shared package from this checkout; pip uses the installed one.
+[tool.uv.sources]
+myosuite-training = { path = "../common", editable = true }
