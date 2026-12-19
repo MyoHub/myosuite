@@ -200,6 +200,7 @@ _FULLBODY_TRACKED = (
     "toes_r",
 )  # fmt: skip
 
+
 def _fullbody_cfg(
     name: str,
     build_spec: Callable[[bool], mujoco.MjSpec],

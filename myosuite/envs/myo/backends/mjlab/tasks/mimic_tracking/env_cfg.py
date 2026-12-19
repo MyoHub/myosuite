@@ -16,12 +16,14 @@ from __future__ import annotations
 
 import dataclasses
 import functools
+from typing import Any
 
 import mujoco
 from mjlab.actuator import XmlActuatorCfg
 from mjlab.actuator.actuator import TransmissionType
 from mjlab.entity import EntityArticulationInfoCfg, EntityCfg
 from mjlab.envs import ManagerBasedRlEnvCfg
+from mjlab.managers.event_manager import EventTermCfg
 from mjlab.managers.observation_manager import ObservationGroupCfg, ObservationTermCfg
 from mjlab.managers.reward_manager import RewardTermCfg
 from mjlab.managers.termination_manager import TerminationTermCfg
@@ -60,7 +62,40 @@ def _body_spec(
     spec = model.build_spec(self_collisions)
     if sarcopenia is not None:
         apply_sarcopenia_to_spec(spec, force_scale=sarcopenia.get("force_scale", 0.5))
+    if _has_balls(body := compiled_body(model.name)):
+        spec.add_key(name="init_state", qpos=body.qpos0.tolist())
     return spec
+
+
+def _has_balls(m: mujoco.MjModel) -> bool:
+    return bool((m.jnt_type == int(mujoco.mjtJoint.mjJNT_BALL)).any())
+
+
+def _size_compliant_userdata(spec: mujoco.MjSpec) -> None:
+    """Reserve myo_sim's compliant-tendon fibre state in the scene (attach drops ``nuserdata``)."""
+    from myo_sim import compliant  # noqa: PLC0415
+
+    compliant.size_userdata(spec)
+
+
+def _install_compliant_tendons(env: Any, env_ids: Any) -> None:
+    """Startup event: myo_sim's Warp plant (compliant tendons, fast tendons and pipeline,
+    reduced couplings, solver tolerance), then the step graph is captured again."""
+    from myo_sim.warp import install_plant  # noqa: PLC0415
+
+    plant = install_plant(env.sim.mj_model, env.sim.wp_model)
+    env.sim.create_graph()
+    env._compliant_tendons = plant
+
+
+def _skip_ball_targets(env: Any, env_ids: Any) -> None:
+    """Startup event for bodies with ball joints: controls are written without position targets.
+
+    mjlab has one position target per joint, but ``joint_pos`` has four columns per ball,
+    so its backfill of cleared targets after a reset fails. The muscles have no targets.
+    """
+    robot = env.scene[ENTITY]
+    robot.write_data_to_sim = robot._apply_actuator_controls
 
 
 def _entity_cfg(
@@ -97,7 +132,8 @@ def _entity_cfg(
         init_state=EntityCfg.InitialStateCfg(
             pos=tuple(map(float, pos)),
             rot=tuple(map(float, rot)),
-            joint_pos={".*": 0.0},
+            # mjlab's joint_pos has one value per joint: balls need _body_spec's keyframe
+            joint_pos=None if _has_balls(m) else {".*": 0.0},
             joint_vel={".*": 0.0},
         ),
         spec_fn=functools.partial(
@@ -137,6 +173,13 @@ def make_mimic_env_cfg(env_id: str, play: bool = False) -> ManagerBasedRlEnvCfg:
         )
     cpu_model = compiled_scene(model.name, task.self_collisions)
     timestep = float(cpu_model.opt.timestep)
+    compliant = cpu_model.nuserdata > 0
+    capacity = (model.nconmax, model.njmax)
+    if compliant:  # myo_sim sizes the Warp buffers of its compliant bodies
+        from myo_sim.warp import recommended_capacities  # noqa: PLC0415
+
+        ncon, njmax = recommended_capacities(cpu_model)
+        capacity = (ncon, max(model.njmax, njmax))
 
     observations = {
         "policy": ObservationGroupCfg(
@@ -214,6 +257,7 @@ def make_mimic_env_cfg(env_id: str, play: bool = False) -> ManagerBasedRlEnvCfg:
             terrain=TerrainEntityCfg(terrain_type="plane") if model.ground else None,
             num_envs=1 if play else 1024,
             entities={ENTITY: _entity_cfg(model, task, cpu)},
+            spec_fn=_size_compliant_userdata if compliant else None,
             sensors=sensors,
         ),
         observations=observations,
@@ -226,7 +270,14 @@ def make_mimic_env_cfg(env_id: str, play: bool = False) -> ManagerBasedRlEnvCfg:
                 touch_sensor_name=TOUCH_SENSOR if model.ground else None,
             )
         },
-        events={},
+        events={
+            name: EventTermCfg(func=func, mode="startup")
+            for name, func, used in (
+                ("ball_targets", _skip_ball_targets, _has_balls(cpu_model)),
+                ("compliant_tendons", _install_compliant_tendons, compliant),
+            )
+            if used
+        },
         rewards=rewards,
         terminations=terminations,
         viewer=ViewerConfig(
@@ -239,8 +290,8 @@ def make_mimic_env_cfg(env_id: str, play: bool = False) -> ManagerBasedRlEnvCfg:
             azimuth=120.0,
         ),
         sim=SimulationCfg(
-            nconmax=model.nconmax,
-            njmax=model.njmax,
+            nconmax=capacity[0],
+            njmax=capacity[1],
             mujoco=ref.mujoco_cfg_from_model(cpu_model, timestep=timestep),
         ),
         decimation=cpu.frame_skip,

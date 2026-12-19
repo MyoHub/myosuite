@@ -64,7 +64,7 @@ class MotionCommand(CommandTerm):
         self.robot: Entity = env.scene[cfg.entity_name]
         mc = model_cfg(cfg.model)
         m = self.robot.cfg.spec_fn().compile()
-        self.info = ModelInfo(m, mc.motor_expr or None)
+        self.info = ModelInfo(m, mc.motor_expr or None, mc.untracked_joints)
         self.fixed_root = self.info.fixed_root
         dev = self.device
         lib = load_motion_lib(
@@ -178,6 +178,8 @@ class MotionCommand(CommandTerm):
             muscle_length=sim.actuator_length[:, self._muscle_ctrl_ids],
             muscle_velocity=sim.actuator_velocity[:, self._muscle_ctrl_ids],
             muscle_force=sim.actuator_force[:, self._muscle_ctrl_ids],
+            balls=self.info.balls,
+            untrack_vcols=self.info.untrack_vcols,
         )
 
     def read_touch(self, fresh: bool = False) -> torch.Tensor:
