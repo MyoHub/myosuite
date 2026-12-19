@@ -113,6 +113,10 @@ python scripts/train_mjlab.py myoElbowPose1D6MRandom-v0 --env.scene.num-envs 102
 
 No step count is needed: it runs the task's default number of PPO iterations (`--agent.max-iterations`, 1000 unless the task sets another) and stops early once the deterministic policy reaches 95% success (`--stop-on-success False` turns that off).
 
+More ways to train, each a self-contained package under [`training/`](training) with its own README and install line:
+
+- **Learn from motion capture (imitation):** [`training/supermimic`](training/supermimic) trains policies that track recorded motions with muscles.
+
 The same call builds either backend, and an `EnvConfig` overrides the registered defaults (episode length, control step,
 muscle-command features such as motor noise and fatigue) for both:
 
