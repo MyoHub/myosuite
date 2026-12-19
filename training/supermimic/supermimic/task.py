@@ -102,7 +102,9 @@ class TaskView:
         self._free_v = idx.free_joint_v_adr.long()
         cols = torch.tensor(self.info.indep_cols, device=dev)
         self._q_adr = idx.joint_q_adr.long()[cols]
-        self._v_adr = idx.joint_v_adr.long()[cols]
+        self._v_adr = idx.joint_v_adr.long()[
+            torch.tensor(self.info.indep_vcols, device=dev)
+        ]
         ctrl_ids = idx.ctrl_ids.cpu().numpy()
         self._act_adr = torch.tensor(
             env.sim.mj_model.actuator_actadr[ctrl_ids[info.muscle_ids]], device=dev

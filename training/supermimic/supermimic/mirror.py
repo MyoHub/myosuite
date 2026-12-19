@@ -34,6 +34,7 @@ from typing import ClassVar
 import torch
 
 from myosuite.envs.myo.tasks.mimic.tracking.models import MIRROR_SIDES
+from myosuite.terms import mimic_track as mt
 from supermimic.kinematics import (
     SkeletonKinematics,
 )
@@ -99,7 +100,7 @@ class Mirror:
     entries, m/s or rad/s at unit random velocities; ``tol`` scales them all)."""
 
     TOL: ClassVar[dict[str, float]] = {
-        "default_pose": 1e-2, "joint_map": 2e-2, "positions": 1e-2, "rotations": 2e-2, "velocities": 1e-1,
+        "default_pose": 1e-2, "joint_map": 2e-2, "blind_joint_map": 5e-3, "positions": 1e-2, "rotations": 2e-2, "velocities": 1e-1,
         "muscle_length": 5e-2, "muscle_velocity": 5e-1, "muscle_force_scale": 1e-2,
     }  # fmt: skip
 
@@ -117,12 +118,17 @@ class Mirror:
             dtype=torch.long,
         )
         m, info = kin.info.m, kin.info
-        nq = kin.num_q
-        self.q0 = torch.tensor(
-            [m.qpos0[m.jnt_qposadr[j]] for j in info.indep_ids],
-            dtype=torch.float32,
-            device=device,
+        nq, nv = kin.num_q, kin.num_v
+        rest = torch.tensor(
+            m.qpos0[info.indep_qadr], dtype=torch.float32, device=device
         )
+        ball_cols = [c + i for c in kin.balls for i in range(4)]
+        self.q0 = rest.clone()  # the reference the signs apply to (balls: 0)
+        self.q0[ball_cols] = 0.0
+        # position and velocity columns of the scalar joints
+        scalar = [j for j in info.indep_ids if info.indep_first[j][0] not in kin.balls]
+        sc, sv = torch.tensor([info.indep_first[j] for j in scalar], device=device).T
+        n = len(scalar)
         gen = torch.Generator(device=device).manual_seed(seed)
 
         def fk(q, qd, p=None, R=None, v=None, w=None):
@@ -134,9 +140,7 @@ class Mirror:
 
         # the default pose is symmetric, and defines each body's frame offset D_b from the mirror image of its
         # partner's frame: R_b = (M R_partner M) D_b in every pose of a symmetric model
-        P0, R0, _, _ = (
-            x[0] for x in fk(self.q0[None], torch.zeros(1, nq, device=device))
-        )
+        P0, R0, _, _ = (x[0] for x in fk(rest[None], torch.zeros(1, nv, device=device)))
         self.residuals = {"default_pose": float((P0[bp] - P0 @ M).abs().max())}
         self.Dt = ((M @ R0[bp] @ M).transpose(-1, -2) @ R0).transpose(
             -1, -2
@@ -152,39 +156,80 @@ class Mirror:
 
         # joint map: joint j moved by +delta, mirrored, equals its partner k = perm[j] moved by sign[j] * delta
         delta = 0.2
-        Q = self.q0.repeat(2 * nq, 1)
-        ar = torch.arange(nq, device=device)
-        Q[ar, ar] += delta
-        Q[nq + ar, ar] -= delta
+        Q = rest.repeat(2 * n, 1)
+        ar = torch.arange(n, device=device)
+        Q[ar, sc] += delta
+        Q[n + ar, sc] -= delta
         Pc, Rc, _, _ = fk(
-            Q, torch.zeros_like(Q)
+            Q, torch.zeros(2 * n, nv, device=device)
         )  # candidates: +delta on joint k, then -delta on joint k
-        Pt, Rt = image(Pc[:nq], Rc[:nq])  # the images of +delta on joint j
+        Pt, Rt = image(Pc[:n], Rc[:n])  # the images of +delta on joint j
         d = (Pt[:, None] - Pc[None]).flatten(2).norm(dim=-1) + (
             Rt[:, None] - canon(Rc)[None]
         ).flatten(2).norm(dim=-1)
+        # joints that move no tracked body (e.g. the fingers beyond the lunate): unseen by the tracked kinematics, so
+        # paired by name and signed through the full model's forward kinematics
+        moved = (Pc[:n] - P0).flatten(1).norm(dim=-1) + (Rc[:n] - R0).flatten(1).norm(
+            dim=-1
+        )
+        blind = moved < 1e-6
+        d[:, torch.cat((blind, blind))] = float("inf")
         best2 = d.topk(2, dim=1, largest=False)
         best, margin = best2.indices[:, 0], best2.values[:, 1] - best2.values[:, 0]
-        self.residuals["joint_map"] = float(best2.values[:, 0].max())
-        perm, sign = best % nq, torch.where(best < nq, 1.0, -1.0)
-        ambiguous = margin < 10 * best2.values[:, 0] + 1e-3
+        seen = ~blind
+        self.residuals["joint_map"] = float(best2.values[seen, 0].max())
+        perm, sign = best % n, torch.where(best < n, 1.0, -1.0)
+        names_j = [m.joint(j).name for j in scalar]
+        unseen = blind.nonzero().flatten().tolist()
+        if unseen:
+            bperm, bsign, bres = _blind_joint_map(
+                kin, [names_j[i] for i in unseen], delta
+            )
+            perm[blind] = torch.tensor([names_j.index(x) for x in bperm], device=device)
+            sign[blind] = torch.tensor(bsign, device=device)
+            self.residuals["blind_joint_map"] = bres
+        ambiguous = seen & (margin < 10 * best2.values[:, 0] + 1e-3)
         if ambiguous.any():
             raise ValueError(
-                f"mirror: the mirror image of these joints is ambiguous: {[info.indep_names[j] for j in ambiguous.nonzero().flatten().tolist()]}"
+                f"mirror: the mirror image of these joints is ambiguous: {[names_j[j] for j in ambiguous.nonzero().flatten().tolist()]}"
             )
-        if sorted(perm.tolist()) != list(range(nq)) or not torch.equal(perm[perm], ar):
+        if sorted(perm.tolist()) != list(range(n)) or not torch.equal(perm[perm], ar):
             raise ValueError(
                 f"mirror: the joint map is not a left-right involution: {perm.tolist()}"
             )
         # q'[k] = q0[k] + sign[j] (q[j] - q0[j]) for k = perm[j]: as a gather by the output index k
         self.j_src = torch.empty(nq, dtype=torch.long, device=device)
         self.j_sign = torch.empty(nq, device=device)
-        self.j_src[perm], self.j_sign[perm] = ar, sign
+        self.v_src = torch.empty(nv, dtype=torch.long, device=device)
+        self.v_sign = torch.empty(nv, device=device)
+        self.j_src[sc[perm]], self.j_sign[sc[perm]] = sc, sign
+        self.v_src[sv[perm]], self.v_sign[sv[perm]] = sv, sign
+        # ball on body b: rotation vector and angular velocity -D_b^T M x of the partner's (a pseudo-vector)
+        ball_of = {
+            b: j["src"] for b, js in enumerate(kin.joints) for j in js if j["ball"]
+        }
+        assert len(ball_of) == len(kin.balls), (
+            "mirror: a ball joint moves no tracked body"
+        )
+        i4, i3 = torch.arange(4, device=device), torch.arange(3, device=device)
+        for b, (_, c, v) in ball_of.items():
+            A = -self.Dt[b] @ M
+            signs = A.diagonal().round()
+            if float((A - torch.diag(signs)).abs().max()) > 1e-3:
+                raise ValueError(f"mirror: skew frames at the ball on {names[b]!r}")
+            _, c1, v1 = ball_of[int(bp[b])]
+            self.j_src[c + i4] = c1 + i4
+            self.j_sign[c + i4] = torch.cat((torch.ones(1, device=device), signs))
+            self.v_src[v + i3], self.v_sign[v + i3] = v1 + i3, signs
         # validation on random poses and root states: FK(mirror(S)) == the image of FK(S)
         B = 32
         u = torch.rand(B, nq, generator=gen, device=device)
         q = kin.q_lo + u * (kin.q_hi - kin.q_lo)
-        qd = torch.randn(B, nq, generator=gen, device=device)
+        for c, cone in zip(kin.balls, info.ball_cones):
+            x = 2 * u[:, c : c + 3] - 1
+            x = x / x.norm(dim=-1, keepdim=True).clamp(min=1.0)
+            q[:, c : c + 4] = mt.rotvec_to_quat(torch, float(cone) * x)
+        qd = torch.randn(B, nv, generator=gen, device=device)
         p, v, w = (torch.randn(B, 3, generator=gen, device=device) for _ in range(3))
         R = _random_rotations(B, gen, device)
         S = (p, R, v, w, q, qd)
@@ -200,11 +245,11 @@ class Mirror:
             float((Wm + W[:, bp] @ M).abs().max()),
         )
         # muscles: paired by name, validated by their lengths and velocities on the same poses
-        self.muscle_perm = self.muscle_residual = None
+        self.muscle_residual = None
+        mp = self.muscle_perm = torch.tensor(
+            partner_index(info.muscle_names, "muscle", sides), device=device
+        )
         if geo is not None:
-            mp = self.muscle_perm = torch.tensor(
-                partner_index(info.muscle_names, "muscle", sides), device=device
-            )
             L, Ld = geo.length_velocity(q, qd)
             Lm, Ldm = geo.length_velocity(Sm[4], Sm[5])
             self.muscle_residual = (Lm[:, mp] - L).abs().amax(0)  # (nm,) over poses
@@ -226,7 +271,7 @@ class Mirror:
         return self.q0 + self.j_sign * (q[..., self.j_src] - self.q0[self.j_src])
 
     def joint_vel(self, qd: torch.Tensor) -> torch.Tensor:
-        return self.j_sign * qd[..., self.j_src]
+        return self.v_sign * qd[..., self.v_src]
 
     def body(self, S):
         """(p, R, v, w, q, qd) -> its mirror image (the other entries of S are left out)."""
@@ -240,6 +285,65 @@ class Mirror:
 
     def touch(self, t: torch.Tensor) -> torch.Tensor:
         return t[..., self.touch_perm]
+
+
+def _random_rotations(B: int, gen: torch.Generator, device: str) -> torch.Tensor:
+    from supermimic.rotations import (
+        quat_to_mat,
+    )
+
+    return quat_to_mat(torch.randn(B, 4, generator=gen, device=device))
+
+
+def _blind_joint_map(
+    kin: SkeletonKinematics, joints: list[str], delta: float
+) -> tuple[list[str], list[float], float]:
+    """Partner (by name) and sign of scalar joints the tracked kinematics cannot see, from the full model's
+    forward kinematics in the canonical frame: joint j moved by +delta, mirrored, must equal its partner moved by
+    sign * delta. Returns the partners, signs and the largest residual (m) over the model's bodies."""
+    import mujoco  # noqa: PLC0415
+    import numpy as np  # noqa: PLC0415
+
+    from myosuite.physics.joint_coupling import (  # noqa: PLC0415
+        JointCouplings,
+        project_joint_couplings,
+    )
+
+    info = kin.info
+    m = info.m
+    d = mujoco.MjData(m)
+    cpl = JointCouplings.from_model(m)
+    bodies = [m.body(b).name for b in range(m.nbody)]
+    bperm = partner_index(bodies, "model body")
+    M = np.diag([1.0, -1.0, 1.0])
+
+    def xpos(j: str | None, dq: float) -> np.ndarray:
+        q = m.qpos0.copy()
+        if j is not None:
+            q[m.jnt_qposadr[m.joint(j).id]] += dq
+        project_joint_couplings(cpl, q)
+        d.qpos[:] = q
+        mujoco.mj_kinematics(m, d)
+        return (
+            d.xpos - d.xpos[info.root_id]
+        )  # the default root pose is the canonical frame
+
+    x0 = xpos(None, 0.0)
+    perm, sign, res = [], [], 0.0
+    for j in joints:
+        k = partner_name(j)
+        img = (xpos(j, delta) - x0)[
+            bperm
+        ] @ M  # the image of +delta on j, relative to the default pose
+        errs = [np.abs(img - (xpos(k, s * delta) - x0)).max() for s in (1.0, -1.0)]
+        s = int(np.argmin(errs))
+        if errs[s] > 0.1 * np.abs(img).max() + 1e-6:
+            raise ValueError(
+                f"mirror: {j} has no mirror image in {k} (residual {errs[s]:.1e} m)"
+            )
+        perm.append(k), sign.append((1.0, -1.0)[s])
+        res = max(res, float(errs[s]))
+    return perm, sign, res
 
 
 def _random_rotations(B: int, gen: torch.Generator, device: str) -> torch.Tensor:

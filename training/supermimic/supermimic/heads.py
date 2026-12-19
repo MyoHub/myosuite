@@ -69,19 +69,21 @@ def flatten_body(S) -> torch.Tensor:
     return torch.cat((p, mat_to_quat(R), v, w, q, qd), -1)
 
 
-def unflatten_body(x: torch.Tensor, nq: int):
+def unflatten_body(x: torch.Tensor, nq: int, nv: int | None = None):
+    nv = nq if nv is None else nv
     return (
         x[..., 0:3],
         quat_to_mat(x[..., 3:7]),
         x[..., 7:10],
         x[..., 10:13],
         x[..., 13 : 13 + nq],
-        x[..., 13 + nq : 13 + 2 * nq],
+        x[..., 13 + nq : 13 + nq + nv],
     )
 
 
-def invariant_features(S) -> torch.Tensor:
-    """Heading- and position-invariant body-state features: height, tilt (6D), body-frame velocities, joints."""
+def invariant_features(S, balls: tuple[int, ...] = ()) -> torch.Tensor:
+    """Heading- and position-invariant body-state features: height, tilt (6D), body-frame velocities, joints (the
+    quaternions starting at the columns ``balls`` in 6D)."""
     p, R, v, w, q, qd = S[:6]
     H = yaw_mat(R)
     Rt = R.transpose(-1, -2)
@@ -91,7 +93,7 @@ def invariant_features(S) -> torch.Tensor:
             mat_to_6d(mm3(H.transpose(-1, -2), R)),
             mv3(Rt, v),
             mv3(Rt, w),
-            q,
+            mt.joint_features(torch, q, balls),
             qd,
         ),
         -1,
@@ -147,9 +149,9 @@ class TrackingHeads:
         """The task's goal frame body (relative-site index; ``None``: the lookahead goal)."""
         self.goal_bodies: list[int] = []
         self.goal_anchor: tuple[torch.Tensor, torch.Tensor] | None = None
-        self.nq = kin.num_q
-        self.body_state_dim = BODY_STATE_DIM_EXTRA + 2 * self.nq
-        self.inv_dim = 1 + 6 + 3 + 3 + 2 * self.nq
+        self.nq, self.nv, self.balls = kin.num_q, kin.num_v, kin.balls
+        self.body_state_dim = BODY_STATE_DIM_EXTRA + self.nq + self.nv
+        self.inv_dim = 1 + 6 + 3 + 3 + self.nq + 2 * len(self.balls) + self.nv
         self.num_tracked = len(kin.tracked_idx)
         fr = motion.frames
         cols = torch.as_tensor(kin.info.indep_cols, device=fr["joint_pos"].device)
@@ -236,6 +238,7 @@ class TrackingHeads:
                 root_pos=root_pos, root_quat=root_quat, root_qvel=qvel, joint_pos=q, joint_vel=qd,
                 body_pos=P, body_rot=R, body_lin_vel=V, body_ang_vel=W, act=self.activation(ctx.S[6]),
                 excitation=ctx.a, touch=ctx.S[7],
+                balls=self.kin.info.balls, untrack_vcols=self.kin.info.untrack_vcols,
             )  # fmt: skip
             ctx.cache["track"] = (s, mt.TrackFeatures(Rp, local, rpos, rangles, rvel))
         return ctx.cache["track"]
@@ -267,7 +270,8 @@ class TrackingHeads:
         f = ctx.f
         if self.fixed_root:  # the root errors are constant
             q, qd = self.joints(ctx)
-            return torch.cat((self.ref_q[f] - q, self.ref_qd[f] - qd), -1)
+            dq = mt.joint_difference(torch, q, self.ref_q[f], self.kin.info.balls)
+            return torch.cat((dq, self.ref_qd[f] - qd), -1)
         p, R = ctx.S[0], ctx.S[1]
         e_root = _mv(yaw_mat(R).transpose(-1, -2), self.root_p[f] - p)
         Rr = self.root_R[f]
@@ -280,14 +284,18 @@ class TrackingHeads:
                 e_root,
                 torch.sin(dyaw).unsqueeze(-1),
                 torch.cos(dyaw).unsqueeze(-1),
-                self.ref_q[f] - q,
+                mt.joint_difference(torch, q, self.ref_q[f], self.kin.info.balls),
                 self.ref_qd[f] - qd,
             ),
             -1,
         )
 
     def critic_extras_dim(self) -> int:
-        return (0 if self.fixed_root else 3 + 2) + 2 * self.ref_q.shape[-1]
+        return (
+            (0 if self.fixed_root else 3 + 2)
+            + self.ref_q.shape[-1]
+            + self.ref_qd.shape[-1]
+        )
 
 
 # ---------------- the task's terms on method states (signature: (heads, ctx, **params)) ----------------

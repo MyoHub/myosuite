@@ -53,6 +53,7 @@ import torch
 from tensordict import TensorDict
 
 from myosuite.envs.myo.tasks.mimic.tracking import resolve_clips
+from myosuite.terms import mimic_track as mt
 from myosuite.envs.myo.tasks.mimic.tracking.motion import motion_files
 from supermimic.rotations import mat_to_quat
 
@@ -133,7 +134,8 @@ def _track_errors(cmd) -> dict[str, torch.Tensor]:
         ctx.S[1],
         h.root_R[f],
     )  # canonical root rotations (x forward, z up)
-    dq, dqa = ctx.S[4] - h.q[f], h.joints(ctx)[0] - h.ref_q[f]
+    dq = mt.joint_difference(torch, h.q[f], ctx.S[4], h.balls)
+    dqa = mt.joint_difference(torch, h.ref_q[f], h.joints(ctx)[0], cmd.info.balls)
     e = (
         h.sites(ctx)[0] - h.ref_rpos[f]
     )  # world-axis offsets from the pelvis, pelvis excluded

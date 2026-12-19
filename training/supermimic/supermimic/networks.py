@@ -19,6 +19,7 @@ import math
 import torch
 import torch.nn as nn
 
+from myosuite.terms import mimic_track as mt
 from supermimic.heads import (
     invariant_features,
 )
@@ -147,15 +148,20 @@ class WorldModel(nn.Module):
     physics substeps. ``fixed_root``: the root state is held (a body welded to the world); only the joints evolve."""
 
     def __init__(self, nq: int, num_muscles: int, num_touch: int, hidden=(2048, 2048, 2048), structured: bool = False,
-                 dt: float = 0.01, substeps: int = 5, fixed_root: bool = False):  # fmt: skip
+                 dt: float = 0.01, substeps: int = 5, fixed_root: bool = False,
+                 balls: tuple[int, ...] = ()):  # fmt: skip
         super().__init__()
         self.nq, self.num_touch, self.fixed_root = nq, num_touch, fixed_root
+        self.balls = tuple(balls)
+        self.nv = nq - len(self.balls)
         self.structured, self.dt = structured, dt
         # weight of the new velocity in the position drift: n semi-implicit substeps with a linearly changing velocity
         # give sum_{k=1..n} (k / n) / n = (n + 1) / (2 n): 0.6 for 5 substeps (BlinkMimic: 0.625 for its 4)
         self.drift_w = (substeps + 1) / (2 * substeps)
-        self.in_dim = 1 + 6 + 3 + 3 + 2 * nq + 2 * num_muscles
-        self.out_dim = 3 + 3 + 3 + 3 + 2 * nq
+        self.in_dim = (
+            1 + 6 + 3 + 3 + nq + 2 * len(self.balls) + self.nv + 2 * num_muscles
+        )
+        self.out_dim = 3 + 3 + 3 + 3 + 2 * self.nv
         self.net = mlp(
             self.in_dim,
             list(hidden),
@@ -172,10 +178,9 @@ class WorldModel(nn.Module):
         self.touch_norm = RunningNorm(num_touch)
 
     def inputs(self, S, act, act1):
-        return torch.cat((invariant_features(S), act, act1), -1)
+        return torch.cat((invariant_features(S, self.balls), act, act1), -1)
 
-    @staticmethod
-    def increments(S, S1):
+    def increments(self, S, S1):
         """Frame-local increments from S to S1: root position in the yaw frame, rotation vector, linear and angular
         velocity in the root frame, joint positions and velocities."""
         p, R, v, w, q, qd = S[:6]
@@ -188,7 +193,7 @@ class WorldModel(nn.Module):
                 so3_log(mm3(Rt, R1)),
                 mv3(Rt, v1 - v),
                 mv3(Rt, w1 - w),
-                q1 - q,
+                mt.joint_difference(torch, q, q1, self.balls),
                 qd1 - qd,
             ),
             -1,
@@ -212,7 +217,7 @@ class WorldModel(nn.Module):
         inc = self.increments(S, S1)
         if not self.structured:
             return inc
-        dp, dth, dv, dw, dq, dqd = inc.split((3, 3, 3, 3, self.nq, self.nq), -1)
+        dp, dth, dv, dw, dq, dqd = inc.split((3, 3, 3, 3, self.nv, self.nv), -1)
         gp, gth, gq = self._drift(S, S1[2], S1[3], S1[5])
         return torch.cat((dp - gp, dth - gth, dv, dw, dq - gq, dqd), -1)
 
@@ -220,7 +225,7 @@ class WorldModel(nn.Module):
         """Next body state from the denormalized network output ``d`` (the layout of ``targets``)."""
         p, R, v, w, q, qd = S[:6]
         H = yaw_mat(R)
-        dp, dth, dv, dw, dq, dqd = d.split((3, 3, 3, 3, self.nq, self.nq), -1)
+        dp, dth, dv, dw, dq, dqd = d.split((3, 3, 3, 3, self.nv, self.nv), -1)
         v1 = v + mv3(R, dv)
         w1 = w + mv3(R, dw)
         qd1 = qd + dqd
@@ -228,8 +233,15 @@ class WorldModel(nn.Module):
             gp, gth, gq = self._drift(S, v1, w1, qd1)
             dp, dth, dq = dp + gp, dth + gth, dq + gq
         if self.fixed_root:
-            return (p, R, v, w, q + dq, qd1)
-        return (p + mv3(H, dp), mm3(R, so3_exp(dth)), v1, w1, q + dq, qd1)
+            return (p, R, v, w, mt.joint_integrate(torch, q, dq, self.balls), qd1)
+        return (
+            p + mv3(H, dp),
+            mm3(R, so3_exp(dth)),
+            v1,
+            w1,
+            mt.joint_integrate(torch, q, dq, self.balls),
+            qd1,
+        )
 
     def step(self, S, act, act1):
         """-> (body state of S_{t+1}, its normalized touch prediction)."""
@@ -241,10 +253,9 @@ class WorldModel(nn.Module):
         """Normalized touch prediction -> touch (non-negative)."""
         return torch.relu(touch_n * self.touch_norm.std() + self.touch_norm.mean)
 
-    @staticmethod
-    def state_error(S_hat, S):
+    def state_error(self, S_hat, S):
         """Frame-local body-state error components (the layout of ``increments``)."""
-        return WorldModel.increments(S, S_hat)
+        return self.increments(S, S_hat)
 
 
 class ActionMap(nn.Module):

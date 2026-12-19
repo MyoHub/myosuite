@@ -339,8 +339,8 @@ class SuperMimicRunner:
                 f(3, 5e-3),
                 f(3, 2e-2),
                 f(3, 5e-2),
-                f(self.nq, 3e-3),
-                f(self.nq, 5e-2),
+                f(self.heads.nv, 3e-3),
+                f(self.heads.nv, 5e-2),
             )
         ).to(device)
         comp = cfg.compile and str(device).startswith("cuda")
@@ -369,7 +369,7 @@ class SuperMimicRunner:
         c, dev = self.cfg, self.device
         self.wm = WorldModel(self.nq, self.nm, self.num_touch, c.wm_hidden, structured=c.wm_structured,
                              dt=self.uenv.step_dt, substeps=self.uenv.cfg.decimation,
-                             fixed_root=self.cmd.fixed_root).to(dev)  # fmt: skip
+                             fixed_root=self.cmd.fixed_root, balls=self.heads.balls).to(dev)  # fmt: skip
         init = c.init_excitation
         if self.cmd.has_motors:  # motors start at zero command (their range's zero, clipped into the open box)
             info = self.cmd.info
@@ -476,7 +476,7 @@ class SuperMimicRunner:
 
     # ------------------------------------------------------------------ analytic pieces
     def _wm_rollout(self, s, act, a):
-        S, act = unflatten_body(s[:, 0], self.nq), act[:, 0]
+        S, act = unflatten_body(s[:, 0], self.nq, self.heads.nv), act[:, 0]
         preds, touch = [], []
         for j in range(self.cfg.wm_window):
             act1, _ = self.muscle.step(act, a[:, j])
@@ -490,7 +490,8 @@ class SuperMimicRunner:
     def _wm_err(self, S_hat, s1, touch1, mask):
         std = torch.maximum(self.wm.inc_norm.std(), self.err_floor)
         e = (
-            self.wm.state_error(S_hat[:6], unflatten_body(s1, self.nq)) / std
+            self.wm.state_error(S_hat[:6], unflatten_body(s1, self.nq, self.heads.nv))
+            / std
         ) ** 2  # (B, k, D)
         e = e.mean(-1)
         if self.num_touch:
@@ -618,7 +619,12 @@ class SuperMimicRunner:
         """The first n windows replaced by their left-right mirror images (body states, activations, excitations,
         touch); the episode-end mask is the same for a window and its image."""
         out = dict(w)
-        mb = lambda x: flatten_body(self.mirror.body(unflatten_body(x, self.nq)))  # noqa: E731
+
+        def mb(x):
+            return flatten_body(
+                self.mirror.body(unflatten_body(x, self.nq, self.heads.nv))
+            )
+
         for k, fn in (
             ("s", mb),
             ("s1", mb),
@@ -677,10 +683,13 @@ class SuperMimicRunner:
     def policy_update(self):
         c, dev, HZ, B = self.cfg, self.device, self.cfg.horizon, self.cfg.pi_batch
         s, h = self.sample_valid_starts(B)
-        S = unflatten_body(s["s"], self.nq) + (s["act"], s["touch"])
+        S = unflatten_body(s["s"], self.nq, self.heads.nv) + (s["act"], s["touch"])
         f, a_last = s["f"], s["last_a"]
         with torch.no_grad():
-            S_h = unflatten_body(h["s"], self.nq) + (h["act"], h["touch"])
+            S_h = unflatten_body(h["s"], self.nq, self.heads.nv) + (
+                h["act"],
+                h["touch"],
+            )
             hist = self.obs_policy.init_history(StepCtx(S_h, h["f"], h["last_a"]))
         if (
             self.wm_imag is self.wm
@@ -862,7 +871,7 @@ class SuperMimicRunner:
                              "r": rew, "f": f, "ep_step": ep_step, "done": done})  # fmt: skip
             self.wm.in_norm.update(self.wm.inputs(S, S[6], S1[6]))
             self.wm.out_norm.update(self.wm.targets(S, S1))
-            self.wm.inc_norm.update(WorldModel.increments(S, S1))
+            self.wm.inc_norm.update(self.wm.increments(S, S1))
             self.wm.touch_norm.update(S1[7])
             self.sim_steps += N
             self.ep_ret += rew
