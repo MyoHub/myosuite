@@ -120,6 +120,16 @@ steps, without `--compile`, mean (range) over seeds:
 All Elbow runs end 100 % solved. Seeded runs with and without `--overlap` are not comparable
 draw by draw, because the updates use their own generator.
 
+`--mirror-map PATH` makes the learner use the left-right symmetry of a body, for tasks such as walking and
+running. `PATH` is an `.npz` with `obs_index`, `obs_sign` and `act_index`: the mirrored observation is
+`obs[:, obs_index] * obs_sign`, the mirrored action `act[:, act_index]`, both involutions (checked on load;
+`myosuite_td3.mirror.mirror_names` pairs actuators by their `_r`/`_l` suffix). The task that defines the
+observation layout provides the map, the trainer does not derive it. With a map the actor is exactly
+equivariant (`pi(M o) = P pi(o)`, its output is the mean of its response to the observation and the mirrored
+response to the mirrored one), half of each batch is sampled and the other half is its mirror image (the
+update cost stays that of `--batch-size`), and the observation statistics are updated with both an observation
+and its mirror image, so they stay symmetric. `--no-mirror-actor` and `--no-mirror-replay` switch one part off.
+
 Each run writes `model_final.pt` (actor, critics, normalizers, action bounds, config),
 `config.json`, `summary.json` (returns, final-step and any-step success, learning curve,
 wall time, peak memory), `manifest.json` and `model_final.onnx` (observation normalizer

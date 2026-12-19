@@ -11,6 +11,7 @@ import json
 import random
 import time
 from dataclasses import asdict, dataclass
+from functools import partial
 from pathlib import Path
 from typing import Any, Literal
 
@@ -21,7 +22,8 @@ import torch.optim as optim
 import tyro
 from torch.amp import GradScaler, autocast
 
-from myosuite_td3.networks import Actor, Critic
+from myosuite_td3.mirror import MirrorMap, mirror_batch
+from myosuite_td3.networks import Actor, Critic, SymmetricActor
 from myosuite_td3.reward import RewardNormalizer
 from myosuite_training.adapters import VecEnvAdapter, resolve_device, scale_unit_actions
 from myosuite_training.artifacts import (
@@ -100,6 +102,14 @@ class TD3Config:
     (on by default; CUDA only, other devices step and update in turn).
     The updates then sample the buffer as it was before the step, so a transition is first used
     one step later."""
+    mirror_map: Path | None = None
+    """``.npz`` with ``obs_index``, ``obs_sign`` and ``act_index`` (see ``myosuite_td3.mirror``) of the
+    environment's left-right reflection. With it, the actor is mirror symmetric and the updates
+    also train on the mirrored transitions (half of each batch is sampled, half is its mirror)."""
+    mirror_actor: bool = True
+    """With ``mirror_map``: make the actor exactly mirror equivariant."""
+    mirror_replay: bool = True
+    """With ``mirror_map``: add the mirror image of every sampled batch."""
     obs_store_dtype: Literal["float32", "float16"] = "float32"
     eval_episodes: int = 4
     eval_every: int = 0
@@ -219,8 +229,12 @@ def train_td3(cfg: TD3Config) -> dict[str, Any]:
         torch.empty(0, device=device)  # initialise the CUDA context first
         torch.cuda.reset_peak_memory_stats(device)
 
-    batch_per_env = max(1, cfg.batch_size // cfg.num_envs)
-    effective_batch_size = batch_per_env * cfg.num_envs
+    mirror = MirrorMap.load(cfg.mirror_map) if cfg.mirror_map is not None else None
+    mirror_replay = mirror is not None and cfg.mirror_replay
+    batch_per_env = max(
+        1, cfg.batch_size // cfg.num_envs // (2 if mirror_replay else 1)
+    )
+    effective_batch_size = batch_per_env * cfg.num_envs * (2 if mirror_replay else 1)
     use_amp = bool(cfg.amp and device.type == "cuda" and effective_batch_size >= 512)
     amp_dtype = torch.bfloat16 if cfg.amp_dtype == "bfloat16" else torch.float16
     amp_dev = "cuda" if device.type == "cuda" else "cpu"
@@ -237,6 +251,12 @@ def train_td3(cfg: TD3Config) -> dict[str, Any]:
     )
     try:
         n_obs, n_act = envs.num_obs, envs.num_actions
+        if mirror is not None and (mirror.n_obs, mirror.n_act) != (n_obs, n_act):
+            raise ValueError(
+                f"mirror_map is for {mirror.n_obs} observations and {mirror.n_act} actions, "
+                f"the environment has {n_obs} and {n_act}"
+            )
+        mirror_t = mirror.tensors(device) if mirror is not None else None
         low_dof = n_act <= 16
         actor_hidden_dim = cfg.actor_hidden_dim or (256 if low_dof else 512)
         critic_hidden_dim = cfg.critic_hidden_dim or (512 if low_dof else 1024)
@@ -257,7 +277,12 @@ def train_td3(cfg: TD3Config) -> dict[str, Any]:
             if cfg.reward_normalization
             else None
         )
-        actor = Actor(
+        actor_cls = (
+            partial(SymmetricActor, *mirror_t)
+            if mirror_t is not None and cfg.mirror_actor
+            else Actor
+        )
+        actor = actor_cls(
             n_obs=n_obs,
             n_act=n_act,
             num_envs=cfg.num_envs,
@@ -406,6 +431,8 @@ def train_td3(cfg: TD3Config) -> dict[str, Any]:
             nonlocal updates, last_qf_loss, last_q_mean, last_actor_loss
             for _ in range(cfg.num_updates):
                 batch = rb.sample(batch_per_env, generator=update_rng)
+                if mirror_replay:
+                    batch = mirror_batch(batch, mirror_t)
                 with torch.no_grad():
                     if obs_normalizer is not None:
                         batch["observations"] = obs_normalizer(
@@ -428,8 +455,13 @@ def train_td3(cfg: TD3Config) -> dict[str, Any]:
         for global_step in range(cfg.max_global_steps):
             learn = global_step >= cfg.learning_starts
             with torch.no_grad():
+                if obs_normalizer is not None and mirror_t is not None:
+                    # Statistics of the observations and their mirror images stay mirror symmetric.
+                    obs_normalizer.update(
+                        torch.cat([obs, obs[:, mirror_t[0]] * mirror_t[1]])
+                    )
                 norm_obs = (
-                    obs_normalizer(obs, update=True)
+                    obs_normalizer(obs, update=mirror_t is None)
                     if obs_normalizer is not None
                     else obs
                 )
@@ -521,6 +553,7 @@ def train_td3(cfg: TD3Config) -> dict[str, Any]:
         cfg_dict = {
             **asdict(cfg),
             "run_dir": str(run_dir),
+            "mirror_map": None if cfg.mirror_map is None else str(cfg.mirror_map),
             "resolved_gamma": gamma,
             "resolved_actor_hidden_dim": actor_hidden_dim,
             "resolved_critic_hidden_dim": critic_hidden_dim,

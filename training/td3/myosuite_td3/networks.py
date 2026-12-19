@@ -5,6 +5,8 @@
 
 from __future__ import annotations
 
+from typing import Any
+
 import torch
 import torch.nn as nn
 import torch.nn.functional as F
@@ -264,3 +266,38 @@ class Actor(nn.Module):
             )
         act = self(obs)
         return (act + torch.randn_like(act) * self.noise_scales).clamp(-1.0, 1.0)
+
+
+class SymmetricActor(Actor):
+    """Actor whose policy is equivariant to a left-right reflection of the environment.
+
+    The raw output is the mean of the network's response to the observation and the
+    mirrored response to the mirrored observation, so ``pi(M o) = P pi(o)`` holds exactly
+    for the map ``(M, P)``. It expects normalized observations whose statistics are mirror
+    symmetric (the trainer updates the normalizer with both an observation and its mirror).
+
+    Args:
+        obs_index: Mirrored observation source indices.
+        obs_sign: Mirrored observation signs.
+        act_index: Mirrored action source indices.
+        **kwargs: Arguments of :class:`Actor`.
+    """
+
+    def __init__(
+        self,
+        obs_index: torch.Tensor,
+        obs_sign: torch.Tensor,
+        act_index: torch.Tensor,
+        **kwargs: Any,
+    ) -> None:
+        super().__init__(**kwargs)
+        self.register_buffer("obs_index", obs_index.clone())
+        self.register_buffer("obs_sign", obs_sign.clone())
+        self.register_buffer("act_index", act_index.clone())
+
+    def forward(self, obs: torch.Tensor) -> torch.Tensor:
+        """Mirror-equivariant action in ``[-1, 1]`` for normalized observations."""
+        both = self.net(torch.cat([obs, obs[:, self.obs_index] * self.obs_sign]))
+        raw = self.fc_mu[0](both)
+        n = obs.shape[0]
+        return torch.tanh(0.5 * (raw[:n] + raw[n:][:, self.act_index]))
