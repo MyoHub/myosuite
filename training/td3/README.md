@@ -120,6 +120,15 @@ steps, without `--compile`, mean (range) over seeds:
 All Elbow runs end 100 % solved. Seeded runs with and without `--overlap` are not comparable
 draw by draw, because the updates use their own generator.
 
+`--cuda-graph` (off by default) records the update step (critic, delayed actor, target averaging) as CUDA
+graphs and replays them, which removes the Python dispatch of the many small kernels per update. It
+needs CUDA and bf16 (the default), and cannot be combined with `--compile`. The first two updates of each
+kind run eagerly, the graphs are recorded at the third. The random numbers are drawn eagerly, so a seeded run
+trains like the eager one. Vector steps per second of the trainer alone (a stub environment without physics,
+999 observations, 573 actions, 512 environments, batch 3072, 6 updates per step, RTX 5090, 400 steps):
+eager 29.4k, `--cuda-graph` 34.6k, `--overlap` 20.1k, `--cuda-graph --overlap` 32.7k. With real physics, the
+gain is at most the share of the step that the updates take.
+
 `--mirror-map PATH` makes the learner use the left-right symmetry of a body, for tasks such as walking and
 running. `PATH` is an `.npz` with `obs_index`, `obs_sign` and `act_index`: the mirrored observation is
 `obs[:, obs_index] * obs_sign`, the mirrored action `act[:, act_index]`, both involutions (checked on load;

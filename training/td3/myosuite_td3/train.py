@@ -22,6 +22,7 @@ import torch.optim as optim
 import tyro
 from torch.amp import GradScaler, autocast
 
+from myosuite_td3.graphs import UpdateGraphs
 from myosuite_td3.mirror import MirrorMap, mirror_batch
 from myosuite_td3.networks import Actor, Critic, SymmetricActor
 from myosuite_td3.reward import RewardNormalizer
@@ -102,6 +103,9 @@ class TD3Config:
     (on by default; CUDA only, other devices step and update in turn).
     The updates then sample the buffer as it was before the step, so a transition is first used
     one step later."""
+    cuda_graph: bool = False
+    """Capture the update step as a CUDA graph (CUDA only, ``amp_dtype`` ``bfloat16``): the same kernels,
+    launched once instead of one by one. It changes the speed only."""
     mirror_map: Path | None = None
     """``.npz`` with ``obs_index``, ``obs_sign`` and ``act_index`` (see ``myosuite_td3.mirror``) of the
     environment's left-right reflection. With it, the actor is mirror symmetric and the updates
@@ -185,6 +189,23 @@ def evaluate_actor(
             actor.train()
 
 
+def use_cuda_graph(cfg: TD3Config, device: torch.device) -> bool:
+    """Whether the update step runs as a CUDA graph (``cfg.cuda_graph``).
+
+    Raises:
+        ValueError: If the graph is requested without CUDA, with float16 scaling or with ``compile``.
+    """
+    if not cfg.cuda_graph:
+        return False
+    if device.type != "cuda":
+        raise ValueError("cuda_graph needs a CUDA device")
+    if cfg.compile or (cfg.amp and cfg.amp_dtype == "float16"):
+        raise ValueError(
+            "cuda_graph needs amp_dtype bfloat16 (or --no-amp) and no --compile"
+        )
+    return True
+
+
 def use_overlap(cfg: TD3Config, device: torch.device) -> bool:
     """Whether the updates run while the environments step (``cfg.overlap``, CUDA only).
 
@@ -236,6 +257,7 @@ def train_td3(cfg: TD3Config) -> dict[str, Any]:
     )
     effective_batch_size = batch_per_env * cfg.num_envs * (2 if mirror_replay else 1)
     use_amp = bool(cfg.amp and device.type == "cuda" and effective_batch_size >= 512)
+    use_graph = use_cuda_graph(cfg, device)
     amp_dtype = torch.bfloat16 if cfg.amp_dtype == "bfloat16" else torch.float16
     amp_dev = "cuda" if device.type == "cuda" else "cpu"
     scaler = GradScaler(amp_dev, enabled=use_amp and amp_dtype == torch.float16)
@@ -309,12 +331,14 @@ def train_td3(cfg: TD3Config) -> dict[str, Any]:
             lr=cfg.critic_lr,
             weight_decay=cfg.weight_decay,
             fused=use_fused,
+            capturable=use_graph,
         )
         actor_optimizer = optim.AdamW(
             actor.parameters(),
             lr=cfg.actor_lr,
             weight_decay=cfg.weight_decay,
             fused=use_fused,
+            capturable=use_graph,
         )
 
         rb = SimpleReplayBuffer(
@@ -357,7 +381,12 @@ def train_td3(cfg: TD3Config) -> dict[str, Any]:
             discount: torch.Tensor,
             noise: torch.Tensor,
         ) -> tuple[torch.Tensor, torch.Tensor]:
-            with autocast(device_type=amp_dev, dtype=amp_dtype, enabled=use_amp):
+            with autocast(
+                device_type=amp_dev,
+                dtype=amp_dtype,
+                enabled=use_amp,
+                cache_enabled=not use_graph,
+            ):
                 with torch.no_grad():
                     # Target policy smoothing; as in FastTD3 the online actor proposes
                     # next actions (no target actor).
@@ -380,7 +409,12 @@ def train_td3(cfg: TD3Config) -> dict[str, Any]:
             return qf_loss, q_mean
 
         def actor_loss_fn(obs_b: torch.Tensor) -> torch.Tensor:
-            with autocast(device_type=amp_dev, dtype=amp_dtype, enabled=use_amp):
+            with autocast(
+                device_type=amp_dev,
+                dtype=amp_dtype,
+                enabled=use_amp,
+                cache_enabled=not use_graph,
+            ):
                 qf1, qf2 = qnet(obs_b, actor(obs_b))
                 q1 = qnet.get_value(F.softmax(qf1.float(), dim=1))
                 q2 = qnet.get_value(F.softmax(qf2.float(), dim=1))
@@ -391,30 +425,48 @@ def train_td3(cfg: TD3Config) -> dict[str, Any]:
             critic_loss_fn = torch.compile(critic_loss_fn)
             actor_loss_fn = torch.compile(actor_loss_fn)
 
-        def update_critic(data: dict[str, Any]) -> tuple[torch.Tensor, torch.Tensor]:
-            act_b = data["actions"]
-            dones = data["next"]["dones"].bool()
-            truncations = data["next"]["truncations"].bool()
+        def prepare(batch: dict[str, Any]) -> dict[str, torch.Tensor]:
+            act_b = batch["actions"]
+            dones = batch["next"]["dones"].bool()
+            truncations = batch["next"]["truncations"].bool()
             noise = torch.randn(act_b.shape, device=device, generator=update_rng)
-            noise = (noise * cfg.policy_noise).clamp(-cfg.noise_clip, cfg.noise_clip)
-            qf_loss, q_mean = critic_loss_fn(
-                data["observations"],
-                act_b,
-                data["next"]["rewards"],
-                data["next"]["observations"],
+            return {
+                "obs": batch["observations"],
+                "act": act_b,
+                "rewards": batch["next"]["rewards"],
+                "next_obs": batch["next"]["observations"],
                 # Time-outs bootstrap from the true final observation; terminations do not.
-                (truncations | ~dones).float(),
-                gamma ** data["next"]["effective_n_steps"],
-                noise,
+                "bootstrap": (truncations | ~dones).float(),
+                "discount": gamma ** batch["next"]["effective_n_steps"],
+                "noise": (noise * cfg.policy_noise).clamp(
+                    -cfg.noise_clip, cfg.noise_clip
+                ),
+            }
+
+        def update_step(
+            d: dict[str, torch.Tensor], with_actor: bool
+        ) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor | None]:
+            qf_loss, q_mean = critic_loss_fn(
+                d["obs"],
+                d["act"],
+                d["rewards"],
+                d["next_obs"],
+                d["bootstrap"],
+                d["discount"],
+                d["noise"],
             )
             _step(q_optimizer, qf_loss)
-            return qf_loss.detach(), q_mean
+            actor_loss = None
+            if with_actor:
+                actor_loss = actor_loss_fn(d["obs"])
+                _step(actor_optimizer, actor_loss)
+                # The critic's gradients from this loss are discarded at its next zero_grad.
+                actor_loss = actor_loss.detach()
+            with torch.no_grad():
+                torch._foreach_lerp_(q_tgt_params, q_params, cfg.tau)
+            return qf_loss.detach(), q_mean, actor_loss
 
-        def update_actor(data: dict[str, Any]) -> torch.Tensor:
-            actor_loss = actor_loss_fn(data["observations"])
-            _step(actor_optimizer, actor_loss)
-            # The critic's gradients from this loss are discarded at its next zero_grad.
-            return actor_loss.detach()
+        graphs = UpdateGraphs(update_step) if use_graph else None
 
         obs = envs.reset()
         dones: torch.Tensor | None = None
@@ -445,12 +497,14 @@ def train_td3(cfg: TD3Config) -> dict[str, Any]:
                         batch["next"]["rewards"] = reward_normalizer(
                             batch["next"]["rewards"]
                         )
-                last_qf_loss, last_q_mean = update_critic(batch)
                 updates += 1
-                if updates % cfg.policy_frequency == 0:
-                    last_actor_loss = update_actor(batch)
-                with torch.no_grad():
-                    torch._foreach_lerp_(q_tgt_params, q_params, cfg.tau)
+                with_actor = updates % cfg.policy_frequency == 0
+                data = prepare(batch)
+                step_fn = graphs.step if graphs is not None else update_step
+                qf_loss, q_mean, actor_loss = step_fn(data, with_actor)
+                last_qf_loss, last_q_mean = qf_loss, q_mean
+                if actor_loss is not None:
+                    last_actor_loss = actor_loss
 
         for global_step in range(cfg.max_global_steps):
             learn = global_step >= cfg.learning_starts

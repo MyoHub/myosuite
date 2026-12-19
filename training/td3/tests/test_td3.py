@@ -16,7 +16,7 @@ import torch
 
 from myosuite_td3.networks import Actor, Critic
 from myosuite_td3.reward import RewardNormalizer
-from myosuite_td3.train import TD3Config, cli, train_td3
+from myosuite_td3.train import TD3Config, cli, train_td3, use_cuda_graph
 
 ELBOW = "myoElbowPose1D6MRandom-v0"
 
@@ -164,6 +164,48 @@ def test_compiled_losses_train_like_eager(tmp_path: Path) -> None:
     assert eager.keys() == compiled.keys()
     for name, value in eager.items():
         torch.testing.assert_close(compiled[name], value, atol=1e-4, rtol=1e-4)
+
+
+@pytest.mark.tier2
+@pytest.mark.skipif(not torch.cuda.is_available(), reason="needs a GPU")
+def test_cuda_graph_updates_train_like_eager(tmp_path: Path) -> None:
+    def weights(graph: bool) -> dict[str, torch.Tensor]:
+        run_dir = tmp_path / str(graph)
+        summary = train_td3(
+            TD3Config(
+                env_id=ELBOW,
+                device="cuda:0",
+                run_dir=run_dir,
+                num_envs=2,
+                max_global_steps=40,
+                learning_starts=10,
+                batch_size=32,
+                buffer_size=64,
+                eval_episodes=0,
+                export_onnx=False,
+                log_every=0,
+                overlap=False,
+                cuda_graph=graph,
+            )
+        )
+        assert summary["updates"] == 2 * 30
+        ckpt = torch.load(run_dir / "model_final.pt", weights_only=False)
+        return {**ckpt["actor"], **{f"q.{k}": v for k, v in ckpt["qnet"].items()}}
+
+    eager, graphed = weights(False), weights(True)
+    for name, value in eager.items():
+        torch.testing.assert_close(
+            graphed[name].cpu(), value.cpu(), atol=2e-3, rtol=2e-3
+        )
+
+
+@pytest.mark.tier1
+def test_cuda_graph_needs_cuda_and_bfloat16() -> None:
+    with pytest.raises(ValueError, match="needs a CUDA device"):
+        use_cuda_graph(TD3Config(cuda_graph=True), torch.device("cpu"))
+    with pytest.raises(ValueError, match="bfloat16"):
+        use_cuda_graph(TD3Config(cuda_graph=True, compile=True), torch.device("cuda:0"))
+    assert not use_cuda_graph(TD3Config(), torch.device("cpu"))
 
 
 @pytest.mark.tier2
