@@ -99,6 +99,25 @@ def _model_names(names: Sequence[str], info: ModelInfo) -> list[str]:
     return resolve_model_names([str(n) for n in names], model, field_name="qpos")
 
 
+def _indep_positions(
+    path: str, q: np.ndarray, names: Sequence[str], types: Sequence[int],
+    info: ModelInfo,
+) -> np.ndarray:  # fmt: skip
+    """The columns of *info*'s independent joints in a clip's joint positions."""
+    adr = np.cumsum([0] + [QPOS_WIDTH[int(t)] for t in types])
+    if q.shape[1] != adr[-1]:
+        raise ValueError(
+            f"{path}: {q.shape[1]} position columns, the joints need {adr[-1]}"
+        )
+    cols: list[int] = []
+    for n, j in zip(info.indep_names, info.indep_ids):
+        k = names.index(n)
+        if QPOS_WIDTH[int(types[k])] != QPOS_WIDTH[int(info.m.jnt_type[j])]:
+            raise ValueError(f"{path}: joint {n} has another type than the model's")
+        cols += range(adr[k], adr[k + 1])
+    return q[:, cols]
+
+
 def load_clip(
     path: str, info: ModelInfo, R_off: np.ndarray
 ) -> tuple[float, np.ndarray, np.ndarray, np.ndarray]:
@@ -111,11 +130,9 @@ def load_clip(
         raise ValueError(f"{path}: no data for joints {missing}")
     if "qpos" not in data.files:
         q = np.asarray(data["joint_pos"], np.float64)
-        if q.shape[1] != len(names):
-            raise ValueError(
-                f"{path}: {q.shape[1]} joint columns for {len(names)} names"
-            )
-        cols = q[:, [names.index(n) for n in info.indep_names]]
+        hinge = int(mujoco.mjtJoint.mjJNT_HINGE)
+        jtypes = data["jnt_type"] if "jnt_type" in data.files else [hinge] * len(names)
+        cols = _indep_positions(path, q, names, jtypes, info)
         if info.fixed_root:
             return float(data["fps"]), None, None, cols
         R = mt.quat_to_mat(np, np.asarray(data["root_quat"], np.float64)) @ R_off.T
@@ -132,15 +149,10 @@ def load_clip(
         else ([] if info.fixed_root else [free])
         + [1] * (len(names) - (not info.fixed_root))
     )
-    adr = np.cumsum([0] + [QPOS_WIDTH[int(t)] for t in types])
     qpos = np.asarray(data["qpos"], np.float64)
-    if qpos.shape[1] != adr[-1]:
-        raise ValueError(
-            f"{path}: qpos has {qpos.shape[1]} columns, the joints need {adr[-1]}"
-        )
     if "split_points" in data.files and len(data["split_points"]) != 2:
         raise ValueError(f"{path}: several trajectories in one file")
-    joints = qpos[:, [adr[names.index(n)] for n in info.indep_names]]
+    joints = _indep_positions(path, qpos, names, types, info)
     if info.fixed_root:
         return float(data["frequency"]), None, None, joints
     if names[0] != info.root_joint_name or int(types[0]) != free:
@@ -198,8 +210,15 @@ def _process_clip(
     t = np.arange(n) * dt * fps
     i0 = np.minimum(np.floor(t).astype(np.int64), T_src - 2)
     a = np.clip(t - i0, 0.0, 1.0)[:, None]
-    j = j[i0] * (1 - a) + j[i0 + 1] * a
+    src = j
+    j = src[i0] * (1 - a) + src[i0 + 1] * a
     jd = _gradient(j, dt)
+    for k, c in enumerate(info.indep_balls):  # a ball: slerp, child-frame velocity
+        ball = slice(c, c + 4)
+        j[:, ball] = _slerp(src[i0, ball], src[i0 + 1, ball], a[:, 0])
+        Rj = mt.quat_to_mat(np, j[:, ball])
+        wj = (Rj.swapaxes(-1, -2) @ _angular_velocity(Rj, dt)[..., None])[..., 0]
+        jd = np.concatenate((jd[:, : c - k], wj, jd[:, c - k + 4 :]), axis=1)
     if fixed:  # zero-width root, identity rotation
         p, v, w_body = np.zeros((n, 0)), np.zeros((n, 0)), np.zeros((n, 0))
         R = np.broadcast_to(np.eye(3), (n, 3, 3)).copy()
@@ -224,7 +243,7 @@ def _process_clip(
         return qpos, qvel
 
     qpos, qvel = full_state(j)
-    reset_qpos, reset_qvel = full_state(np.clip(j, info.q_lo, info.q_hi))
+    reset_qpos, reset_qvel = full_state(info.clamp(j))
     # forward kinematics of the tracked bodies
     d = mujoco.MjData(m)
     B = len(tracked)

@@ -43,7 +43,7 @@ VALIDATION_REL_SITE = 0.5
 
 def tracking_errors(
     xp: Any, s: mt.TrackState, f: mt.TrackFeatures, r: mt.TrackRef,
-    ref_body_pos: Any, ref_body_lin_vel: Any, indep_cols: Any, effectors: Any = None,
+    ref_body_pos: Any, ref_body_lin_vel: Any, indep_vcols: Any, effectors: Any = None,
 ) -> dict[str, Any]:  # fmt: skip
     """Per-state errors against the reference (each ``(...,)``).
 
@@ -54,7 +54,8 @@ def tracking_errors(
         r: Reference at the state's frame.
         ref_body_pos: ``(..., B, 3)`` reference body positions.
         ref_body_lin_vel: ``(..., B, 3)`` reference body velocities.
-        indep_cols: Columns of the independent joints in ``joint_pos``.
+        indep_vcols: Columns of the independent joints in ``joint_vel`` (the joint
+            difference's columns; a ball joint's three are its rotation vector).
         effectors: Columns of the effector bodies among the tracked ones (adds ``eff``).
 
     Returns:
@@ -62,7 +63,7 @@ def tracking_errors(
         and in the root frame, world body distances (m), root angle (rad), body
         velocity error (m/s) and the relative site deviation.
     """
-    dq = s.joint_pos[..., indep_cols] - r.joint_pos[..., indep_cols]
+    dq = mt.joint_difference(xp, s.joint_pos, r.joint_pos, s.balls)[..., indep_vcols]
     d = xp.sqrt(((f.site_rpos - r.site_rpos) ** 2).sum(-1))
     loc = (f.site_rpos[..., None, :] @ f.root_rot)[..., 0, :]
     ref_loc = (r.site_rpos[..., None, :] @ r.root_rot)[..., 0, :]
@@ -175,7 +176,7 @@ def evaluate(
     sums: dict[str, np.ndarray] = {k: np.zeros(n) for k, _ in metrics.values()}
     counts, returns = np.zeros(n), np.zeros(n)
     failed, failed_05 = np.zeros(n, bool), np.zeros(n, bool)
-    cols = np.asarray(u.info.indep_cols)
+    cols = np.asarray(u.info.indep_vcols)
     for i, c in enumerate(ids):
         obs, _ = env.reset(options={"clip": c})
         done = False

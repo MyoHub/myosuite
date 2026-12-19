@@ -19,6 +19,7 @@ fingers disabled) is the built-in model; :func:`register_model` adds others.
 from __future__ import annotations
 
 import functools
+import importlib.util
 import re
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
@@ -28,6 +29,7 @@ import mujoco
 import numpy as np
 
 from myosuite.physics.joint_coupling import JointCouplings
+from myosuite.terms import mimic_track as mt
 
 GROUND_BODY = "terrain"
 """Name of the ground body and geom (mjlab's plane terrain)."""
@@ -63,6 +65,7 @@ class MimicModelCfg:
         motor_expr: Regexes of the actuator names that are motors (joint or site
             transmission, no or first-order dynamics); every other actuator is a tendon
             muscle.
+        untracked_joints: Name prefixes of joints the qpos and qvel rewards leave out.
         mirror_sides: Left / right suffix pairs of a left-right symmetric body (mirror
             augmentation of a learning method); ``None``: not symmetric.
         effectors: Tracked bodies whose world position error is a success metric
@@ -83,6 +86,7 @@ class MimicModelCfg:
     foot_bodies: tuple[str, ...]
     muscle_tendon_expr: tuple[str, ...]
     motor_expr: tuple[str, ...] = ()
+    untracked_joints: tuple[str, ...] = ()
     mirror_sides: tuple[tuple[str, str], ...] | None = None
     effectors: tuple[str, ...] = ()
     effector_metric: str = "effector_err_mm"
@@ -104,17 +108,12 @@ INIT_ROT = (0.7071068, 0.0, 0.0, 0.7071068)
 """+90 deg about z: myofullbody's default pose faces +x."""
 
 
-def _myofullbody_spec(self_collisions: bool = True) -> mujoco.MjSpec:
-    from ml_collections import config_dict  # noqa: PLC0415
-
+def _task_body(spec: mujoco.MjSpec, self_collisions: bool) -> mujoco.MjSpec:
+    """The scene-free task body: no keyframes, ground or lights, root facing +y."""
     from myosuite.integrations.musclemimic.fullbody_model import (  # noqa: PLC0415
         FULLBODY_BODY2SITES_FOR_MIMIC,
-        build_native_mimic_fullbody_spec,
     )
 
-    spec = build_native_mimic_fullbody_spec(
-        config_dict.create(disable_fingers=True, model_name="myofullbody")
-    )
     spec.njmax = spec.nconmax = spec.nuser_jnt = -1
     spec.option.timestep = mujoco.MjSpec().option.timestep
     for key in list(spec.keys):
@@ -137,6 +136,31 @@ def _myofullbody_spec(self_collisions: bool = True) -> mujoco.MjSpec:
     return spec
 
 
+def _myofullbody_spec(self_collisions: bool = True) -> mujoco.MjSpec:
+    from ml_collections import config_dict  # noqa: PLC0415
+
+    from myosuite.integrations.musclemimic.fullbody_model import (  # noqa: PLC0415
+        build_native_mimic_fullbody_spec,
+    )
+
+    spec = build_native_mimic_fullbody_spec(
+        config_dict.create(disable_fingers=True, model_name="myofullbody")
+    )
+    return _task_body(spec, self_collisions)
+
+
+def _myo_sim_body_spec(name: str, self_collisions: bool = True) -> mujoco.MjSpec:
+    """myo_sim body *name* as shipped (ball joints, compliant tendons), as the task body."""
+    import myo_sim  # noqa: PLC0415
+
+    return _task_body(myo_sim.load_spec(name), self_collisions)
+
+
+def _myo_sim_has_compliant_bodies() -> bool:
+    """The installed myo_sim ships the full-body models with ball joints and compliant tendons."""
+    return importlib.util.find_spec("myo_sim.compliant") is not None
+
+
 ELBOW_TIP = "hand_tip"
 """Massless body at the middle fingertip of ``myoelbow2dof`` (its effector)."""
 
@@ -156,33 +180,48 @@ def _myoelbow2dof_spec(self_collisions: bool = True) -> mujoco.MjSpec:
     return spec
 
 
-MODELS: dict[str, MimicModelCfg] = {
-    "myofullbody": MimicModelCfg(
-        name="myofullbody",
-        build_spec=_myofullbody_spec,
-        tracked_bodies=(
-            "pelvis",
-            "lumbar1",
-            "head",
-            "humerus_l",
-            "ulna_l",
-            "lunate_l",
-            "humerus_r",
-            "ulna_r",
-            "lunate_r",
-            "femur_l",
-            "tibia_l",
-            "talus_l",
-            "toes_l",
-            "femur_r",
-            "tibia_r",
-            "talus_r",
-            "toes_r",
-        ),  # fmt: skip
+_FULLBODY_TRACKED = (
+    "pelvis",
+    "lumbar1",
+    "head",
+    "humerus_l",
+    "ulna_l",
+    "lunate_l",
+    "humerus_r",
+    "ulna_r",
+    "lunate_r",
+    "femur_l",
+    "tibia_l",
+    "talus_l",
+    "toes_l",
+    "femur_r",
+    "tibia_r",
+    "talus_r",
+    "toes_r",
+)  # fmt: skip
+
+def _fullbody_cfg(
+    name: str,
+    build_spec: Callable[[bool], mujoco.MjSpec],
+    untracked_joints: tuple[str, ...] = (),
+) -> MimicModelCfg:
+    return MimicModelCfg(
+        name=name,
+        build_spec=build_spec,
+        tracked_bodies=_FULLBODY_TRACKED,
         foot_bodies=("calcn_r", "toes_r", "calcn_l", "toes_l"),
         muscle_tendon_expr=(r".*_tendon(_l|_left)?",),
+        untracked_joints=untracked_joints,
         mirror_sides=MIRROR_SIDES,
-    ),
+    )
+
+
+UNTRACKED_TOES = ("mtp_angle_", "hallux_mtp_angle_", "hallux_ip_angle_")
+"""Toe joints of the myo_sim 1.0 bodies, left out of the qpos and qvel rewards: their
+motion is passive and its tracking error says little about the gait."""
+
+MODELS: dict[str, MimicModelCfg] = {
+    "myofullbody": _fullbody_cfg("myofullbody", _myofullbody_spec),
     "myoelbow2dof": MimicModelCfg(
         name="myoelbow2dof",
         build_spec=_myoelbow2dof_spec,
@@ -196,6 +235,11 @@ MODELS: dict[str, MimicModelCfg] = {
         nconmax=16,
     ),
 }
+if _myo_sim_has_compliant_bodies():  # myo_sim 1.0: the bodies under their plain names
+    for _name in ("myofullbody", "myofullbody_locomotion"):
+        MODELS[_name] = _fullbody_cfg(
+            _name, functools.partial(_myo_sim_body_spec, _name), UNTRACKED_TOES
+        )
 DEFAULT_MODEL = "myofullbody"
 
 
@@ -294,7 +338,8 @@ def compiled_body(name: str) -> mujoco.MjModel:
 
 def body_info(name: str) -> ModelInfo:
     """:class:`ModelInfo` of model *name* (its motors classified by ``motor_expr``)."""
-    return ModelInfo(compiled_body(name), model_cfg(name).motor_expr or None)
+    cfg = model_cfg(name)
+    return ModelInfo(compiled_body(name), cfg.motor_expr or None, cfg.untracked_joints)
 
 
 def goal_layout(task: Any, name: str) -> tuple[int | None, list[int], tuple[Any, Any]]:
@@ -348,6 +393,33 @@ def task_on_model(task: Any, name: str) -> Any:
     return for_body(task, body_info(name).fixed_root, model_cfg(name).ground)
 
 
+_WIDE = {
+    int(mujoco.mjtJoint.mjJNT_HINGE): np.pi,
+    int(mujoco.mjtJoint.mjJNT_SLIDE): 1.0,
+    int(mujoco.mjtJoint.mjJNT_BALL): np.pi,
+}
+"""Range (rad or m) the bookkeeping gives a joint without limits."""
+
+
+def _is_ball(m: mujoco.MjModel, j: int) -> bool:
+    return int(m.jnt_type[j]) == int(mujoco.mjtJoint.mjJNT_BALL)
+
+
+def _joint_columns(
+    m: mujoco.MjModel, joints: list[int]
+) -> tuple[np.ndarray, np.ndarray, dict[int, tuple[int, int]]]:
+    """qpos and dof addresses of *joints*, and each one's first column in them."""
+    qadr: list[int] = []
+    dadr: list[int] = []
+    first = {}
+    for j in joints:
+        first[j] = (len(qadr), len(dadr))
+        ball = _is_ball(m, j)
+        qadr += range(m.jnt_qposadr[j], m.jnt_qposadr[j] + (4 if ball else 1))
+        dadr += range(m.jnt_dofadr[j], m.jnt_dofadr[j] + (3 if ball else 1))
+    return np.array(qadr, np.int64), np.array(dadr, np.int64), first
+
+
 class ModelInfo:
     """Joint and actuator bookkeeping of a compiled body.
 
@@ -364,9 +436,15 @@ class ModelInfo:
         m: The compiled body.
         motor_expr: Regexes of the motors' actuator names (``None``: every non-muscle
             actuator is a motor).
+        untrack: Name prefixes of joints the qpos and qvel rewards leave out.
     """
 
-    def __init__(self, m: mujoco.MjModel, motor_expr: Sequence[str] | None = None):
+    def __init__(
+        self,
+        m: mujoco.MjModel,
+        motor_expr: Sequence[str] | None = None,
+        untrack: Sequence[str] = (),
+    ):
         free = [j for j in range(m.njnt) if m.jnt_type[j] == mujoco.mjtJoint.mjJNT_FREE]
         if len(free) > 1:
             raise ValueError(
@@ -400,16 +478,42 @@ class ModelInfo:
             j for j in range(m.njnt) if m.jnt_type[j] != mujoco.mjtJoint.mjJNT_FREE
         ]
         self.joint_names = [m.joint(j).name for j in self.joint_ids]
-        self.joint_qadr = m.jnt_qposadr[self.joint_ids].copy()
-        self.joint_dadr = m.jnt_dofadr[self.joint_ids].copy()
+        self.joint_qadr, self.joint_dadr, first = _joint_columns(m, self.joint_ids)
+        self.balls = tuple(first[j][0] for j in self.joint_ids if _is_ball(m, j))
+        """First ``joint_pos`` column of every ball joint (4 columns: a wxyz quaternion)."""
+        self.untrack_vcols = tuple(
+            c
+            for j in self.joint_ids
+            if m.joint(j).name.startswith(tuple(untrack))
+            for c in range(first[j][1], first[j][1] + (3 if _is_ball(m, j) else 1))
+        )
+        """``joint_vel`` columns of the untracked joints (left out of the qpos and qvel rewards)."""
         self.indep_ids = [j for j in self.joint_ids if j not in coupled]
         self.indep_names = [m.joint(j).name for j in self.indep_ids]
-        self.indep_cols = [self.joint_ids.index(j) for j in self.indep_ids]
-        self.indep_qadr = m.jnt_qposadr[self.indep_ids].copy()
-        self.indep_dadr = m.jnt_dofadr[self.indep_ids].copy()
-        if not m.jnt_limited[self.indep_ids].all():
-            raise ValueError("every independent joint needs a range")
-        self.q_lo, self.q_hi = m.jnt_range[self.indep_ids].T.copy()
+        # first position and velocity column of every independent joint
+        self.indep_qadr, self.indep_dadr, self.indep_first = _joint_columns(
+            m, self.indep_ids
+        )
+        self.indep_balls = tuple(
+            self.indep_first[j][0] for j in self.indep_ids if _is_ball(m, j)
+        )
+        # columns of the independent coordinates in joint_qadr / joint_dadr
+        self.indep_cols = np.searchsorted(self.joint_qadr, self.indep_qadr).tolist()
+        self.indep_vcols = np.searchsorted(self.joint_dadr, self.indep_dadr).tolist()
+        # ranges per position column (a ball's quaternion: +-1), and the balls' cones
+        lo, hi, cones = [], [], []
+        for j in self.indep_ids:
+            half = _WIDE[int(m.jnt_type[j])]
+            wide = (-half, half)
+            a, b = m.jnt_range[j] if m.jnt_limited[j] else wide
+            if _is_ball(m, j):
+                cones.append(b)
+                lo += [-1.0] * 4
+                hi += [1.0] * 4
+            else:
+                lo.append(a)
+                hi.append(b)
+        self.q_lo, self.q_hi, self.ball_cones = map(np.array, (lo, hi, cones))
         names = [m.actuator(a).name for a in range(m.nu)]
         is_muscle = m.actuator_dyntype == mujoco.mjtDyn.mjDYN_MUSCLE
         if motor_expr is None:
@@ -469,6 +573,17 @@ class ModelInfo:
         lo, hi = m.actuator_ctrlrange[motors].T
         self.motor_lo, self.motor_hi = lo.copy(), hi.copy()
         """Control range of the motors (an action in [0, 1] maps onto it)."""
+
+    def clamp(self, q: np.ndarray) -> np.ndarray:
+        """Independent positions ``(..., nq)`` inside their ranges (a ball: turned back
+        to its cone)."""
+        q = np.clip(q, self.q_lo, self.q_hi)
+        for c, cone in zip(self.indep_balls, self.ball_cones):
+            v = mt.quat_to_rotvec(np, q[..., c : c + 4])
+            angle = np.linalg.norm(v, axis=-1, keepdims=True)
+            inside = mt.rotvec_to_quat(np, v * cone / np.maximum(angle, 1e-12))
+            q[..., c : c + 4] = np.where(angle > cone, inside, q[..., c : c + 4])
+        return q
 
     def action_to_ctrl(self, xp: Any, action: Any) -> Any:
         """Control of an action in [0, 1] (clipped): the muscles' excitation as is, the

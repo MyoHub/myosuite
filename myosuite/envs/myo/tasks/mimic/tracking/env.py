@@ -42,9 +42,10 @@ def observation_dims(
     model: str = "myofullbody",
 ) -> dict[str, int]:
     """Size of every policy term and of the goal (on body *model*)."""
-    n_j, n_m, n_s = len(info.joint_ids), info.num_muscles, num_tracked - 1
+    n_m, n_s = info.num_muscles, num_tracked - 1
+    n_q, n_v = len(info.joint_qadr) + 2 * len(info.balls), len(info.joint_dadr)
     sizes = {
-        "root_pos": 5, "joint_pos": n_j, "root_vel": 6, "joint_vel": n_j,
+        "root_pos": 5, "joint_pos": n_q, "root_vel": 6, "joint_vel": n_v,
         "muscle_length": n_m, "muscle_velocity": n_m, "muscle_force": n_m,
         "muscle_excitation": info.num_actuators, "muscle_activation": n_m,
         "touch": num_touch, "site_rpos": 3 * n_s, "site_rangles": 3 * n_s,
@@ -105,7 +106,16 @@ class MimicEnv(CtrlStageHost, MyoGymnasiumEnv, EzPickle):
             **self.metadata,
             "render_fps": max(1, round(1 / self._ctrl_dt)),
         }
-        self.info = ModelInfo(self.model, self._model_cfg.motor_expr or None)
+        self._plant: Any = None  # myo_sim's compliant-tendon muscles
+        if self.model.nuserdata > 0:
+            from myo_sim.compliant import CompliantTendons  # noqa: PLC0415
+
+            self._plant = CompliantTendons(self.model)
+        self.info = ModelInfo(
+            self.model,
+            self._model_cfg.motor_expr or None,
+            self._model_cfg.untracked_joints,
+        )
         self._muscle_act_ind = self.model.actuator_dyntype == mujoco.mjtDyn.mjDYN_MUSCLE
         m = self.model
         self._tracked = np.array([m.body(n).id for n in self._model_cfg.tracked_bodies])
@@ -193,6 +203,8 @@ class MimicEnv(CtrlStageHost, MyoGymnasiumEnv, EzPickle):
             muscle_length=d.actuator_length[mus],
             muscle_velocity=d.actuator_velocity[mus],
             muscle_force=d.actuator_force[mus],
+            balls=info.balls,
+            untrack_vcols=info.untrack_vcols,
         )
 
     def _goal(self) -> np.ndarray:
@@ -259,13 +271,30 @@ class MimicEnv(CtrlStageHost, MyoGymnasiumEnv, EzPickle):
             **{f"dev_{n}": v for n, v in devs.items()},
         }
 
+    def _step_physics(self, nstep: int | None = None) -> None:
+        if self._plant is None:
+            return super()._step_physics(nstep)
+        from myo_sim import compliant  # noqa: PLC0415
+
+        n = self.frame_skip if nstep is None else nstep
+        compliant.step(self.model, self.data, self._plant, n)
+        compliant.forward(self.model, self.data, self._plant)
+
     # ------------------------------------------------------------------ episodes
     def reset(
         self, seed: int | None = None, options: dict | None = None
     ) -> tuple[np.ndarray, dict[str, Any]]:
         """Start an episode; ``options={"clip": c}`` plays clip ``c`` from its start."""
         self._reset_clip = None if options is None else options.get("clip")
-        return super().reset(seed=seed, options=options)
+        obs, info = super().reset(seed=seed, options=options)
+        if self._plant is not None:  # mj_forward left the muscle forces out
+            from myo_sim import compliant  # noqa: PLC0415
+
+            compliant.forward(self.model, self.data, self._plant)
+            obs = self._ensure_obs_gymnasium_compliant(
+                self._obs_dict_to_vec(self._get_obs_dict(self._accessor))
+            )
+        return obs, info
 
     def reset_task(self, np_random: np.random.Generator) -> dict[str, Any]:
         """Fold the last episode into the reset statistics and write a reference state."""

@@ -42,8 +42,9 @@ class TrackState:
             fixed root (likewise ``root_quat`` and ``root_qvel``).
         root_quat: ``(..., 4)`` free-joint orientation (wxyz).
         root_qvel: ``(..., 6)`` free-joint velocity ``[v world, w body]``.
-        joint_pos: ``(..., J)`` every non-root joint, model order.
-        joint_vel: ``(..., J)``.
+        joint_pos: ``(..., J)`` qpos of every non-root joint, model order (a ball joint
+            has the 4 columns of its wxyz quaternion).
+        joint_vel: ``(..., V)`` their qvel (a ball joint: child-frame angular velocity).
         body_pos: ``(..., B, 3)`` tracked body origins (env frame), pelvis first.
         body_rot: ``(..., B, 3, 3)`` tracked body rotations.
         body_lin_vel: ``(..., B, 3)`` linear velocity of the body origins (world).
@@ -55,6 +56,8 @@ class TrackState:
         muscle_length: ``(..., M)`` optional.
         muscle_velocity: ``(..., M)`` optional.
         muscle_force: ``(..., M)`` optional.
+        balls: First ``joint_pos`` column of every ball joint, increasing.
+        untrack_vcols: ``joint_vel`` columns left out of ``qpos`` / ``qvel`` rewards.
     """
 
     root_pos: Any
@@ -72,6 +75,8 @@ class TrackState:
     muscle_length: Any = None
     muscle_velocity: Any = None
     muscle_force: Any = None
+    balls: tuple[int, ...] = ()
+    untrack_vcols: tuple[int, ...] = ()
 
 
 @dataclass
@@ -212,6 +217,96 @@ def rotation_angle(xp: Any, Ra: Any, Rb: Any) -> Any:
 
 
 # ---------------------------------------------------------------------------
+# Joint coordinates: scalar joints and ball joints (wxyz quaternions). ``balls`` holds
+# each ball's first qpos column; its three velocity columns start at ``column - k`` for
+# the k-th ball. Without balls every function is the plain vector operation.
+# ---------------------------------------------------------------------------
+
+
+def _unit(xp: Any, q: Any) -> Any:
+    return q / xp.sqrt((q * q).sum(-1))[..., None]
+
+
+def _quat_mul(xp: Any, a: Any, b: Any) -> Any:
+    aw, ax, ay, az = a[..., 0], a[..., 1], a[..., 2], a[..., 3]
+    bw, bx, by, bz = b[..., 0], b[..., 1], b[..., 2], b[..., 3]
+    return xp.stack(
+        (
+            aw * bw - ax * bx - ay * by - az * bz,
+            aw * bx + ax * bw + ay * bz - az * by,
+            aw * by - ax * bz + ay * bw + az * bx,
+            aw * bz + ax * by - ay * bx + az * bw,
+        ),
+        axis=-1,
+    )
+
+
+def rotvec_to_quat(xp: Any, v: Any) -> Any:
+    """Rotation vector -> unit quaternion (wxyz), smooth at zero."""
+    t2 = (v * v).sum(-1)[..., None]
+    small = t2 < 1e-8
+    t = xp.sqrt(xp.where(small, xp.ones_like(t2), t2))
+    w = xp.where(small, 1 - t2 / 8, xp.cos(t / 2))
+    k = xp.where(small, 0.5 - t2 / 48, xp.sin(t / 2) / t)
+    return xp.concatenate((w, k * v), axis=-1)
+
+
+def joint_difference(xp: Any, q0: Any, q1: Any, balls: tuple[int, ...] = ()) -> Any:
+    """``q1 - q0`` in velocity columns (``mj_differentiatePos`` with dt 1).
+
+    Args:
+        xp: Array module.
+        q0: ``(..., J)`` joint positions.
+        q1: ``(..., J)``.
+        balls: First column of every ball joint.
+
+    Returns:
+        ``(..., V)``; a ball's columns are the rotation vector from ``q0`` to ``q1`` in
+        the child frame at ``q0``.
+    """
+    if len(balls) == 0:
+        return q1 - q0
+    parts, i = [], 0
+    for c in balls:
+        a, b = _unit(xp, q0[..., c : c + 4]), _unit(xp, q1[..., c : c + 4])
+        inv = xp.concatenate((a[..., :1], -a[..., 1:]), axis=-1)
+        parts += [
+            q1[..., i:c] - q0[..., i:c],
+            quat_to_rotvec(xp, _quat_mul(xp, inv, b)),
+        ]
+        i = c + 4
+    return xp.concatenate((*parts, q1[..., i:] - q0[..., i:]), axis=-1)
+
+
+def joint_integrate(xp: Any, q: Any, dq: Any, balls: tuple[int, ...] = ()) -> Any:
+    """``q + dq`` (``mj_integratePos`` with dt 1; the inverse of :func:`joint_difference`)."""
+    if len(balls) == 0:
+        return q + dq
+    parts, i = [], 0
+    for k, c in enumerate(balls):
+        step = rotvec_to_quat(xp, dq[..., c - k : c - k + 3])
+        parts += [
+            q[..., i:c] + dq[..., i - k : c - k],
+            _unit(xp, _quat_mul(xp, q[..., c : c + 4], step)),
+        ]
+        i = c + 4
+    return xp.concatenate((*parts, q[..., i:] + dq[..., i - len(balls) :]), axis=-1)
+
+
+def joint_features(xp: Any, q: Any, balls: tuple[int, ...] = ()) -> Any:
+    """Joint positions as a network sees them, ``(..., J + 2 K)``: a ball joint's
+    quaternion as the first two columns of its rotation matrix (continuous, no sign)."""
+    if len(balls) == 0:
+        return q
+    parts, i = [], 0
+    for c in balls:
+        R = quat_to_mat(xp, _unit(xp, q[..., c : c + 4]))
+        parts += [q[..., i:c], _flat(R[..., :, :2])]
+        i = c + 4
+    return xp.concatenate((*parts, q[..., i:]), axis=-1)
+
+
+# ---------------------------------------------------------------------------
 # Shared quantities
 # ---------------------------------------------------------------------------
 
@@ -284,7 +379,7 @@ def _root(xp: Any, s: TrackState, f: TrackFeatures) -> Any:
 
 OBSERVATIONS = {
     "root_pos": _root,
-    "joint_pos": lambda xp, s, f: s.joint_pos,
+    "joint_pos": lambda xp, s, f: joint_features(xp, s.joint_pos, s.balls),
     "root_vel": lambda xp, s, f: s.root_qvel,
     "joint_vel": lambda xp, s, f: s.joint_vel,
     "muscle_length": lambda xp, s, f: s.muscle_length,
@@ -397,17 +492,30 @@ def _exp_mse(xp: Any, err: Any, kernel: float, axes: Any = -1) -> Any:
     return xp.exp(-kernel * (err * err).mean(axes))
 
 
+def _drop_cols(xp: Any, x: Any, cols: tuple[int, ...]) -> Any:
+    if len(cols) == 0:
+        return x
+    parts, i = [], 0
+    for c in sorted({int(v) for v in cols}):
+        if i < c:
+            parts.append(x[..., i:c])
+        i = c + 1
+    if i < x.shape[-1]:
+        parts.append(x[..., i:])
+    return xp.concatenate(parts, axis=-1)
+
+
 def _qpos(xp: Any, s: TrackState, f: TrackFeatures, r: TrackRef, kernel: float) -> Any:
-    e = xp.concatenate(
-        ((r.root_pos - s.root_pos) ** 2, (r.joint_pos - s.joint_pos) ** 2), axis=-1
-    ).mean(-1)
+    dq = _drop_cols(
+        xp, joint_difference(xp, s.joint_pos, r.joint_pos, s.balls), s.untrack_vcols
+    )
+    e = xp.concatenate(((r.root_pos - s.root_pos) ** 2, dq**2), axis=-1).mean(-1)
     return xp.exp(-kernel * (e + rotation_angle(xp, r.root_rot, f.root_rot)))
 
 
 def _qvel(xp: Any, s: TrackState, f: TrackFeatures, r: TrackRef, kernel: float) -> Any:
-    err = xp.concatenate(
-        (r.root_qvel - s.root_qvel, r.joint_vel - s.joint_vel), axis=-1
-    )
+    dv = _drop_cols(xp, r.joint_vel - s.joint_vel, s.untrack_vcols)
+    err = xp.concatenate((r.root_qvel - s.root_qvel, dv), axis=-1)
     return _exp_mse(xp, err, kernel)
 
 
