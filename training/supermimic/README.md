@@ -152,6 +152,21 @@ annealing down to ``action_noise_final``; set it to ``action_noise`` to keep the
 budget. ``tests/test_submodel.py`` runs the runner-vs-env and collector-vs-``env.step`` checks on
 a fixed-base body with muscles, a direct and a first-order joint motor and a site force / torque motor.
 
+### More reliable training across seeds
+
+With compliant tendons, the outcome of a run can depend strongly on the seed. Three opt-in settings together made it
+reliable:
+
+```bash
+--agent.state-grad-cap 8          # limit each trajectory's gradient to 8x the batch median at that imagined step
+--agent.noise-free-frac 0.25      # a quarter of the envs collects without exploration noise
+--agent.lr-decay-iters 11000      # decay the learning rate over the run's own length
+```
+
+On a full body with compliant tendons (in development), trained for about 11,000 iterations on 108 KIT clips, five seeds
+completed 108, 108, 108, 105 and 107 clips. With the default settings, three seeds completed 104, 38 and 32. The settings
+were tested together; the share of each one is not known.
+
 ## Planned: DynSyn action groups
 
 The policy acts through an action map from its outputs to the muscle excitations: identity today, so checkpoints hold

@@ -110,19 +110,25 @@ class AnalyticObsGroup:
 
 class ClipRowGrad(torch.autograd.Function):
     """Identity on a group of (B, ...) tensors. Backward rescales each row's gradient, taken over the whole group and
-    multiplied by ``scale``, to norm <= ``max_norm``, and appends the fraction of clipped rows to ``stats``."""
+    multiplied by ``scale``, to norm <= ``max_norm`` (``cap`` > 0: to ``cap`` times the rows' median norm instead), and
+    appends the fraction of clipped rows to ``stats``."""
 
     @staticmethod
-    def forward(ctx, max_norm: float, scale: float, stats: list, *xs):
-        ctx.max_norm, ctx.scale, ctx.stats = max_norm, scale, stats
+    def forward(ctx, max_norm: float, cap: float, scale: float, stats: list, *xs):
+        ctx.max_norm, ctx.cap, ctx.scale, ctx.stats = max_norm, cap, scale, stats
         return tuple(x.view_as(x) for x in xs)
 
     @staticmethod
     def backward(ctx, *gs):
         norm = ctx.scale * sum(g.flatten(1).square().sum(-1) for g in gs).sqrt()
-        k = (ctx.max_norm / norm.clamp(min=1e-30)).clamp(max=1.0)
+        top = (
+            ctx.cap * norm.sort().values[len(norm) // 2]
+            if ctx.cap > 0
+            else ctx.max_norm
+        )
+        k = (top / norm.clamp(min=1e-30)).clamp(max=1.0)
         ctx.stats.append((k < 1).float().mean())
-        return (None, None, None) + tuple(
+        return (None, None, None, None) + tuple(
             g * k.view(-1, *(1,) * (g.dim() - 1)) for g in gs
         )
 
@@ -719,10 +725,16 @@ class SuperMimicRunner:
                 S, a_last, hist, f, x = self.imag_step_z(S, hist, f, a_last, Z[t], G[t])
             else:
                 S, a_last, hist, f, x = step(S, hist, f, a_last)
-            if c.state_grad_clip > 0:
+            if c.state_grad_clip > 0 or c.state_grad_cap > 0:
                 live = [i for i, xh in enumerate(hist) if xh is not None]
                 out = ClipRowGrad.apply(
-                    c.state_grad_clip, B, clipped, *S, a_last, *(hist[i] for i in live)
+                    c.state_grad_clip,
+                    c.state_grad_cap,
+                    B,
+                    clipped,
+                    *S,
+                    a_last,
+                    *(hist[i] for i in live),
                 )
                 S, a_last, hist = out[: len(S)], out[len(S)], list(hist)
                 for i, xh in zip(live, out[len(S) + 1 :], strict=True):
@@ -1101,7 +1113,7 @@ class SuperMimicRunner:
                     )
                 if progress is not None:
                     row["action_noise"] = self.noise_at(progress)
-                if c.state_grad_clip > 0:
+                if c.state_grad_clip > 0 or c.state_grad_cap > 0:
                     row["pi_state_clip"] = mean(agg["clip"])
                 if stats["r_terms"]:
                     terms = torch.stack(stats["r_terms"]).mean(0).tolist()

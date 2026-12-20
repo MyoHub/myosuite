@@ -102,6 +102,9 @@ class SuperMimicRunnerCfg(RslRlBaseRunnerCfg):
     gradient (observation -> policy -> activation -> world model -> observation) that lets a few imagined
     trajectories dominate an update (MS-Human-700: pre-clip policy gradient norms of 1e2-1e5, ~100 % from 1 % of the
     trajectories). 0: off."""
+    state_grad_cap: float = 0.0
+    """Replaces state_grad_clip's fixed norm by this many times the batch median of the gradient norms at the same
+    imagined step, so the limit follows the gradient's scale over training. 0: off."""
 
     # optimization
     lr: float = 2e-4

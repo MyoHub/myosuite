@@ -68,7 +68,7 @@ def test_clip_row_grad_bounds_each_row_over_the_group() -> None:
     a = torch.randn(3, 4, requires_grad=True)
     b = torch.randn(3, 2, 2, requires_grad=True)
     stats: list = []
-    a1, b1 = ClipRowGrad.apply(1.0, 2.0, stats, a, b)
+    a1, b1 = ClipRowGrad.apply(1.0, 0.0, 2.0, stats, a, b)
     w = torch.tensor([10.0, 0.01, 0.3])
     ((a1.sum(-1) + b1.flatten(1).sum(-1)) * w).sum().backward()
     norm = 2.0 * torch.sqrt(
@@ -76,6 +76,20 @@ def test_clip_row_grad_bounds_each_row_over_the_group() -> None:
     )
     torch.testing.assert_close(norm, torch.tensor([1.0, 2 * 0.01 * 8**0.5, 1.0]))
     assert len(stats) == 1 and abs(float(stats[0]) - 2 / 3) < 1e-6
+
+
+def test_clip_row_grad_caps_at_a_multiple_of_the_median() -> None:
+    """state_grad_cap: only the outlier row is rescaled, at any overall gradient scale."""
+    from supermimic.runner import ClipRowGrad
+
+    for scale in (1e-3, 1e3):
+        a = torch.ones(3, 4, requires_grad=True)
+        stats: list = []
+        (out,) = ClipRowGrad.apply(100.0, 8.0, 1.0, stats, a)
+        (out.sum(-1) * scale * torch.tensor([1.0, 2.0, 100.0])).sum().backward()
+        expected = 2 * scale * torch.tensor([1.0, 2.0, 16.0])
+        torch.testing.assert_close(a.grad.norm(dim=-1), expected)
+        assert abs(float(stats[0]) - 1 / 3) < 1e-6
 
 
 # Largest gap between the runner's policy observation and the env's per term, about 3x the gap measured on this
