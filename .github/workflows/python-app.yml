@@ -98,11 +98,12 @@ jobs:
           fi
           # testmon tracks Python code only. Data files under myosuite/ (MJCF, meshes,
           # baselines), tutorials (tests read notebooks and checkpoints), dependencies,
-          # test plumbing or this workflow need the full suite. Consume both sides
+          # test plumbing, the review scripts (test_review_scripts.py runs them) or this
+          # workflow need the full suite. Consume both sides
           # of the pipe: grep -q can SIGPIPE its upstream under pipefail.
           if grep -E '^myosuite/' <<< "$changed" | grep -vE '\.py$' > /dev/null; then
             echo "only_python=false" >> "$GITHUB_OUTPUT"
-          elif grep -qE '^(tutorials/|pyproject\.toml|uv\.lock|myosuite/tests/conftest\.py|myosuite/tests/support/|\.github/workflows/python-app\.yml)' <<< "$changed"; then
+          elif grep -qE '^(tutorials/|pyproject\.toml|uv\.lock|myosuite/tests/conftest\.py|myosuite/tests/support/|scripts/review/|\.github/workflows/python-app\.yml)' <<< "$changed"; then
             echo "only_python=false" >> "$GITHUB_OUTPUT"
           # Registration runs at import, before testmon starts recording coverage.
           elif grep -qE '^myosuite/(.*/)?__init__\.py$|^myosuite/core/(registry|config)\.py$|^myosuite/envs/myo/backends/mjlab/(register[^/]*|mimic_mjlab_env|tasks/registration)\.py$|^myosuite/envs/myo/tasks/.*/specs/' <<< "$changed"; then

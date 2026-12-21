@@ -1,7 +1,7 @@
 # Review rules
 
 These rules apply to every reviewer of a MyoSuite pull request: people, Claude Code Review, Codex, Antigravity/Gemini and the local
-`scripts/review/local_review.sh`. `AGENTS.md` (imported by `CLAUDE.md`) points here; edit this file, not copies of it.
+`scripts/review/local_review.sh`. `AGENTS.md` (imported by `.claude/CLAUDE.md`) points here; edit this file, not copies of it.
 The matching [myo_sim agent instructions](https://github.com/MyoHub/myo_sim/blob/dev/AGENTS.md#repository-ownership) state the split from the library side.
 
 ## Scope
