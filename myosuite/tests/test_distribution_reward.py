@@ -425,6 +425,79 @@ def test_a_warmed_step_reads_nothing_back_from_the_device(device: str) -> None:
         assert (syncs.total, reads.count) == (0, 0), (rows, reads.count, syncs.report())
 
 
+@pytest.mark.parametrize("entry", ["cfg", "density_ratio"])
+def test_one_estimator_instance_for_two_contexts_is_refused(entry: str) -> None:
+    """A shared instance learns both contexts' frames: with means 0 and 10 its mean of 5 pays +2.1 per frame, where
+    two instances pay -6.9."""
+    target = GaussianMixtureSpec.stack(
+        [
+            GaussianMixtureSpec.from_gaussian([0.0], np.eye(1)),
+            GaussianMixtureSpec.from_gaussian([10.0], np.eye(1)),
+        ]
+    )
+    shared = [RunningGaussian(1, decay=1.0, min_samples=1)] * 2
+    with pytest.raises(ValueError, match="its own estimator instance"):
+        if entry == "cfg":
+            DistributionMatchingCfg(
+                feature=lambda a, s: a.x,
+                target=target,
+                estimator=shared,
+                context_key="z",
+            )
+        else:
+            density_ratio(
+                np, np.array([[0.0], [10.0]]), target, shared, context=np.array([0, 1])
+            )
+
+
+@pytest.mark.parametrize("x", [[[1.0], [0.0]], [1.0, 2.0, 3.0], [[[1.0, 2.0]]]])
+def test_a_feature_of_another_shape_is_refused_before_it_is_learnt(x: list) -> None:
+    """Only ``(d,)`` and ``(N, d)`` with the target's ``d``: a ``(2, 1)`` batch for ``d = 2`` was scored as two frames
+    and learnt as one."""
+    estimator = RunningGaussian(2, min_samples=1)
+    cfg = DistributionMatchingCfg(
+        feature=lambda a, s: a.x,
+        target=GaussianMixtureSpec.from_gaussian([0.0, 0.0], np.eye(2)),
+        estimator=estimator,
+    )
+    accessor = SimpleNamespace(x=np.asarray(x), array_module=lambda: np)
+    with pytest.raises(ValueError, match=r"\(d,\) or \(N, d\)"):
+        distribution_matching_reward(accessor, {}, distribution=cfg)
+    assert estimator.seen == 0 and estimator.mean is None
+
+
+@pytest.mark.parametrize("backend", ["numpy", "cpu", "cuda"])
+@pytest.mark.parametrize("counts", [True, False])
+def test_one_frame_with_a_one_element_mask(backend: str, counts: bool) -> None:
+    """One frame and a mask of shape ``(1,)``: the reward stays a scalar, and a false mask pays 0 and teaches
+    nothing."""
+    xp: Any = np
+    kwargs: dict[str, Any] = {}
+    if backend != "numpy":
+        xp = pytest.importorskip("torch")
+        if backend == "cuda" and not xp.cuda.is_available():
+            pytest.skip("no CUDA device")
+        kwargs = {"device": backend}
+    estimator = RunningGaussian(2, min_samples=1)
+    cfg = DistributionMatchingCfg(
+        feature=lambda a, s: a.x,
+        target=GaussianMixtureSpec.from_gaussian([0.0, 0.0], np.eye(2)),
+        estimator=estimator,
+        mask_key="m",
+    )
+    accessor = SimpleNamespace(
+        x=xp.asarray([1.0, 2.0], dtype=xp.float64, **kwargs), array_module=lambda: xp
+    )
+    out = distribution_matching_reward(
+        accessor, {"m": xp.asarray([counts], **kwargs)}, distribution=cfg
+    )
+    assert tuple(out["dense"].shape) == ()
+    # log p*([1, 2]) under the standard Gaussian; q has learnt nothing yet
+    expected = -np.log(2 * np.pi) - 2.5 if counts else 0.0
+    assert float(out["dense"]) == pytest.approx(expected)
+    assert estimator.seen == int(counts)
+
+
 def test_save_adds_the_suffix_that_load_reads(tmp_path: Any) -> None:
     spec = GaussianMixtureSpec.from_gaussian([0.5], [[0.04]])
     spec.save(tmp_path / "target")

@@ -397,7 +397,14 @@ def mixture_log_density(
 
     Returns:
         Log densities, ``()`` or ``(N,)``.
+
+    Raises:
+        ValueError: *x* is not ``(d,)`` or ``(N, d)`` with the spec's ``d``.
     """
+    if x.ndim not in (1, 2) or x.shape[-1] != spec.dim:
+        raise ValueError(
+            f"features must be (d,) or (N, d) with d = {spec.dim}, got {tuple(x.shape)}"
+        )
     prec, offsets, log_norm = spec.backend_arrays(xp, x)
     if spec.n_contexts is not None:
         if context is None:
@@ -415,8 +422,8 @@ Estimators = DensityEstimator | Sequence[DensityEstimator]
 def _check_estimators(
     target: GaussianMixtureSpec, estimator: Estimators | None
 ) -> None:
-    """One estimator for a single target, one per context for a per-context target (see
-    the module docstring)."""
+    """One estimator for a single target, one distinct instance per context for a
+    per-context target (see the module docstring)."""
     if estimator is None:
         return
     if not isinstance(estimator, Sequence):
@@ -432,6 +439,11 @@ def _check_estimators(
     if len(estimator) != target.n_contexts:
         raise ValueError(
             f"{len(estimator)} estimators for {target.n_contexts} contexts"
+        )
+    if len({id(e) for e in estimator}) != len(estimator):
+        raise ValueError(
+            "each context needs its own estimator instance: a shared one learns the "
+            "frames of every context"
         )
 
 
@@ -497,18 +509,20 @@ class DistributionMatchingCfg:
             a feature relative to it).
         target: The target mixture ``p*``.
         estimator: The policy's own distribution ``q``, updated by each reward call
-            while not frozen; for a per-context target a sequence of one estimator per
-            context, each learning from its context's frames. ``None`` pays ``log p*``
-            alone, which favours the most likely movement over the spread.
+            while not frozen; for a per-context target a sequence of distinct
+            estimators, one per context, each learning from its context's frames.
+            ``None`` pays ``log p*`` alone, which favours the most likely movement over
+            the spread.
         context_key: Key of ``task_state`` holding the context index of a per-context
             target.
         clip: Bound of the reward's magnitude, in nats of the log ratio of the whole
             feature vector (see the module docstring).
         mask_key: Key of ``task_state`` holding a boolean ``(N,)`` of the frames that
-            count, for a target fitted to some frames only (for example those inside a
-            trial): the others are paid 0 and the estimator does not learn from them.
-            Selecting the rows syncs the device once per call. Estimators per context
-            select their context's rows with or without a mask: once per context.
+            count, ``()`` or ``(1,)`` for one frame, for a target fitted to some frames
+            only (for example those inside a trial): the others are paid 0 and the
+            estimator does not learn from them. Selecting the rows syncs the device once
+            per call. Estimators per context select their context's rows with or without
+            a mask: once per context.
     """
 
     feature: Callable[[EnvAccessor, dict[str, Any]], Any]
@@ -541,11 +555,12 @@ def distribution_matching_reward(
     it once per step (:func:`density_ratio` scores without learning).
 
     A frame whose feature is not finite (a diverged env, which mjlab scores before it
-    resets it) is paid 0 and not learnt. One estimator without a mask learns the batch
+    resets it) is paid 0 and not learnt. One estimator without a mask learns a batch
     whole, so it learns a copy of a finite frame of the step in that frame's place, or a
-    zero frame when no frame is finite. This keeps the term free of device syncs, and the
+    zero frame when no frame is finite. This keeps a batch free of device syncs, and the
     bias is negligible with many envs. Estimators per context select their context's
-    rows, which syncs the device once per context per call.
+    rows, which syncs the device once per context per call. One frame, ``(d,)``, is
+    learnt only if it counts, which syncs the device once per call.
 
     Args:
         accessor: The env's state.
@@ -572,15 +587,17 @@ def distribution_matching_reward(
         clip=distribution.clip,
     )
     mask = task_state[distribution.mask_key] if distribution.mask_key else None
+    if mask is not None and x.ndim == 1:
+        mask = xp.reshape(mask, ())  # one frame's mask: the reward stays a scalar
     finite = xp.isfinite(x).all(-1)  # a diverged env's frame is neither paid nor learnt
     counted = finite if mask is None else mask & finite
     out["dense"] = xp.where(counted, out["dense"], xp.zeros_like(out["dense"]))
     estimator = distribution.estimator
     if estimator is None:
         pass
-    elif x.ndim == 1:  # one frame
+    elif x.ndim == 1:  # one frame, selected as a whole row
         one = estimator[int(context)] if isinstance(estimator, Sequence) else estimator
-        one.update(xp, x[counted])
+        one.update(xp, x[None, :][xp.reshape(counted, (1,))])
     elif isinstance(estimator, Sequence):
         # each context's estimator learns its own frames
         for k, est in enumerate(estimator):
