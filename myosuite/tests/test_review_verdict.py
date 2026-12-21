@@ -21,6 +21,8 @@ CASES = {
     "same verdict twice": ("VERDICT: pass\nVERDICT: pass\n", "unverified"),
     "missing": ("Findings: none.\n", "unverified"),
     "empty": ("", "unverified"),
+    "fail, CRLF blank line": ("VERDICT: fail\r\n \t\r\n", "fail"),
+    "pass, CRLF blank line": ("VERDICT: pass\r\n\r\n", "pass"),
 }
 
 
@@ -29,7 +31,7 @@ CASES = {
 def test_parse_verdict(name: str, tmp_path: Path) -> None:
     text, expected = CASES[name]
     out = tmp_path / "review.txt"
-    out.write_text(text)
+    out.write_bytes(text.encode())  # exact bytes, CRLF included
     result = subprocess.run(
         ["bash", "-c", 'source "$0"; parse_verdict "$1"', str(SCRIPT), str(out)],
         capture_output=True,

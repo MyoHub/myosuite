@@ -4,7 +4,7 @@
 parse_verdict() {
   awk '
     /^[[:space:]]*VERDICT:/ { n++ }
-    NF { last = $0 }
+    /[^[:space:]]/ { last = $0 }  # NF would count a lone CR as a field
     END {
       if (n == 1 && match(last, /^[[:space:]]*VERDICT: (pass|fail|unverified)[[:space:]]*$/)) {
         sub(/^[[:space:]]*VERDICT: /, "", last); sub(/[[:space:]]*$/, "", last); print last
