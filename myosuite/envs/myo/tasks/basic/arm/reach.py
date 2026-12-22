@@ -13,14 +13,14 @@ import numpy as np
 
 from gymnasium.utils import EzPickle
 
-from myosuite.envs.muscle_stages import CtrlStageHost
 from myosuite.envs.gymnasium_env import CpuEnvAccessor, MyoGymnasiumEnv
+from myosuite.envs.myo.tasks.basic.muscle_mixin import MuscleActionMixin
 from myosuite.utils.reach_workspace import reachable_target_points
 from myosuite.core.model_builder import ModelBuilder, build_from_recipe
 from myosuite.terms.base_reward import multi_site_reach_reward
 
 
-class ReachEnvV0(CtrlStageHost, MyoGymnasiumEnv, EzPickle):
+class ReachEnvV0(MuscleActionMixin, MyoGymnasiumEnv, EzPickle):
     """Reaching task for musculoskeletal (or motor) MuJoCo models.
 
     The agent must move one or more fingertip sites to randomly sampled
@@ -45,8 +45,6 @@ class ReachEnvV0(CtrlStageHost, MyoGymnasiumEnv, EzPickle):
             (muscles) or linear (motors) denormalisation applied internally.
         frame_skip: Number of MuJoCo substeps per :meth:`step` call.
     """
-
-    supports_action_transform = True
 
     DEFAULT_OBS_KEYS = ["qpos", "qvel", "tip_pos", "reach_err"]
     DEFAULT_RWD_KEYS_AND_WEIGHTS = {
@@ -188,29 +186,6 @@ class ReachEnvV0(CtrlStageHost, MyoGymnasiumEnv, EzPickle):
         self.observation_space = self._unbounded_obs_space(obs.size)
 
     # ── Private helpers ────────────────────────────────────────────────────
-
-    def _apply_action(self, action: np.ndarray) -> None:
-        """Map action to MuJoCo ctrl and write to data.ctrl.
-
-        Args:
-            action: Action vector in the action-space (already clipped).
-        """
-        ctrl = action.copy()  # preserve float32
-
-        if self.model.na > 0 and self.normalize_act:
-            ctrl[self._muscle_act_ind] = self._apply_action_transform(
-                ctrl[self._muscle_act_ind]
-            )
-        elif self.normalize_act:
-            ctrl_range = self.model.actuator_ctrlrange
-            ctrl = (
-                np.mean(ctrl_range, axis=-1)
-                + ctrl * (ctrl_range[:, 1] - ctrl_range[:, 0]) / 2.0
-            )
-
-        ctrl = self._run_ctrl_stages(ctrl)
-
-        self.data.ctrl[:] = ctrl
 
     # ── MyoGymnasiumEnv interface ──────────────────────────────────────────
 

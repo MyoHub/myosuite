@@ -203,11 +203,12 @@ def normalized_action_bounds(
     *,
     normalize_act: bool = True,
     action_transform: str | ActionTransform = "sigmoid",
+    motor_range: tuple[float, float] = (-1.0, 1.0),
     n_actuators: int | None = None,
 ) -> tuple[np.ndarray, np.ndarray]:
     """Compute float32 ``(act_low, act_high)`` action-space bounds for *model*.
 
-    When ``normalize_act=True``, non-muscle actuators use ``[-1, 1]`` and muscle
+    When ``normalize_act=True``, non-muscle actuators use *motor_range* and muscle
     actuators (``mjDYN_MUSCLE``) use the input range of *action_transform*.
     """
     import mujoco  # noqa: PLC0415
@@ -219,8 +220,8 @@ def normalized_action_bounds(
             model.actuator_ctrlrange[:n, 0].astype(np.float32),
             model.actuator_ctrlrange[:n, 1].astype(np.float32),
         )
-    low = -np.ones(n, dtype=np.float32)
-    high = np.ones(n, dtype=np.float32)
+    low = np.full(n, motor_range[0], dtype=np.float32)
+    high = np.full(n, motor_range[1], dtype=np.float32)
     is_muscle = model.actuator_dyntype[:n] == int(mujoco.mjtDyn.mjDYN_MUSCLE)
     low[is_muscle], high[is_muscle] = lo, hi
     return low, high

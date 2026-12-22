@@ -18,17 +18,17 @@ import numpy as np
 from gymnasium.utils import EzPickle
 
 from myosuite.core.model_builder import ModelBuilder
-from myosuite.envs.muscle_stages import CtrlStageHost
 from myosuite.envs.gymnasium_env import CpuEnvAccessor, MyoGymnasiumEnv
+from myosuite.envs.myo.tasks.basic.muscle_mixin import MuscleActionMixin
 
 
-class LegReachEnvV0(CtrlStageHost, MyoGymnasiumEnv, EzPickle):
+class LegReachEnvV0(MuscleActionMixin, MyoGymnasiumEnv, EzPickle):
     """Torso/leg reaching task: stand still and reach target site positions.
 
     Migrated from walk_v0.ReachEnvV0 (BaseV0). Same obs/reward contract.
     """
 
-    supports_action_transform = True
+    clip_action_to_float64 = True
 
     DEFAULT_OBS_KEYS = ["qpos", "qvel", "tip_pos", "reach_err"]
     DEFAULT_RWD_KEYS_AND_WEIGHTS = {
@@ -124,20 +124,6 @@ class LegReachEnvV0(CtrlStageHost, MyoGymnasiumEnv, EzPickle):
         obs = self._obs_dict_to_vec(full_obs)
         self.observation_space = self._unbounded_obs_space(obs.size)
         self.action_space = self._build_normalized_action_space(normalize_act)
-
-    def _apply_action(self, action: np.ndarray) -> None:
-        ctrl = np.clip(action, self.action_space.low, self.action_space.high).astype(
-            np.float64
-        )
-        if self.model.na > 0 and self.normalize_act:
-            ctrl[self._muscle_act_ind] = self._apply_action_transform(
-                ctrl[self._muscle_act_ind]
-            )
-        elif self.normalize_act and self.model.nu > 0:
-            cr = self.model.actuator_ctrlrange
-            ctrl = np.mean(cr, axis=-1) + ctrl * (cr[:, 1] - cr[:, 0]) / 2.0
-        ctrl = self._run_ctrl_stages(ctrl)
-        self.data.ctrl[:] = ctrl
 
     def _generate_qpos(self) -> np.ndarray:
         qpos_rand = self.np_random.uniform(

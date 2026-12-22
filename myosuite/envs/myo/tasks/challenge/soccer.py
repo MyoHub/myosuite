@@ -17,8 +17,8 @@ from gymnasium.utils import EzPickle
 from myosuite.core.model_builder import ModelBuilder
 from myosuite.envs.gymnasium_env import CpuEnvAccessor, MyoGymnasiumEnv
 from myosuite.envs.myo.assets._resolve import warn_torso_pip_calibration_divergence
+from myosuite.envs.myo.tasks.basic.muscle_mixin import MuscleActionMixin
 from myosuite.envs.myo.tasks.challenge.challenge_common import (
-    MuscleActionMixin,
     joint_limit_forces,
 )
 from myosuite.physics.quat_math import euler2quat, quat2euler
@@ -397,21 +397,6 @@ class SoccerEnv(MuscleActionMixin, MyoGymnasiumEnv, EzPickle):
         self.startFlag = True
 
     # ── Action application ────────────────────────────────────────────────────
-
-    def _apply_action(self, action: np.ndarray) -> None:
-        ctrl = action.copy()
-        if self.model.na > 0 and self.normalize_act:
-            ctrl[self._muscle_act_ind] = self._apply_action_transform(
-                ctrl[self._muscle_act_ind]
-            )
-        elif self.normalize_act:
-            ctrl_range = self.model.actuator_ctrlrange
-            ctrl = (
-                np.mean(ctrl_range, axis=-1)
-                + ctrl * (ctrl_range[:, 1] - ctrl_range[:, 0]) / 2.0
-            )
-        ctrl = self._run_ctrl_stages(ctrl)
-        self.data.ctrl[:] = ctrl
 
     # ── MyoGymnasiumEnv interface ─────────────────────────────────────────────
 

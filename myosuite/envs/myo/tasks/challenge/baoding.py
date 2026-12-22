@@ -16,8 +16,8 @@ from gymnasium.utils import EzPickle
 
 from myosuite.core.model_builder import ModelBuilder, build_from_recipe
 from myosuite.envs.gymnasium_env import CpuEnvAccessor, MyoGymnasiumEnv
+from myosuite.envs.myo.tasks.basic.muscle_mixin import MuscleActionMixin
 from myosuite.envs.myo.tasks.challenge.challenge_common import (
-    MuscleActionMixin,
     mean_effort,
     solved_step_count,
 )
@@ -231,29 +231,6 @@ class BaodingEnv(MuscleActionMixin, MyoGymnasiumEnv, EzPickle):
         self.observation_space = self._unbounded_obs_space(obs.size)
 
     # ── Private helpers ────────────────────────────────────────────────────
-
-    def _apply_action(self, action: np.ndarray) -> None:
-        """Map action to MuJoCo ctrl and write to data.ctrl.
-
-        Args:
-            action: Action vector in the action-space (already clipped).
-        """
-        ctrl = action.copy()
-
-        if self.model.na > 0 and self.normalize_act:
-            ctrl[self._muscle_act_ind] = self._apply_action_transform(
-                ctrl[self._muscle_act_ind]
-            )
-        elif self.normalize_act:
-            ctrl_range = self.model.actuator_ctrlrange
-            ctrl = (
-                np.mean(ctrl_range, axis=-1)
-                + ctrl * (ctrl_range[:, 1] - ctrl_range[:, 0]) / 2.0
-            )
-
-        ctrl = self._run_ctrl_stages(ctrl)
-
-        self.data.ctrl[:] = ctrl
 
     # ── MyoGymnasiumEnv interface ──────────────────────────────────────────
 

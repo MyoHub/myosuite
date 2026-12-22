@@ -16,8 +16,8 @@ import numpy as np
 
 from myosuite.core.model_builder import ModelBuilder
 from myosuite.envs.gymnasium_env import CpuEnvAccessor, MyoGymnasiumEnv
+from myosuite.envs.myo.tasks.basic.muscle_mixin import MuscleActionMixin
 from myosuite.envs.myo.tasks.challenge.challenge_common import (
-    MuscleActionMixin,
     mean_effort,
     solved_step_count,
 )
@@ -28,6 +28,8 @@ from myosuite.utils.mujoco_geom_utils import refresh_geom_derived_fields
 
 class ReorientEnv(MuscleActionMixin, MyoGymnasiumEnv, EzPickle):
     """Die reorientation task with parity-focused behavior."""
+
+    clip_action_to_float64 = True
 
     DEFAULT_OBS_KEYS = [
         "hand_qpos_noMD5",
@@ -291,7 +293,7 @@ class ReorientEnv(MuscleActionMixin, MyoGymnasiumEnv, EzPickle):
     def step(
         self, action: np.ndarray
     ) -> tuple[np.ndarray, float, bool, bool, dict[str, Any]]:
-        self.apply_action(action)
+        self._apply_action(action)
         self._step_physics()
         self._accessor = CpuEnvAccessor(self.model, self.data, self._ctrl_dt)
         obs_dict = self._get_obs_dict(self._accessor)

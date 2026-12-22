@@ -17,8 +17,8 @@ from scipy.spatial.transform import Rotation as R
 
 from myosuite.core.model_builder import ModelBuilder
 from myosuite.envs.gymnasium_env import CpuEnvAccessor, MyoGymnasiumEnv
+from myosuite.envs.myo.tasks.basic.muscle_mixin import MuscleActionMixin
 from myosuite.envs.myo.tasks.challenge.challenge_common import (
-    MuscleActionMixin,
     mean_effort,
     solved_step_count,
 )
@@ -44,6 +44,9 @@ def _as_mj_int(value: Any) -> int:
 
 class BimanualEnv(MuscleActionMixin, MyoGymnasiumEnv, EzPickle):
     """Native Gymnasium implementation for the bimanual challenge task."""
+
+    clip_action_to_float64 = True
+    scale_motors_beside_muscles = True
 
     render_camera = "front_view"  # both arms and the pillars
 
@@ -393,27 +396,6 @@ class BimanualEnv(MuscleActionMixin, MyoGymnasiumEnv, EzPickle):
         if hasattr(self, "rwd_dict") and self.rwd_dict and self.rwd_dict["solved"]:
             return 1
         return 0
-
-    def _process_controls(self, action: np.ndarray) -> np.ndarray:
-        ctrl = np.asarray(action, dtype=np.float64).copy()
-        ctrl = np.clip(ctrl, self.action_space.low, self.action_space.high)
-        if self.normalize_act:
-            robotic_act_ind = self.model.actuator_dyntype != mujoco.mjtDyn.mjDYN_MUSCLE
-            ctrl[robotic_act_ind] = (
-                np.mean(self.model.actuator_ctrlrange[robotic_act_ind], axis=-1)
-                + ctrl[robotic_act_ind]
-                * (
-                    self.model.actuator_ctrlrange[robotic_act_ind, 1]
-                    - self.model.actuator_ctrlrange[robotic_act_ind, 0]
-                )
-                / 2.0
-            )
-            if self.model.na > 0:
-                ctrl[self._muscle_act_ind] = self._apply_action_transform(
-                    ctrl[self._muscle_act_ind]
-                )
-        ctrl = self._run_ctrl_stages(ctrl)
-        return ctrl
 
     def _place_pillars(self) -> None:
         """Move the start/goal pillars to this episode's sampled positions."""

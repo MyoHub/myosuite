@@ -22,8 +22,8 @@ from myosuite.core.model_builder import ModelBuilder
 from myosuite.envs.gymnasium_env import CpuEnvAccessor, MyoGymnasiumEnv
 from myosuite.envs.heightfields import TrackField
 from myosuite.envs.myo.assets.leg.myoosl_control import MyoOSLController
+from myosuite.envs.myo.tasks.basic.muscle_mixin import MuscleActionMixin
 from myosuite.envs.myo.tasks.challenge.challenge_common import (
-    MuscleActionMixin,
     joint_limit_forces,
 )
 from myosuite.physics.quat_math import intrinsic_euler2quat, quat2euler_intrinsic
@@ -368,20 +368,7 @@ class RunTrackEnv(MuscleActionMixin, MyoGymnasiumEnv, EzPickle):
         """Apply muscle actions + OSL torques to data.ctrl."""
         full_ctrl = np.zeros(self.model.nu)
 
-        # Sigmoid or scale muscle activations
-        ctrl = mus_action.copy()
-        if self.model.na > 0 and self.normalize_act:
-            ctrl[self._muscle_act_ind[: self.model.na]] = self._apply_action_transform(
-                ctrl[self._muscle_act_ind[: self.model.na]]
-            )
-        elif self.normalize_act:
-            ctrl_range = self.model.actuator_ctrlrange[: self.model.na]
-            ctrl = (
-                np.mean(ctrl_range, axis=-1)
-                + ctrl * (ctrl_range[:, 1] - ctrl_range[:, 0]) / 2.0
-            )
-        ctrl = self._run_ctrl_stages(ctrl)
-        full_ctrl[: self.model.na] = ctrl
+        full_ctrl[: self.model.na] = self._process_controls(mus_action)
 
         # Append OSL torques
         self.OSL_CTRL.update(self._get_osl_sens())

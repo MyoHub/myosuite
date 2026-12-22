@@ -347,8 +347,11 @@ class MyoGymnasiumEnv(gym.Env):
     ``action_transform`` constructor kwarg sets it per instance."""
 
     supports_action_transform: bool = False
-    """Whether the env maps muscle actions through ``_apply_action_transform``; only
-    such envs accept the ``action_transform`` kwarg."""
+    """Whether the env maps muscle actions through ``action_transform``
+    (``MuscleActionMixin``); only such envs accept the kwarg."""
+
+    motor_action_range: tuple[float, float] = (-1.0, 1.0)
+    """Action range of the non-muscle actuators when ``normalize_act=True``."""
 
     _action_transform_fn: ActionTransform | None = None
 
@@ -668,17 +671,10 @@ class MyoGymnasiumEnv(gym.Env):
             self.model,
             normalize_act=normalize_act,
             action_transform=self.action_transform,
+            motor_range=self.motor_action_range,
             n_actuators=n_actuators,
         )
         return gym.spaces.Box(low, high, dtype=np.float32)
-
-    def _apply_action_transform(self, action: np.ndarray) -> np.ndarray:
-        """Map muscle actions to excitations through ``self.action_transform``."""
-        from myosuite.terms.base_action import resolve_action_transform
-
-        if self._action_transform_fn is None:
-            self._action_transform_fn = resolve_action_transform(self.action_transform)
-        return self._action_transform_fn(action, np)
 
     def _set_success_indicator(self, site_id: int, solved: bool) -> None:
         """Colour a success indicator site green while solved and red otherwise.

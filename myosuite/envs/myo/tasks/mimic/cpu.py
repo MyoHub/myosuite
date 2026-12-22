@@ -15,6 +15,8 @@ from gymnasium import spaces
 from gymnasium.utils import EzPickle
 
 from myosuite.envs.gymnasium_env import CpuEnvAccessor, MyoGymnasiumEnv
+from myosuite.envs.muscle_stages import muscle_mask
+from myosuite.envs.myo.tasks.basic.muscle_mixin import MuscleActionMixin
 from myosuite.integrations.musclemimic.bimanual_model import (
     BODY2SITES_FOR_MIMIC,
     compile_mimic_bimanual_mjmodel,
@@ -62,7 +64,7 @@ class _MuscleMimicCpuBase(MyoGymnasiumEnv, EzPickle):
         return resolve_mimic_site_ids(self.model, names)
 
 
-class _MuscleMimicTrackingEnv(_MuscleMimicCpuBase):
+class _MuscleMimicTrackingEnv(MuscleActionMixin, _MuscleMimicCpuBase):
     """Random-target site tracking: the CPU half of the mjlab ``myoMimic*-v0`` tasks.
 
     Matches ``mimic_mjlab_env._make_mimic_env_cfg`` without a clip:
@@ -70,8 +72,7 @@ class _MuscleMimicTrackingEnv(_MuscleMimicCpuBase):
     - obs ``[qpos, qvel * ctrl_dt, act, site_pos, site_target, site_target - site_pos]``
       (mjlab terms ``qpos``, ``qvel``, ``act`` and ``mimic_site_*``);
     - reward ``exp(-tracking_reward_scale * mean site error)`` (variant config);
-    - muscle ctrl ``self._apply_action_transform(action)`` (the ``sigmoid`` action
-      transform by default, as on mjlab);
+    - muscle ctrl from the action transform (``sigmoid`` by default, as on mjlab);
     - each episode's targets are the tracked sites of one random posture on the
       joint couplings (:func:`~myosuite.utils.reach_workspace.reachable_postures`),
       so the model can match them exactly.
@@ -89,7 +90,7 @@ class _MuscleMimicTrackingEnv(_MuscleMimicCpuBase):
             ``mimic_target_high`` are passed.
     """
 
-    supports_action_transform = True
+    supports_ctrl_stages = False  # this env takes no muscle wrappers
 
     def __init__(
         self,
@@ -120,17 +121,14 @@ class _MuscleMimicTrackingEnv(_MuscleMimicCpuBase):
             success_threshold=float(cfg.tracking_success_threshold),
         )
         self.normalize_act = True
+        self._muscle_act_ind = muscle_mask(self.model)
         self._setup_spaces()
 
     def _setup_spaces(self) -> None:
-        if action_transform_range(self.action_transform) == (-1.0, 1.0):
-            # Legacy space: raw actions on the ctrl range, sigmoid-mapped unclipped.
-            ctrl = self.model.actuator_ctrlrange.astype(np.float32)
-            self.action_space = spaces.Box(
-                low=ctrl[:, 0], high=ctrl[:, 1], dtype=np.float32
-            )
-        else:
-            self.action_space = self._build_normalized_action_space(True)
+        # Legacy: the sigmoid takes raw actions declared on the control range.
+        self.action_space = self._build_normalized_action_space(
+            action_transform_range(self.action_transform) != (-1.0, 1.0)
+        )
         n_site_values = 3 * 3 * len(self._site_ids)  # pos, target, error
         obs_size = int(self.model.nq + self.model.nv + self.model.na + n_site_values)
         self.observation_space = self._unbounded_obs_space(obs_size)
@@ -183,7 +181,7 @@ class _MuscleMimicTrackingEnv(_MuscleMimicCpuBase):
         Returns:
             Tuple of (obs, reward, terminated, truncated, info).
         """
-        self.data.ctrl[:] = self._apply_action_transform(action)
+        self._apply_action(action)
         self._step_physics()
         self._accessor = CpuEnvAccessor(self.model, self.data, self._ctrl_dt)
         obs_dict = self._get_obs_dict(self._accessor)

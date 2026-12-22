@@ -15,8 +15,8 @@ from gymnasium.utils import EzPickle
 
 from myosuite.core.model_builder import ModelBuilder
 from myosuite.envs.gymnasium_env import CpuEnvAccessor, MyoGymnasiumEnv
+from myosuite.envs.myo.tasks.basic.muscle_mixin import MuscleActionMixin
 from myosuite.envs.myo.tasks.challenge.challenge_common import (
-    MuscleActionMixin,
     mean_effort,
     solved_step_count,
 )
@@ -27,6 +27,8 @@ from myosuite.utils.mujoco_geom_utils import refresh_geom_derived_fields
 
 class RelocateEnv(MuscleActionMixin, MyoGymnasiumEnv, EzPickle):
     """Relocate object to target pose; migrated from BaseV0 for parity."""
+
+    clip_action_to_float64 = True
 
     DEFAULT_OBS_KEYS = [
         "hand_qpos",
@@ -143,20 +145,6 @@ class RelocateEnv(MuscleActionMixin, MyoGymnasiumEnv, EzPickle):
         obs = self._obs_dict_to_vec(self._get_obs_dict(self._accessor))
         self.observation_space = self._unbounded_obs_space(obs.size)
         self.action_space = self._build_normalized_action_space(normalize_act)
-
-    def _apply_action(self, action: np.ndarray) -> None:
-        ctrl = np.clip(action, self.action_space.low, self.action_space.high).astype(
-            np.float64
-        )
-        if self.model.na > 0 and self.normalize_act:
-            ctrl[self._muscle_act_ind] = self._apply_action_transform(
-                ctrl[self._muscle_act_ind]
-            )
-        elif self.normalize_act and self.model.nu > 0:
-            cr = self.model.actuator_ctrlrange
-            ctrl = np.mean(cr, axis=-1) + ctrl * (cr[:, 1] - cr[:, 0]) / 2.0
-        ctrl = self._run_ctrl_stages(ctrl)
-        self.data.ctrl[:] = ctrl
 
     def _get_obs_dict(self, accessor: CpuEnvAccessor) -> dict[str, np.ndarray]:
         qpos = accessor.joint_pos()

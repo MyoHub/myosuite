@@ -22,8 +22,8 @@ from scipy.spatial.transform import Rotation as R
 from myosuite.core.model_builder import ModelBuilder
 from myosuite.envs.gymnasium_env import CpuEnvAccessor, MyoGymnasiumEnv
 from myosuite.envs.myo.assets._resolve import warn_torso_pip_calibration_divergence
+from myosuite.envs.myo.tasks.basic.muscle_mixin import MuscleActionMixin
 from myosuite.envs.myo.tasks.challenge.challenge_common import (
-    MuscleActionMixin,
     mean_effort,
     solved_step_count,
 )
@@ -38,6 +38,9 @@ MAX_TIME = 3.0
 
 class TableTennisEnv(MuscleActionMixin, MyoGymnasiumEnv, EzPickle):
     """Native rewrite target for myoChallenge TableTennis."""
+
+    clip_action_to_float64 = True
+    scale_motors_beside_muscles = True
 
     render_camera = "default"  # the player and the paddle, from the side
 
@@ -265,27 +268,6 @@ class TableTennisEnv(MuscleActionMixin, MyoGymnasiumEnv, EzPickle):
             else:
                 obs_vec[5] += 1
         return obs_vec
-
-    def _process_controls(self, action: np.ndarray) -> np.ndarray:
-        ctrl = np.asarray(action, dtype=np.float64).copy()
-        ctrl = np.clip(ctrl, self.action_space.low, self.action_space.high)
-        if self.normalize_act:
-            robotic_act_ind = self.model.actuator_dyntype != mujoco.mjtDyn.mjDYN_MUSCLE
-            ctrl[robotic_act_ind] = (
-                np.mean(self.model.actuator_ctrlrange[robotic_act_ind], axis=-1)
-                + ctrl[robotic_act_ind]
-                * (
-                    self.model.actuator_ctrlrange[robotic_act_ind, 1]
-                    - self.model.actuator_ctrlrange[robotic_act_ind, 0]
-                )
-                / 2.0
-            )
-        if self.model.na > 0 and self.normalize_act:
-            ctrl[self._muscle_act_ind] = self._apply_action_transform(
-                ctrl[self._muscle_act_ind]
-            )
-        ctrl = self._run_ctrl_stages(ctrl)
-        return ctrl
 
     def cal_ball_qvel(self, ball_qpos: np.ndarray) -> list[list[float]]:
         table_upper = [1.35, 0.70, 0.785]

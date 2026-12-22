@@ -298,7 +298,9 @@ class CtrlStageHost:
                 reset(self)
 
     def __getstate__(self) -> Any:
-        state = super().__getstate__()  # type: ignore[misc]
+        # Python 3.10 has no object.__getstate__ for hosts without their own.
+        get = getattr(super(), "__getstate__", None)
+        state = get() if get else self.__dict__
         if isinstance(state, dict) and "_ctrl_stage_store" in state:
             state = dict(state)
             state.pop("_ctrl_stage_store", None)

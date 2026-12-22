@@ -14,12 +14,12 @@ import numpy as np
 from gymnasium.utils import EzPickle
 
 from myosuite.core.model_builder import ModelBuilder
-from myosuite.envs.muscle_stages import CtrlStageHost
 from myosuite.envs.gymnasium_env import CpuEnvAccessor, MyoGymnasiumEnv
+from myosuite.envs.myo.tasks.basic.muscle_mixin import MuscleActionMixin
 from myosuite.envs.myo.assets._resolve import warn_torso_pip_calibration_divergence
 
 
-class TorsoEnvV0(CtrlStageHost, MyoGymnasiumEnv, EzPickle):
+class TorsoEnvV0(MuscleActionMixin, MyoGymnasiumEnv, EzPickle):
     """Pose-tracking task for the musculoskeletal torso model.
 
     The environment presents a target joint configuration for the first 18
@@ -39,8 +39,6 @@ class TorsoEnvV0(CtrlStageHost, MyoGymnasiumEnv, EzPickle):
         normalize_act: If ``True``, action space is ``[-1, 1]``.
         frame_skip: Number of MuJoCo substeps per :meth:`step` call.
     """
-
-    supports_action_transform = True
 
     DEFAULT_OBS_KEYS = ["qpos", "qvel", "pose_err"]
     DEFAULT_RWD_KEYS_AND_WEIGHTS = {
@@ -167,29 +165,6 @@ class TorsoEnvV0(CtrlStageHost, MyoGymnasiumEnv, EzPickle):
         self.observation_space = self._unbounded_obs_space(obs.size)
 
     # ── Private helpers ────────────────────────────────────────────────────
-
-    def _apply_action(self, action: np.ndarray) -> None:
-        """Map action to MuJoCo ctrl and write to data.ctrl.
-
-        Args:
-            action: Action vector in the action-space (already clipped).
-        """
-        ctrl = action.copy()
-
-        if self.model.na > 0 and self.normalize_act:
-            ctrl[self._muscle_act_ind] = self._apply_action_transform(
-                ctrl[self._muscle_act_ind]
-            )
-        elif self.normalize_act:
-            ctrl_range = self.model.actuator_ctrlrange
-            ctrl = (
-                np.mean(ctrl_range, axis=-1)
-                + ctrl * (ctrl_range[:, 1] - ctrl_range[:, 0]) / 2.0
-            )
-
-        ctrl = self._run_ctrl_stages(ctrl)
-
-        self.data.ctrl[:] = ctrl
 
     # ── MyoGymnasiumEnv interface ──────────────────────────────────────────
 

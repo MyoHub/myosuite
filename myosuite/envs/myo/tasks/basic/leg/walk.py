@@ -22,9 +22,8 @@ from gymnasium.utils import EzPickle
 
 from myosuite.core.body_scaling import scale_spec
 from myosuite.core.model_builder import ModelBuilder
-from myosuite.envs.muscle_stages import CtrlStageHost
 from myosuite.envs.gymnasium_env import CpuEnvAccessor, MyoGymnasiumEnv
-from myosuite.terms.base_action import action_transform_range
+from myosuite.envs.myo.tasks.basic.muscle_mixin import MuscleActionMixin
 from myosuite.terms.base_reward import (
     locomotion_solved,
     locomotion_streak,
@@ -34,7 +33,7 @@ from myosuite.terms.base_reward import (
 from myosuite.physics.quat_math import quat2mat
 
 
-class LegWalkEnvV0(CtrlStageHost, MyoGymnasiumEnv, EzPickle):
+class LegWalkEnvV0(MuscleActionMixin, MyoGymnasiumEnv, EzPickle):
     """Locomotion task for the musculoskeletal leg model.
 
     Migrated from walk_v0.WalkEnvV0 (BaseV0). Same obs/reward contract.
@@ -45,8 +44,9 @@ class LegWalkEnvV0(CtrlStageHost, MyoGymnasiumEnv, EzPickle):
     ground clearance. Fall threshold ``min_height`` stays a task parameter.
     """
 
-    supports_action_transform = True
     action_transform = "linear"  # actions are [0, 1] excitations (the walk default)
+    motor_action_range = (0.0, 1.0)
+    clip_action_to_float64 = True
 
     supports_scales = True
 
@@ -181,34 +181,7 @@ class LegWalkEnvV0(CtrlStageHost, MyoGymnasiumEnv, EzPickle):
         )
         obs = self._obs_dict_to_vec(self._get_obs_dict(self._accessor))
         self.observation_space = self._unbounded_obs_space(obs.size)
-        if action_transform_range(self.action_transform)[0] == 0.0:
-            act_low = (
-                np.zeros(self.model.nu, dtype=np.float32)
-                if normalize_act
-                else self.model.actuator_ctrlrange[:, 0].astype(np.float32)
-            )
-            act_high = (
-                np.ones(self.model.nu, dtype=np.float32)
-                if normalize_act
-                else self.model.actuator_ctrlrange[:, 1].astype(np.float32)
-            )
-            self.action_space = gym.spaces.Box(act_low, act_high, dtype=np.float32)
-        else:
-            self.action_space = self._build_normalized_action_space(normalize_act)
-
-    def _apply_action(self, action: np.ndarray) -> None:
-        ctrl = np.clip(action, self.action_space.low, self.action_space.high).astype(
-            np.float64
-        )
-        if self.model.na > 0 and self.normalize_act:
-            ctrl[self._muscle_act_ind] = self._apply_action_transform(
-                ctrl[self._muscle_act_ind]
-            )
-        elif self.normalize_act and self.model.nu > 0:
-            cr = self.model.actuator_ctrlrange
-            ctrl = cr[:, 0] + ctrl * (cr[:, 1] - cr[:, 0])
-        ctrl = self._run_ctrl_stages(ctrl)
-        self.data.ctrl[:] = ctrl
+        self.action_space = self._build_normalized_action_space(normalize_act)
 
     def _get_com(self) -> np.ndarray:
         mass = np.expand_dims(self.model.body_mass, -1)
