@@ -17,6 +17,7 @@ import yaml
 torch = pytest.importorskip("torch")
 from torch import nn  # noqa: E402
 
+from myosuite.utils import rslrl_policy  # noqa: E402
 from myosuite.utils.export_onnx import export_rslrl_to_onnx  # noqa: E402
 from myosuite.utils.rslrl_policy import (  # noqa: E402
     _build_mlp,
@@ -88,7 +89,33 @@ def test_extract_actor_state_dict_supports_v3_and_v5() -> None:
         )
 
 
-def test_v3_mlp_checkpoint_loads_and_matches_forward(tmp_path: Path) -> None:
+@pytest.fixture(params=[True, False], ids=["rsl_rl", "without_rsl_rl"])
+def rsl_rl_installed(request: Any, monkeypatch: pytest.MonkeyPatch) -> bool:
+    if not request.param:
+        monkeypatch.setattr(rslrl_policy, "_RslMLP", None)
+        monkeypatch.setattr(rslrl_policy, "_RslEmpiricalNormalization", None)
+    elif rslrl_policy._RslMLP is None:
+        pytest.skip("rsl-rl-lib is not installed")
+    return request.param
+
+
+@pytest.mark.parametrize("activation", ["elu", "swish", "mish", "crelu", "softplus"])
+def test_fallback_modules_match_rsl_rl(activation: str) -> None:
+    modules = pytest.importorskip("rsl_rl.modules")
+    x = torch.randn(4, 6)
+    mlp = modules.MLP(6, 3, [8, 8], activation)
+    own_mlp = rslrl_policy._FallbackMLP(6, 3, [8, 8], activation)
+    own_mlp.load_state_dict(mlp.state_dict())
+    norm = modules.EmpiricalNormalization(6)
+    norm.update(5 * torch.randn(32, 6) + 1)
+    own_norm = rslrl_policy._FallbackEmpiricalNormalization(6)
+    own_norm.load_state_dict(norm.state_dict())
+    torch.testing.assert_close(own_mlp(own_norm(x)), mlp(norm(x)))
+
+
+def test_v3_mlp_checkpoint_loads_and_matches_forward(
+    tmp_path: Path, rsl_rl_installed: bool
+) -> None:
     torch.manual_seed(7)
     obs_dim, act_dim = 12, 5
     mlp = _build_mlp(obs_dim, act_dim, [16, 16], "swish").eval()
@@ -100,8 +127,7 @@ def test_v3_mlp_checkpoint_loads_and_matches_forward(tmp_path: Path) -> None:
     v3_state: dict[str, torch.Tensor] = {
         f"actor.{k}": v for k, v in mlp.state_dict().items()
     }
-    v3_state["actor_obs_normalizer._mean"] = norm._mean.clone()
-    v3_state["actor_obs_normalizer._std"] = norm._std.clone()
+    v3_state |= {f"actor_obs_normalizer.{k}": v for k, v in norm.state_dict().items()}
     v3_state["log_std"] = torch.full((act_dim,), -0.5)
 
     run_dir = tmp_path / "run_v3"
@@ -119,6 +145,15 @@ def test_v3_mlp_checkpoint_loads_and_matches_forward(tmp_path: Path) -> None:
             loaded(sample), mlp(norm(sample)), atol=1e-6, rtol=1e-6
         )
     torch.testing.assert_close(loaded.std, torch.full((act_dim,), -0.5).exp())
+
+    del v3_state["actor_obs_normalizer._std"]
+    torch.save({"model_state_dict": v3_state}, ckpt)
+    with pytest.raises(RuntimeError, match="_std"):
+        load_rslrl_policy(ckpt, act_dim)
+    v3_state["memory_a.rnn.weight_ih_l0"] = torch.ones(2, 2)
+    torch.save({"model_state_dict": v3_state}, ckpt)
+    with pytest.raises(ValueError, match="recurrent"):
+        load_rslrl_policy(ckpt, act_dim)
 
 
 def test_registered_actor_trunk_builder_loads_and_exports_onnx(tmp_path: Path) -> None:

@@ -30,7 +30,9 @@ from myosuite.utils.checkpoint_manifest import CfgLoader, action_map_kind
 try:
     from rsl_rl.modules import MLP as _RslMLP
     from rsl_rl.modules import EmpiricalNormalization as _RslEmpiricalNormalization
-except ImportError:  # pragma: no cover - fallback when rsl-rl-lib is not installed
+except (
+    ImportError
+):  # rsl-rl-lib is missing, or 3.x with these classes in rsl_rl.networks
     _RslMLP = None
     _RslEmpiricalNormalization = None
 
@@ -78,12 +80,15 @@ def _resolve_activation(name: str) -> nn.Module:
         "elu": nn.ELU,
         "selu": nn.SELU,
         "relu": nn.ReLU,
+        "crelu": nn.CELU,
         "leakyrelu": nn.LeakyReLU,
         "lrelu": nn.LeakyReLU,
         "tanh": nn.Tanh,
         "sigmoid": nn.Sigmoid,
+        "softplus": nn.Softplus,
         "silu": nn.SiLU,
         "swish": nn.SiLU,
+        "mish": nn.Mish,
         "gelu": nn.GELU,
         "identity": nn.Identity,
     }
@@ -174,6 +179,8 @@ def extract_actor_state_dict(
             f"Checkpoint {checkpoint} has neither 'actor_state_dict' nor 'model_state_dict' "
             f"(keys: {sorted(state)})."
         )
+    if any(k.startswith("memory_a.") for k in raw):
+        raise ValueError(f"{checkpoint} has a recurrent actor, which is not supported.")
 
     out: dict[str, torch.Tensor] = {}
     for k, v in raw.items():
@@ -370,11 +377,7 @@ def load_rslrl_policy(
             for k, v in actor_state.items()
             if k.startswith("obs_normalizer.")
         }
-        incompat = normalizer.load_state_dict(norm_state, strict=False)
-        if incompat.unexpected_keys:
-            raise RuntimeError(
-                f"Unexpected obs_normalizer keys in {checkpoint}: {incompat.unexpected_keys}"
-            )
+        normalizer.load_state_dict(norm_state)
     else:
         normalizer = torch.nn.Identity()
 
