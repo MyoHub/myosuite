@@ -113,13 +113,14 @@ def test_jacobian_passes_through_chained_couplings() -> None:
     _, spec = ModelBuilder().attach_fragment("hand").build()
     # The middle finger flexes as one: md3 follows pm3, which follows mcp3.
     for dependent, master in (("md3", "pm3"), ("pm3", "mcp3")):
-        spec.add_equality(
+        coupling = spec.add_equality(
             type=mujoco.mjtEq.mjEQ_JOINT,
             objtype=mujoco.mjtObj.mjOBJ_JOINT,
             name1=f"{dependent}_flexion_r",
             name2=f"{master}_flexion_r",
-            data=[0.1, 0.8, 0.2, 0.05, 0.02] + [0.0] * 6,
         )
+        # The length of `data` depends on the MuJoCo version.
+        coupling.data[:5] = [0.1, 0.8, 0.2, 0.05, 0.02]
     ret = DexHandRetargeter(spec.compile(), mode="position", include_wrist=True)
     assert len(ret.couplings.dep_qpos) == 2
     base, x, h = ret.model.qpos0, ret._last_x + 0.3, 1e-6
