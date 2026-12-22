@@ -319,16 +319,22 @@ def main(argv: list[str] | None = None) -> int:
     from myosuite.biomechanics import retarget as rt  # noqa: PLC0415
 
     version = str(myo_sim.__version__)
-    src = Path(args.input)
+    src = Path(args.input).expanduser()
+    if not (src.is_dir() or (src.is_file() and src.suffix == ".txt")):
+        p.error(f"{src} is neither a directory nor a .txt list of clips")
     if src.suffix == ".txt":
         files = [
             Path(line.strip())
             for line in src.read_text(encoding="utf-8").splitlines()
             if line.strip()
         ]
+        if not files:
+            p.error(f"{src} lists no clips")
         base = Path(os.path.commonpath([str(f.parent) for f in files]))
     else:
         files, base = sorted(src.rglob("*.npz")), src
+        if not files:
+            p.error(f"no .npz clips under {src}")
     if args.limit:
         files = files[: args.limit]
     out_root = (
