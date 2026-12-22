@@ -102,6 +102,8 @@ def rsl_rl_installed(request: Any, monkeypatch: pytest.MonkeyPatch) -> bool:
 @pytest.mark.parametrize("activation", ["elu", "swish", "mish", "crelu", "softplus"])
 def test_fallback_modules_match_rsl_rl(activation: str) -> None:
     modules = pytest.importorskip("rsl_rl.modules")
+    if not hasattr(modules, "MLP"):  # RSL-RL 3.x
+        modules = pytest.importorskip("rsl_rl.networks")
     x = torch.randn(4, 6)
     mlp = modules.MLP(6, 3, [8, 8], activation)
     own_mlp = rslrl_policy._FallbackMLP(6, 3, [8, 8], activation)
