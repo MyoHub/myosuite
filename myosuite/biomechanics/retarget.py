@@ -254,13 +254,12 @@ class LandmarkIK:
         self.or_body = np.array(
             [m.body(o.body).id for o in lmap.orientations], np.int64
         )
-        self.or_w = np.array([o.weight for o in lmap.orientations])
-        # anisotropic orientation weights: (target index, body-frame axis, 1 - factor)
-        self.or_axes = [
-            (k, np.asarray(o.axis, np.float64), 1.0 - o.axis_weight)
-            for k, o in enumerate(lmap.orientations)
-            if o.axis is not None and o.axis_weight != 1.0
-        ]
+        # body-frame weight of each rotation error, its component about `axis` rescaled
+        weights = np.array([o.weight for o in lmap.orientations])
+        self.or_W = weights[:, None, None] * np.eye(3)
+        for W, o in zip(self.or_W, lmap.orientations):
+            if o.axis is not None:
+                W -= o.weight * (1.0 - o.axis_weight) * np.outer(o.axis, o.axis)
         # reduced coordinates: every dof that no coupling or lock sets
         self.couplings = JointCouplings.from_model(m)
         c = self.couplings
@@ -349,23 +348,14 @@ class LandmarkIK:
         R = d.xmat[self.lm_body].reshape(-1, 3, 3)
         p = d.xpos[self.lm_body] + np.einsum("lij,lj->li", R, self.lm_off)
         res = [((p - pos) * self.lm_w[:, None]).ravel()]
-        qerr = np.empty(4)
-        # per orientation target: world-frame weight matrix (axial component rescaled)
-        or_w = (
-            self.or_w
-            if quat_mask is None
-            else self.or_w * np.asarray(quat_mask, np.float64)
-        )
-        W = or_w[:, None, None] * np.eye(3)
-        for k, axis, drop in self.or_axes:
-            a = d.xmat[self.or_body[k]].reshape(3, 3) @ axis
-            W[k] -= or_w[k] * drop * np.outer(a, a)
+        W = self.or_W
+        if quat_mask is not None:
+            W = W * np.asarray(quat_mask, np.float64)[:, None, None]
+        # rotation errors R_target^T R_model in the body frame, where a rescaled axis is constant
+        rot = np.empty(3)
         for k, b in enumerate(self.or_body):
-            # world-frame rotation error R_model R_target^T
-            neg = np.empty(4)
-            mujoco.mju_negQuat(neg, quat[k])
-            mujoco.mju_mulQuat(qerr, d.xquat[b], neg)
-            res.append(W[k] @ _so3_log_quat(qerr))
+            mujoco.mju_subQuat(rot, d.xquat[b], quat[k])
+            res.append(W[k] @ rot)
         if len(self.post_w):
             ref = self.post_ref if posture is None else posture
             res.append(self.post_w * (qpos[self.post_qadr] - ref))
@@ -381,9 +371,12 @@ class LandmarkIK:
             mujoco.mj_jac(m, d, self._jacp, None, p[i], b)
             J[3 * i : 3 * i + 3] = self._jacp * self.lm_w[i]
         o = 3 * len(self.lm_body)
+        dlog = np.empty((3, 3))
         for k, b in enumerate(self.or_body):
             mujoco.mj_jacBody(m, d, None, self._jacr, b)
-            J[o + 3 * k : o + 3 * k + 3] = W[k] @ self._jacr
+            mujoco.mjd_subQuat(d.xquat[b], quat[k], dlog, None)
+            turn = W[k] @ dlog @ d.xmat[b].reshape(3, 3).T
+            J[o + 3 * k : o + 3 * k + 3] = turn @ self._jacr
         Jr = J[: o + 3 * len(self.or_body)] @ self._coupling_map(qpos)
         if len(self.post_w):
             Jp = np.zeros((len(self.post_w), self.nr))

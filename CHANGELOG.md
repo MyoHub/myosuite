@@ -33,6 +33,9 @@ Changes since **v3.1.0** (2026-11-11).
 
 ### Fixed
 
+* `LandmarkIK` has the exact gradient for orientation targets with an `axis_weight`. The rescaled axis turns with its
+  body, which the Jacobian ignored, so near the optimum the solver rejected step after step. With 1 to 3 cm of landmark
+  noise, full-body SMPL-H fits need about half the iterations; poses change by at most 1.3e-3 rad.
 * `myoMimic-v0` clips from `$MYOSUITE_MIMIC_DATASET` fall back like the local cache: without a
   `<model>/<myo_sim version>` folder, the dataset's first `<model>/*` folder whose clips carry the installed body's
   kinematic fingerprint is downloaded (`download_retargeted_clips(..., fingerprint, probe)`), so a myo_sim release

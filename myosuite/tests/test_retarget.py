@@ -11,6 +11,7 @@ synthetic motion projected onto the couplings.
 
 from __future__ import annotations
 
+from dataclasses import replace
 from pathlib import Path
 
 import mujoco
@@ -165,6 +166,31 @@ def test_per_frame_posture_and_axial_weight(model, walk) -> None:
     mujoco.mju_mulQuat(target, turn, d.xquat[model.body("torso").id])
     r, _ = ik._evaluate(walk[0], np.zeros((0, 3)), target[None], None, False)
     np.testing.assert_allclose(r, 0.0, atol=1e-9)
+
+
+def test_gradient_with_a_rescaled_axial_component(model, walk) -> None:
+    """``2 J^T r`` is the derivative of the cost although the rescaled axis turns."""
+    orientations = (
+        rt.OrientationTarget("torso", "torso", 0.4),
+        rt.OrientationTarget("tibia_l", "tibia_l", 0.3, (0.0, 1.0, 0.0), 0.2),
+    )
+    ik = rt.LandmarkIK(model, replace(LMAP, orientations=orientations))
+    q, goal = walk[0].copy(), walk[15]
+    # off the joint limits, where a central difference would be one-sided
+    b = ik.bounded
+    q[ik.indep_qadr] = np.clip(q[ik.indep_qadr], ik.lo[b] + 0.01, ik.hi[b] - 0.01)
+    q = ik.project(q)
+    pos = ik.landmarks(goal)
+    quat = ik.data.xquat[ik.or_body].copy()
+
+    def cost(step: np.ndarray) -> float:
+        r, _ = ik._evaluate(ik._step(q, step), pos, quat, goal, False)
+        return float(r @ r)
+
+    r, J = ik._evaluate(q, pos, quat, goal, True)
+    h = 1e-6
+    numeric = [(cost(h * e) - cost(-h * e)) / (2 * h) for e in np.eye(ik.nr)]
+    np.testing.assert_allclose(2 * J.T @ r, numeric, atol=1e-7)
 
 
 def test_elbow_angle_table(model) -> None:
