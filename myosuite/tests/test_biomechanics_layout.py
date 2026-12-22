@@ -16,8 +16,9 @@ import pytest
 pytestmark = pytest.mark.tier1
 
 _PACKAGE = Path(__file__).parents[1]
-# NumPy, SciPy and MuJoCo; absl comes with MuJoCo (inverse kinematics logs through it).
-_METHOD_DEPENDENCIES = {"numpy", "scipy", "mujoco", "absl", "myosuite"}
+# NumPy, SciPy and MuJoCo; PIQP (a core dependency) solves the static-optimization QPs,
+# and absl comes with MuJoCo (inverse kinematics logs through it).
+_METHOD_DEPENDENCIES = {"numpy", "scipy", "mujoco", "piqp", "absl", "myosuite"}
 # Canonical differential IK uses the explicitly declared core Mink dependency.
 _MODULE_DEPENDENCIES = {"inverse_kinematics.py": {"mink"}}
 

@@ -36,6 +36,7 @@ dependencies = [
     "scipy",
     "pandas",
     "osqp",
+    "piqp>=0.8",
     # 3.11 fixes a crash when reading tendon wrap targets on copied specs
     # (google-deepmind/mujoco#3406); every recipe spec is a copy.
     "mujoco>=3.11,<4",
