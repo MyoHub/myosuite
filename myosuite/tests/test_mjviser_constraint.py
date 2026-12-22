@@ -23,7 +23,6 @@ def test_mjviser_capped_before_mujoco_core_4_while_mujoco_3_allowed() -> None:
     """While any core mujoco requirement allows 3.x, mjviser must exclude >=0.0.17 (requires mujoco-core>=4.0.1)."""
     config = tomllib.loads((Path(__file__).parents[2] / "pyproject.toml").read_text())
     reqs = [Requirement(raw) for raw in config["project"]["dependencies"]]
-    # The core range is split by platform markers; check every branch.
     mujoco_specs = [req.specifier for req in reqs if req.name == "mujoco"]
     (mjviser_spec,) = (req.specifier for req in reqs if req.name == "mjviser")
     assert mujoco_specs

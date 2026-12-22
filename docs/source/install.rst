@@ -62,6 +62,9 @@ MuJoCo 3, which the published baselines were trained on:
 
    pip install myosuite "mujoco<4"
 
+Use a fresh environment for this: installing MuJoCo 3 over MuJoCo 4, also through the ``mjlab`` or
+``mjx`` extra, leaves the ``mujoco-core`` package of MuJoCo 4 behind.
+
 mjlab and MJX keep MuJoCo 3. MuJoCo 4 moves some muscle paths and contacts, so several envs do not
 replay their MuJoCo 3 trajectories and some baselines score differently; see *Compatibility notes
 for MuJoCo 4* in ``docs/baseline_checkpoints.md``. CI tests 4.0.1, 4.1.0
@@ -87,7 +90,7 @@ On a CUDA 12 driver, also install the CUDA 12 build of Warp from its
 
 Musculoskeletal models ship in the ``myo-sim`` pip package; the few MPL, YCB and
 furniture assets MyoSuite uses are bundled in the package. No git submodule checkout is required.
-A source install uses the ``myo-sim`` range in ``pyproject.toml`` (0.3.x).
+A source install uses the ``myo-sim`` version pinned in ``pyproject.toml`` (0.3.0).
 
 Verify
 ~~~~~~
