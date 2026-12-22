@@ -493,6 +493,21 @@ def test_action_transform_rejected_on_a_model_without_muscles() -> None:
     make_env("motorFingerPoseFixed-v0").close()
 
 
+@pytest.mark.tier2
+def test_mjlab_rejects_the_same_action_transforms_as_the_cpu() -> None:
+    pytest.importorskip("mjlab")
+    with pytest.raises(ValueError, match="no muscle actuators"):
+        make_env(
+            "motorFingerPoseFixed-v0",
+            backend="mjlab",
+            action_transform="buchanan",
+            device="cpu",
+        )
+    for backend in ("cpu", "mjlab"):
+        with pytest.raises(TypeError, match="must be a name or a callable"):
+            make_env(_POSE, backend=backend, action_transform=None)
+
+
 class _Adapt:
     def __init__(self, k: float) -> None:
         self.k = k

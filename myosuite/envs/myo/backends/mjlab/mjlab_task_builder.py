@@ -29,7 +29,7 @@ from myosuite.core.config import TaskConfig
 from myosuite.envs.myo.backends.mjlab.mjlab_env_base import normalize_mjlab_env_ids
 from myosuite.terms.base_action import (
     ActionTransform,
-    action_transform_range,
+    apply_action_transform,
     resolve_action_transform,
 )
 
@@ -251,11 +251,9 @@ class MyoMuscleActivationAction(ActionTerm):
         elif self.cfg.action_mode == "excitation":
             self._processed_actions[:] = torch.clamp(self._raw_actions, 0.0, 1.0)
         else:
-            action = self._raw_actions
-            lo, hi = action_transform_range(self.cfg.action_mode)
-            if (lo, hi) != (-1.0, 1.0):
-                action = torch.clamp(action, lo, hi)
-            self._processed_actions[:] = self.cfg.transform(action, torch)
+            self._processed_actions[:] = apply_action_transform(
+                self.cfg.transform, self._raw_actions, torch
+            )
         if self._fatigue is not None:
             step_dt = float(getattr(self._env, "step_dt", self.cfg.ctrl_dt))
             self._processed_actions[:] = self._fatigue.step(

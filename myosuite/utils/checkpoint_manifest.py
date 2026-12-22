@@ -224,7 +224,8 @@ def write_manifest(
         action_map: Manifest of the action map the policy acts through, if any.
         deployment: Explicit deployment provenance (actual model/I/O/reference data).
         env: Actual CPU env, including configured physical edits. When no explicit
-            contract is supplied, a default env is constructed and recorded. Passing
+            contract is supplied, a default env is constructed and recorded, so a
+            checkpoint trained with a non-default ``action_transform`` needs it. Passing
             a contract alone preserves the inexpensive legacy metadata-only path.
 
     Returns:

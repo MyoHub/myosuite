@@ -545,11 +545,9 @@ def _make_mjlab(config: EnvConfig, overrides: dict[str, Any]) -> Any:
     # Every twin takes the action transform: it is rebuilt from the CPU registration.
     # Other task kwargs pass through only where the registration sets ``mjlab_task_kwargs``.
     options = {**config.backend_options, **overrides}
-    forwarded = {
-        name: value
-        for name in _TWIN_KWARGS
-        if (value := options.pop(name, config.task_kwargs.get(name))) is not None
-    }
+    given = {**config.task_kwargs, **options}
+    forwarded = {name: given[name] for name in _TWIN_KWARGS if name in given}
+    options = {name: v for name, v in options.items() if name not in _TWIN_KWARGS}
     other_kwargs = {
         name: value
         for name, value in config.task_kwargs.items()

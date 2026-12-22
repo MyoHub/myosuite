@@ -53,7 +53,7 @@ from myosuite.envs.muscle_stages import (
 from myosuite.terms.base_action import (
     ActionTransform,
     MotorNoiseCfg,
-    action_transform_range,
+    apply_action_transform,
     resolve_action_transform,
     sample_motor_noise,
 )
@@ -258,10 +258,14 @@ class MyoAction(ActionTerm):
         self._muscle_cols = _long(
             [i for i, d in enumerate(dyn_type) if d == mujoco.mjtDyn.mjDYN_MUSCLE]
         )
+        if cfg.action_transform is not None and not len(self._muscle_cols):
+            raise ValueError(
+                "action_transform was given but the model has no muscle actuators, "
+                "so it would have no effect."
+            )
         self._has_activation = int(model.actuator_actnum[ctrl_ids].sum()) > 0
         transform = cfg.effective_action_transform
         self._transform = resolve_action_transform(transform)
-        self._transform_range = action_transform_range(transform)
         ctrl_range = torch.as_tensor(
             model.actuator_ctrlrange[ctrl_ids], dtype=torch.float32, device=self.device
         )
@@ -305,16 +309,12 @@ class MyoAction(ActionTerm):
         a_lo, a_hi = self.cfg.action_range
         if self.cfg.normalize_act:
             ctrl = torch.clamp(actions, a_lo, a_hi)
-            if self._has_activation and self._transform_range != (-1.0, 1.0):
-                ctrl[:, self._muscle_cols] = torch.clamp(
-                    actions[:, self._muscle_cols], *self._transform_range
-                )
         else:
             ctrl = torch.clamp(actions, self._ctrl_lo, self._ctrl_hi)
 
         if self.cfg.normalize_act and self._has_activation:
-            ctrl[:, self._muscle_cols] = self._transform(
-                ctrl[:, self._muscle_cols], torch
+            ctrl[:, self._muscle_cols] = apply_action_transform(
+                self._transform, ctrl[:, self._muscle_cols], torch
             )
         elif self.cfg.normalize_act:
             ctrl = self._ctrl_lo + (ctrl - a_lo) / (a_hi - a_lo) * (
