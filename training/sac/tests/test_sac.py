@@ -593,3 +593,43 @@ def test_overlapped_updates_do_not_race_with_the_step(
     one_stream = weights("one_stream")
     for name, value in one_stream.items():
         torch.testing.assert_close(overlapped[name], value, atol=1e-4, rtol=1e-4)
+
+
+@pytest.mark.tier2
+def test_resume_continues_the_run_and_the_wall_cap_stops_it(tmp_path: Path) -> None:
+    from myosuite_sac.train import SACConfig, train_sac
+
+    def config(steps: int, **kwargs: object) -> SACConfig:
+        return SACConfig(
+            run_dir=tmp_path,
+            num_envs=2,
+            max_global_steps=steps,
+            batch_size=32,
+            learning_starts=4,
+            actor_hidden_dim=32,
+            critic_hidden_dim=32,
+            eval_episodes=0,
+            export_onnx=False,
+            max_grad_norm=5.0,
+            **kwargs,
+        )
+
+    first = train_sac(config(20))
+    weights = torch.load(tmp_path / "training_state.pt", weights_only=False)
+    assert weights["counters"]["global_step"] == 20
+
+    # Already past the budget: nothing is trained, the restored weights are unchanged.
+    same = train_sac(config(20, resume=tmp_path))
+    state = torch.load(tmp_path / "training_state.pt", weights_only=False)
+    assert same["updates"] == first["updates"]
+    for name, value in weights["components"]["actor"].items():
+        torch.testing.assert_close(state["components"]["actor"][name], value)
+
+    second = train_sac(config(30, resume=tmp_path))
+    assert second["env_steps"] == 60
+    # 10 more steps, the first 4 of which only refill the buffer.
+    assert second["updates"] == first["updates"] + 6 * 2
+
+    capped = train_sac(config(10_000, max_wall_minutes=1e-6))
+    assert capped["stopped_by_wall"]
+    assert capped["env_steps"] == 2

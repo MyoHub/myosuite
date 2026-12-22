@@ -25,6 +25,11 @@ from torch.amp import GradScaler, autocast
 from myosuite_sac.networks import GaussianDistCritic, SACActor, ZetaNoiseSampler
 from myosuite_training.adapters import VecEnvAdapter, resolve_device, scale_unit_actions
 from myosuite_training.overlap import OverlappedUpdates
+from myosuite_training.training_state import (
+    load_training_state,
+    optimizer_step,
+    save_training_state,
+)
 from myosuite_training.artifacts import (
     DeterministicPolicy,
     check_onnx_export_deps,
@@ -96,6 +101,16 @@ class SACConfig:
     eval_mimic_clips: int = 10  # -1 evaluates all clips in the motion library
     log_every: int = 100
     export_onnx: bool = True
+    max_grad_norm: float = 0.0
+    """Clip the critic and actor gradient norms to this value (``0``: off)."""
+    max_wall_minutes: float = 0.0
+    """Stop training after this wall time, counted from the start of the call, then evaluate
+    and export as usual (``0``: off)."""
+    checkpoint_every: int = 0
+    """Write ``training_state.pt`` every this many vector steps (it is always written at the end)."""
+    resume: Path | None = None
+    """``training_state.pt`` (or its run folder) to continue from. ``max_global_steps`` stays
+    the total budget. The replay buffer is not saved and refills over ``learning_starts`` steps."""
 
 
 class DeterministicActor(nn.Module):
@@ -122,6 +137,7 @@ def evaluate_actor(
     seed: int,
     device: torch.device,
     mimic_clips: int = 0,
+    task_kwargs: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Evaluate the deterministic SAC actor with :func:`myosuite_training.evaluation.evaluate_policy_cpu`."""
     was_training = actor.training
@@ -148,6 +164,7 @@ def evaluate_actor(
             episodes=episodes,
             seed=seed,
             mimic_clips=mimic_clips,
+            task_kwargs=task_kwargs,
         )
     finally:
         if was_training:
@@ -169,6 +186,7 @@ def use_overlap(cfg: SACConfig, device: torch.device) -> bool:
 
 def train_sac(cfg: SACConfig) -> dict[str, Any]:
     """Run SAC training and save native ``.pt`` (and optional ``.onnx``) artifacts."""
+    t_start = time.perf_counter()
     max_tanh_sigma = 2.0 / math.sqrt(2.0 * math.pi * math.e)
     if cfg.target_sigma is not None and not (
         0.0 < float(cfg.target_sigma) < max_tanh_sigma
@@ -176,6 +194,8 @@ def train_sac(cfg: SACConfig) -> dict[str, Any]:
         raise ValueError(
             f"Expected 0 < target_sigma < {max_tanh_sigma:.5f} (pre-tanh Gaussian target within tanh max entropy ln 2), got {cfg.target_sigma}"
         )
+    if cfg.max_grad_norm < 0.0:
+        raise ValueError(f"Expected max_grad_norm >= 0, got {cfg.max_grad_norm}")
     if cfg.num_envs < 1:
         raise ValueError(f"Expected num_envs >= 1, got {cfg.num_envs}")
     if cfg.num_steps < 1:
@@ -501,14 +521,12 @@ def train_sac(cfg: SACConfig) -> dict[str, Any]:
                 )
                 qf_loss = (ratios * (mean_huber + std_term)).mean(dim=1).sum()
 
-            q_optimizer.zero_grad(set_to_none=True)
-            if scaler.is_enabled():
-                scaler.scale(qf_loss).backward()
-                scaler.step(q_optimizer)
-                scaler.update()
-            else:
-                qf_loss.backward()
-                q_optimizer.step()
+            optimizer_step(
+                q_optimizer,
+                qf_loss,
+                scaler=scaler,
+                max_grad_norm=cfg.max_grad_norm,
+            )
 
             with torch.no_grad():
                 torch._foreach_lerp_(tgt_params, src_params, cfg.tau)
@@ -534,26 +552,62 @@ def train_sac(cfg: SACConfig) -> dict[str, Any]:
                 ).mean()
                 joint_loss = actor_loss + alpha_loss
 
-            policy_optimizer.zero_grad(set_to_none=True)
-            if scaler.is_enabled():
-                scaler.scale(joint_loss).backward(inputs=[*actor_params, log_alpha])
-                scaler.step(policy_optimizer)
-                scaler.update()
-            else:
-                joint_loss.backward(inputs=[*actor_params, log_alpha])
-                policy_optimizer.step()
+            optimizer_step(
+                policy_optimizer,
+                joint_loss,
+                scaler=scaler,
+                max_grad_norm=cfg.max_grad_norm,
+                clip_params=actor_params,
+                inputs=[*actor_params, log_alpha],
+            )
             with torch.no_grad():
                 log_alpha.clamp_(min=-20.0, max=5.0)
             return actor_loss.detach(), log_alpha.exp().detach()
 
-        obs = envs.reset()
-        dones: torch.Tensor | None = None
+        run_id = {
+            "method": "sac",
+            "env_id": cfg.env_id,
+            "backend": cfg.backend,
+            "num_envs": cfg.num_envs,
+        }
+        components: dict[str, Any] = {
+            "actor": actor,
+            "qnet": qnet,
+            "qnet_target": qnet_target,
+            "policy_optimizer": policy_optimizer,
+            "q_optimizer": q_optimizer,
+            "log_alpha": log_alpha,
+            "mean_std": mean_std,
+            "mean_std_init": mean_std_init,
+            "noise_sampler": noise_sampler,
+        }
+        if scaler.is_enabled():
+            components["scaler"] = scaler
+        if obs_normalizer is not None:
+            components["obs_normalizer"] = obs_normalizer
+        generators = {} if overlap is None else {"update": overlap.generator}
         updates = 0
+        start_step = 0
+        train_wall_s = 0.0
+        learning_curve: list[dict[str, Any]] = []
+        if cfg.resume is not None:
+            counters = load_training_state(
+                cfg.resume, run=run_id, components=components, generators=generators
+            )
+            start_step = counters["global_step"]
+            updates = counters["updates"]
+            critic_step = counters["critic_step"]
+            train_wall_s = counters["train_wall_s"]
+            learning_curve = counters["learning_curve"]
+        start_updates = updates
+        step_num = start_step
+
+        obs = envs.reset(seed=cfg.seed + start_step)
+        dones: torch.Tensor | None = None
         last_qf_loss = torch.zeros((), device=device)
         last_q_mean = torch.zeros((), device=device)
         last_actor_loss = torch.zeros((), device=device)
         last_alpha = log_alpha.exp().detach().squeeze(0)
-        learning_curve: list[dict[str, Any]] = []
         has_cpu_env = has_cpu_registration(cfg.env_id)
 
         def run_updates() -> None:
@@ -574,10 +628,32 @@ def train_sac(cfg: SACConfig) -> dict[str, Any]:
                     last_actor_loss, alpha_t = _update_actor_and_alpha(raw_batch)
                     last_alpha = alpha_t.squeeze(0)
 
-        train_wall_s = 0.0
-        t_seg = time.perf_counter()
+        def save_state(wall_s: float) -> None:
+            save_training_state(
+                run_dir / "training_state.pt",
+                run=run_id,
+                components=components,
+                generators=generators,
+                counters={
+                    "global_step": step_num,
+                    "updates": updates,
+                    "critic_step": critic_step,
+                    "train_wall_s": wall_s,
+                    "learning_curve": learning_curve,
+                },
+            )
 
-        for global_step in range(cfg.max_global_steps):
+        t_seg = time.perf_counter()
+        stopped_by_wall = False
+
+        for global_step in range(start_step, cfg.max_global_steps):
+            if (
+                cfg.max_wall_minutes > 0.0
+                and global_step > start_step
+                and time.perf_counter() - t_start >= 60.0 * cfg.max_wall_minutes
+            ):
+                stopped_by_wall = True
+                break
             with torch.no_grad():
                 norm_obs = (
                     obs_normalizer(obs, update=True)
@@ -593,11 +669,13 @@ def train_sac(cfg: SACConfig) -> dict[str, Any]:
                         norm_obs, noise_sampler=noise_sampler, dones=dones
                     )
 
-            learn = global_step >= cfg.learning_starts
+            # A resumed run refills its empty buffer before the first update.
+            learn = global_step >= start_step + cfg.learning_starts
             if learn and overlap is not None:
                 # The step writes nothing the updates read: the normalizer statistics and the
                 # transition are stored after both. The first updates (compilation) run alone.
-                overlap.start(run_updates, alone=updates < cfg.policy_frequency)
+                first = updates - start_updates < cfg.policy_frequency
+                overlap.start(run_updates, alone=first)
             next_obs, rewards, next_dones, infos = envs.step(actions)
             if overlap is not None:
                 overlap.wait()
@@ -652,6 +730,7 @@ def train_sac(cfg: SACConfig) -> dict[str, Any]:
                     episodes=cfg.eval_episodes,
                     seed=cfg.seed,
                     device=device,
+                    task_kwargs=envs.task_kwargs,
                 )
                 learning_curve.append(
                     {
@@ -663,6 +742,9 @@ def train_sac(cfg: SACConfig) -> dict[str, Any]:
                 )
                 t_seg = time.perf_counter()
 
+            if cfg.checkpoint_every > 0 and step_num % cfg.checkpoint_every == 0:
+                save_state(train_wall_s + time.perf_counter() - t_seg)
+
         if device.type == "cuda":
             torch.cuda.synchronize(device)
         train_wall_s += time.perf_counter() - t_seg
@@ -673,10 +755,12 @@ def train_sac(cfg: SACConfig) -> dict[str, Any]:
         )
         peak_rss = peak_rss_mb()
 
+        save_state(train_wall_s)
         ckpt_path = run_dir / "model_final.pt"
         cfg_dict = {
             **asdict(cfg),
             "run_dir": str(run_dir),
+            "resume": None if cfg.resume is None else str(cfg.resume),
             "resolved_gamma": gamma,
             "resolved_actor_hidden_dim": actor_hidden_dim,
             "resolved_critic_hidden_dim": critic_hidden_dim,
@@ -700,7 +784,7 @@ def train_sac(cfg: SACConfig) -> dict[str, Any]:
                 "action_high": envs.action_high.detach().cpu(),
                 "obs_dim": n_obs,
                 "act_dim": n_act,
-                "global_step": cfg.max_global_steps,
+                "global_step": step_num,
                 "updates": updates,
                 "train_wall_s": train_wall_s,
                 "config": cfg_dict,
@@ -727,20 +811,21 @@ def train_sac(cfg: SACConfig) -> dict[str, Any]:
                 output_path=onnx_target,
                 framework="sac",
                 task_id=cfg.env_id,
-                global_step=cfg.max_global_steps,
+                global_step=step_num,
             )
         else:
             onnx_target.unlink(missing_ok=True)
             Path(f"{onnx_target}.manifest.json").unlink(missing_ok=True)
 
-        total_env_steps = cfg.max_global_steps * cfg.num_envs
+        total_env_steps = step_num * cfg.num_envs
         summary: dict[str, Any] = {
             "method": "sac",
             "env_id": cfg.env_id,
             "backend": cfg.backend,
             "seed": cfg.seed,
             "num_envs": cfg.num_envs,
-            "global_steps": cfg.max_global_steps,
+            "global_steps": step_num,
+            "stopped_by_wall": stopped_by_wall,
             "env_steps": total_env_steps,
             "updates": updates,
             "train_wall_s": train_wall_s,
@@ -772,10 +857,7 @@ def train_sac(cfg: SACConfig) -> dict[str, Any]:
         eval_solved: float | None = None
         if cfg.eval_episodes > 0 and has_cpu_env:
             mimic_c = cfg.eval_mimic_clips if cfg.env_id == "myoMimic-v0" else 0
-            if (
-                learning_curve
-                and learning_curve[-1]["global_step"] == cfg.max_global_steps
-            ):
+            if learning_curve and learning_curve[-1]["global_step"] == step_num:
                 ev_final = dict(learning_curve[-1])
                 if mimic_c != 0:
                     ev_m = evaluate_actor(
@@ -788,6 +870,7 @@ def train_sac(cfg: SACConfig) -> dict[str, Any]:
                         seed=cfg.seed,
                         device=device,
                         mimic_clips=mimic_c,
+                        task_kwargs=envs.task_kwargs,
                     )
                     if "mimic_eval" in ev_m:
                         ev_final["mimic_eval"] = ev_m["mimic_eval"]
@@ -802,6 +885,7 @@ def train_sac(cfg: SACConfig) -> dict[str, Any]:
                     seed=cfg.seed,
                     device=device,
                     mimic_clips=mimic_c,
+                    task_kwargs=envs.task_kwargs,
                 )
             eval_solved = ev_final["final_solved_rate"]
             summary["eval_return"] = ev_final["mean_return"]
@@ -826,6 +910,7 @@ def train_sac(cfg: SACConfig) -> dict[str, Any]:
             onnx_path=onnx_path,
             has_cpu_env=has_cpu_env,
             step_dt=envs.step_dt,
+            task_kwargs=envs.task_kwargs,
         )
         summary["manifest"] = str(manifest_path)
         summary_path.write_text(json.dumps(summary, indent=2) + "\n", encoding="utf-8")

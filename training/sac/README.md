@@ -44,6 +44,19 @@ myosuite-sac --env-id myoHandReachRandom-v0 --backend mjlab --num-envs 512 --max
 python -m myosuite.utils.export_onnx verify --onnx logs/sac/myoHandReachRandom-v0_mjlab_s1/model_final.onnx --env myoHandReachRandom-v0
 ```
 
+## Long runs
+
+| Flag | Effect |
+| :--- | :--- |
+| `--max-grad-norm 5.0` | clips the critic and actor gradient norms (off by default) |
+| `--max-wall-minutes 30` | stops training after this wall time, then evaluates and exports; `summary.json` records the steps done and `stopped_by_wall` |
+| `--checkpoint-every 1000` | writes `training_state.pt` every 1000 vector steps (always at the end) |
+| `--resume RUN_DIR` | continues from that file; `--max-global-steps` is the total budget |
+
+`training_state.pt` holds networks, optimizers, normalizers and random states, but not the
+replay buffer: a resumed run starts new episodes and refills the buffer for
+`--learning-starts` steps before updating, so it is not bit-identical to an uninterrupted one.
+
 ## Benchmark against PPO
 
 Per [`docs/source/developer/training-guidelines.md`](../../docs/source/developer/training-guidelines.md) (`#961`) and [`MyoHub/myosuite#953`](https://github.com/MyoHub/myosuite/issues/953), `myosuite-sac` was benchmarked side by side against PPO (Stable-Baselines3 `PPO("MlpPolicy")` on CPU via `scripts/train_sb3.py::_make_vec_env`; RSL-RL `myo_ppo_runner_cfg` on `mjlab` GPU via `scripts/train_mjlab.py::run_train`) on:
