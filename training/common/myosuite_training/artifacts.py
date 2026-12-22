@@ -221,6 +221,7 @@ def write_run_manifests(
     onnx_path: Path | None,
     has_cpu_env: bool,
     step_dt: float | None = None,
+    task_kwargs: dict[str, Any] | None = None,
 ) -> Path:
     """Write ``manifest.json`` (and the ONNX deployment manifest) for a finished run.
 
@@ -238,6 +239,8 @@ def write_run_manifests(
         onnx_path: Exported ONNX bundle, if any.
         has_cpu_env: Whether ``env_id`` has a CPU Gymnasium registration.
         step_dt: Control period of the ``mjlab`` env, used without a CPU registration.
+        task_kwargs: Task arguments the policy was trained with; the CPU contract is
+            read from the environment built with them.
 
     Returns:
         Path of the written ``manifest.json``.
@@ -261,12 +264,14 @@ def write_run_manifests(
         )
 
     from myosuite import make_env
+    from myosuite.core.config import EnvConfig
     from myosuite.utils.deployment_manifest import (
         env_deployment_manifest,
         write_deployment_manifest,
     )
 
-    manifest_env = make_env(env_id, backend="cpu")
+    kwargs = dict(task_kwargs or {})
+    manifest_env = make_env(EnvConfig(env_id=env_id, task_kwargs=kwargs))
     try:
         cpu_obs_shape = tuple(manifest_env.observation_space.shape or ())
         cpu_act_shape = tuple(manifest_env.action_space.shape or ())
@@ -276,7 +281,13 @@ def write_run_manifests(
                 f"({obs_dim}, {act_dim}) vs CPU {cpu_obs_shape}/{cpu_act_shape}"
             )
         manifest_path = write_manifest(
-            run_dir, env_id, steps=env_steps, success=success_pct, env=manifest_env
+            run_dir,
+            env_id,
+            steps=env_steps,
+            success=success_pct,
+            env=manifest_env,
+            scales=kwargs.get("scales"),
+            total_mass=kwargs.get("total_mass"),
         )
         if onnx_path is not None:
             write_deployment_manifest(

@@ -166,6 +166,16 @@ def test_results_table_refuses_partial_mimic_metrics(tmp_path: Path) -> None:
         results_table(tmp_path)
 
 
+@pytest.mark.tier1
+def test_results_table_refuses_a_run_without_a_seed(tmp_path: Path) -> None:
+    for name, summary in (("ppo_s1", {"seed": 1}), ("ppo_s1_copy", {})):
+        run = tmp_path / "cpu" / ELBOW / name
+        run.mkdir(parents=True)
+        (run / "summary.json").write_text(json.dumps({**summary, "env_steps": 1000}))
+    with pytest.raises(ValueError, match="names a seed"):
+        results_table(tmp_path)
+
+
 @pytest.mark.tier2
 @pytest.mark.parametrize("backend", ["cpu", "mjlab"])
 def test_ppo_arm_never_deletes_another_method_s_summary(

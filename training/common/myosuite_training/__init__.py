@@ -5,7 +5,7 @@
 """Shared infrastructure for MyoSuite training methods (#953).
 
 Submodules are imported lazily, so ``import myosuite_training`` needs neither torch nor
-mjlab: ``adapters``, ``buffer`` and ``artifacts`` need the ``torch`` extra, ``benchmark``
+mjlab: ``adapters``, ``buffer``, ``training_state`` and ``artifacts`` need the ``torch`` extra, ``benchmark``
 needs the ``rl`` extra for CPU PPO and the ``mjlab`` extra for GPU PPO.
 """
 
@@ -30,6 +30,9 @@ _EXPORTS = {
     "export_onnx_bundle": "artifacts",
     "write_run_manifests": "artifacts",
     "require_myosuite_apis": "artifacts",
+    "load_training_state": "training_state",
+    "optimizer_step": "training_state",
+    "save_training_state": "training_state",
     "FOUR_BENCHMARK_TASKS": "benchmark",
     "peak_rss_mb": "benchmark",
     "results_table": "benchmark",
