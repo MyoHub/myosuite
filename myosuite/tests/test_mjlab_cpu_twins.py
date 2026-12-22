@@ -27,6 +27,8 @@ torch = pytest.importorskip("torch")
 
 pytestmark = pytest.mark.tier2
 
+import mujoco_warp as mjw  # noqa: E402
+import warp as wp  # noqa: E402
 from mjlab.envs import ManagerBasedRlEnv  # noqa: E402
 from mjlab.tasks.registry import list_tasks, load_env_cfg  # noqa: E402
 
@@ -44,7 +46,6 @@ from myosuite.envs.myo.tasks.basic.leg.reach import LegReachEnvV0  # noqa: E402
 from myosuite.envs.myo.tasks.basic.leg.walk import LegWalkEnvV0  # noqa: E402
 from myosuite import make_env  # noqa: E402
 from myosuite.tests.support.joint_couplings import (  # noqa: E402
-    joint_equality_count,
     joint_equality_residuals,
 )
 
@@ -229,8 +230,19 @@ def _sync(cpu: gym.Env, mj: ManagerBasedRlEnv) -> None:
         _t(cpu.data.qpos),
         _t(cpu.data.qvel),
     )
-    if cpu.model.na:
-        mj.sim.data.act[:] = _t(cpu.data.act)
+    # These fields belong to the simulator. Entity writes cover qpos and qvel.
+    fields = mjw.State.TIME | mjw.State.ACT | mjw.State.WARMSTART | mjw.State.USERDATA
+    size = mujoco.mj_stateSize(cpu.model, fields)
+    assert size == mujoco.mj_stateSize(mj.sim.mj_model, fields)
+    state = np.empty(size)
+    mujoco.mj_getState(cpu.model, cpu.data, state, fields)
+    with wp.ScopedDevice(mj.sim.wp_device):
+        mjw.set_state(
+            mj.sim.wp_model,
+            mj.sim.wp_data,
+            wp.array(state[None], dtype=wp.float32),
+            fields,
+        )
     if "pose" in mj.command_manager.active_terms:
         mj.command_manager.get_term("pose")._target[:] = _t(cpu.target_jnt_value)
     elif "heading" in mj.command_manager.active_terms:
@@ -263,6 +275,22 @@ def _sync(cpu: gym.Env, mj: ManagerBasedRlEnv) -> None:
         )
     mj.episode_length_buf[:] = round(cpu.data.time / mj.step_dt)
     mj.sim.forward()
+
+
+def test_sync_restores_time_and_solver_warmstart() -> None:
+    """A native step can leave the twin one control interval behind."""
+    cpu, mj = _make_pair("myoHandPoseRandom-v0")
+    try:
+        cpu.step(np.full(cpu.action_space.shape, 0.2, dtype=np.float32))
+        _sync(cpu, mj)
+        assert float(mj.sim.data.time[0]) == pytest.approx(cpu.data.time)
+        np.testing.assert_array_equal(
+            mj.sim.data.qacc_warmstart[0].numpy(),
+            cpu.data.qacc_warmstart.astype(np.float32),
+        )
+    finally:
+        mj.close()
+        cpu.close()
 
 
 @pytest.mark.parametrize("env_id", PARITY_IDS)
@@ -706,6 +734,11 @@ COUPLED_TWIN_IDS = (
 _TWIN_COUPLING_ATOL = 1e-5
 
 
+def _joint_equality_count(model: mujoco.MjModel) -> int:
+    active = (model.eq_type == mujoco.mjtEq.mjEQ_JOINT) & (model.eq_active0 != 0)
+    return int(active.sum())
+
+
 @pytest.mark.parametrize("env_id", COUPLED_TWIN_IDS)
 def test_twin_resets_on_the_joint_couplings(env_id: str) -> None:
     """Every env of the twin starts on the joint couplings, as the CPU env does.
@@ -728,7 +761,9 @@ def test_twin_resets_on_the_joint_couplings(env_id: str) -> None:
         mj.reset()
         qpos = mj.sim.data.qpos[:].cpu().numpy().astype(np.float64)
         qvel = mj.sim.data.qvel[:].cpu().numpy().astype(np.float64)
-        assert joint_equality_count(mj.sim.mj_model) == joint_equality_count(cpu.model)
+        assert _joint_equality_count(mj.sim.mj_model) == _joint_equality_count(
+            cpu.model
+        )
         for i in range(cfg.scene.num_envs):
             pos, vel = joint_equality_residuals(mj.sim.mj_model, qpos[i], qvel[i])
             worst = (np.abs(pos).max(), np.abs(vel).max())
@@ -792,7 +827,7 @@ def test_every_coupled_twin_is_listed() -> None:
         ):
             continue
         env = make_env(env_id)
-        if joint_equality_count(env.unwrapped.model):
+        if _joint_equality_count(env.unwrapped.model):
             unlisted.append(env_id)
         env.close()
     assert not unlisted, unlisted

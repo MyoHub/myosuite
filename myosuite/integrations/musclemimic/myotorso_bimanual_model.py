@@ -37,7 +37,7 @@ from ml_collections import config_dict
 from myosuite.integrations.musclemimic.bimanual_model import (
     BODY2SITES_FOR_MIMIC,
     _apply_mimic_solver_options,
-    _weld_native_fingers_or_get_legacy_tokens,
+    _finger_tokens_to_remove,
     apply_mimic_bimanual_spec_edits,
     default_mimic_config,
 )
@@ -367,9 +367,7 @@ def build_native_myotorso_bimanual_mimic_spec(
     legs_frame = full_body.add_frame(name="legs_attach")
     spec.attach(legs_spec, prefix="", suffix="", frame=legs_frame)
 
-    joint_tokens, muscle_tokens = _weld_native_fingers_or_get_legacy_tokens(
-        spec, config.disable_fingers
-    )
+    joint_tokens, muscle_tokens = _finger_tokens_to_remove(spec, config.disable_fingers)
     apply_mimic_bimanual_spec_edits(
         spec,
         config,

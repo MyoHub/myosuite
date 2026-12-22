@@ -13,8 +13,8 @@ landmark targets on the model; :class:`LandmarkIK` fits every frame on any ``MjM
   model's polynomials exactly (chain rule into the Jacobian, projection after every
   step), so the coupling residual is zero by construction. Couplings as soft costs
   (mink's ``EqualityConstraintTask``, as in GMR) leave clips off the model's couplings;
-* solver: damped Gauss-Newton (Levenberg-Marquardt) with hard joint limits (active-set
-  box steps), warm-started from the previous frames, with a small velocity-smoothing
+* solver: damped Gauss-Newton (Levenberg-Marquardt) with scalar box limits and
+  ball joint cone projection, warm-started from the previous frames, with a small velocity-smoothing
   term (deviation from the constant-velocity prediction, so smooth motion is not
   biased towards standing still) and optional posture priors.
 
@@ -43,7 +43,6 @@ import mujoco
 import numpy as np
 
 from myosuite.core.retargeting import _geom_bottom as _geom_lowest_z
-from myosuite.physics.gh_kinematics import retarget_holzbaur_qpos
 from myosuite.physics.joint_coupling import JointCouplings, project_joint_couplings
 
 REFIT_META_KEY = "refit_meta"
@@ -155,7 +154,9 @@ class RefitThresholds:
             its fixed neck or its shoulder centres, so 1-3 cm are the norm.
         landmark_max_mm: Largest landmark error.
         coupling_residual: Largest distance of a coupled joint from its polynomial.
-        limit_violations: Independent-joint samples outside their range.
+        limit_violations: Independent joints outside their limits, summed over
+            frames. A ball joint contributes once per frame when its shortest
+            rotation angle exceeds the cone limit.
         penetration_mm: Deepest foot penetration of the ground (z = 0).
         sliding_mps: Mean horizontal foot speed over the source's contact frames.
         accel_spike_floor: A velocity spike is a joint acceleration (second difference)
@@ -220,6 +221,11 @@ def _so3_log_quat(q: np.ndarray) -> np.ndarray:
     v = np.zeros(3)
     mujoco.mju_quat2Vel(v, q, 1.0)
     return v
+
+
+def _ball_angle(quat: np.ndarray) -> np.ndarray:
+    """Shortest rotation from identity for either sign of a MuJoCo quaternion."""
+    return 2 * np.arctan2(np.linalg.norm(quat[..., 1:], axis=-1), np.abs(quat[..., 0]))
 
 
 class LandmarkIK:
@@ -287,6 +293,11 @@ class LandmarkIK:
                         self.lo[k], self.hi[k] = m.jnt_range[j]
         self.bounded = np.flatnonzero(self.red_qadr >= 0)
         self.indep_qadr = self.red_qadr[self.bounded]
+        balls = np.flatnonzero(
+            (m.jnt_type == mujoco.mjtJoint.mjJNT_BALL) & m.jnt_limited.astype(bool)
+        )
+        self.ball_qadr = m.jnt_qposadr[balls, None] + np.arange(4)
+        self.ball_limits = m.jnt_range[balls, 1]
         self._jacp = np.empty((3, m.nv))
         self._jacr = np.empty((3, m.nv))
         # posture priors: (reduced column, qpos address, value, weight)
@@ -304,11 +315,26 @@ class LandmarkIK:
 
     # -- helpers
     def project(self, qpos: np.ndarray) -> np.ndarray:
-        """``qpos`` with couplings on their polynomials and limits clamped (copy)."""
+        """Copy poses, clamp scalar and ball joint limits and apply couplings.
+
+        Ball joints use unit quaternions in MuJoCo's wxyz order. Projection
+        preserves the rotation axis and the sign of the quaternion.
+        """
         q = np.array(qpos, np.float64)
         if len(self.bounded):
             a = self.indep_qadr
             q[..., a] = np.clip(q[..., a], self.lo[self.bounded], self.hi[self.bounded])
+        if len(self.ball_limits):
+            quat = q[..., self.ball_qadr]
+            outside = _ball_angle(quat) > self.ball_limits
+            if outside.any():
+                half = np.broadcast_to(self.ball_limits, outside.shape)[outside] / 2
+                # Preserve the axis and the input quaternion's sign.
+                xyz = quat[outside, 1:]
+                xyz *= (np.sin(half) / np.linalg.norm(xyz, axis=-1))[:, None]
+                quat[outside, 1:] = xyz
+                quat[outside, 0] = np.copysign(np.cos(half), quat[outside, 0])
+                q[..., self.ball_qadr] = quat
         project_joint_couplings(self.couplings, q)
         return q
 
@@ -413,13 +439,13 @@ class LandmarkIK:
         # start with joints at a limit that the gradient pushes outward held
         free[(lo >= -1e-12) & (g > 0)] = False
         free[(hi <= 1e-12) & (g < 0)] = False
-        delta = np.zeros(self.nr)
+        # Held steps start at zero or a bound. Newly held steps are clipped below.
+        delta = np.clip(np.zeros(self.nr), lo, hi)
         for _ in range(self.nr + 1):
             fixed = ~free
-            delta[fixed] = np.where(delta[fixed] <= lo[fixed], lo[fixed],
-                                    np.where(delta[fixed] >= hi[fixed], hi[fixed], 0.0))  # fmt: skip
-            rhs = -(g[free] + H[np.ix_(free, fixed)] @ delta[fixed])
-            delta[free] = np.linalg.solve(H[np.ix_(free, free)], rhs)
+            idx = free.nonzero()[0]
+            rhs = -(g[idx] + H[idx[:, None], fixed] @ delta[fixed])
+            delta[idx] = np.linalg.solve(H[idx[:, None], idx], rhs)
             low, high = free & (delta < lo), free & (delta > hi)
             if low.any() or high.any():
                 delta[low], delta[high] = lo[low], hi[high]
@@ -464,8 +490,9 @@ class LandmarkIK:
         for it in range(1, cfg.max_iters + 1):
             H = J.T @ J
             g = J.T @ r
-            Hd = H + lam * np.diag(np.diag(H)) + 1e-9 * np.eye(self.nr)
-            delta = self._box_step(Hd, g, q)
+            diagonal = H.diagonal()
+            np.fill_diagonal(H, diagonal + lam * diagonal + 1e-9)
+            delta = self._box_step(H, g, q)
             q_new = self._step(q, delta)
             r_new, J_new = self._evaluate(
                 q_new, pos, quat, prev, True, posture, quat_mask
@@ -671,6 +698,9 @@ def validate_refit(
     a = ik.indep_qadr
     lo, hi = ik.lo[ik.bounded], ik.hi[ik.bounded]
     viol = int(((qpos[:, a] < lo - 1e-9) | (qpos[:, a] > hi + 1e-9)).sum())
+    if len(ik.ball_limits):
+        angles = _ball_angle(qpos[:, ik.ball_qadr])
+        viol += int((angles > ik.ball_limits + 1e-9).sum())
     # dependent joints the polynomials carry outside their own range (informational)
     if len(c.dep_qpos) > 0:
         dep_j = [int(np.flatnonzero(m.jnt_qposadr == q)[0]) for q in c.dep_qpos]
@@ -847,16 +877,9 @@ def _calibration_pose(
 ) -> tuple[mujoco.MjData, np.ndarray]:
     """Evaluate *m* at ``qpos0`` overridden by *calibration* and projected onto couplings."""
     d = mujoco.MjData(m)
-    if retarget_holzbaur_qpos is not None and any(
-        name in {"gh_joint_l", "gh_joint_r"}
-        or mujoco.mj_name2id(m, mujoco.mjtObj.mjOBJ_JOINT, name) < 0
-        for name in calibration
-    ):
-        q = retarget_holzbaur_qpos(m, m.qpos0, calibration)
-    else:
-        q = m.qpos0.copy()
-        for name, v in calibration.items():
-            q[m.jnt_qposadr[m.joint(name).id]] = v
+    q = m.qpos0.copy()
+    for name, v in calibration.items():
+        q[m.jnt_qposadr[m.joint(name).id]] = v
     project_joint_couplings(JointCouplings.from_model(m), q)
     d.qpos[:] = q
     mujoco.mj_kinematics(m, d)

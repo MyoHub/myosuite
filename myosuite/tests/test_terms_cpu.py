@@ -85,6 +85,33 @@ class _FakeAccessor:
 # ---------------------------------------------------------------------------
 
 
+def test_joint_state_preserves_joint_order_and_copies() -> None:
+    import mujoco
+
+    from myosuite.terms.base_obs import qpos_for_joints, qvel_for_joints
+
+    model = mujoco.MjModel.from_xml_string("""
+        <mujoco><worldbody>
+          <body><freejoint/><geom size=".1"/>
+            <body><joint/><geom size=".1"/>
+              <body><joint type="ball"/><geom size=".1"/>
+                <body><joint type="slide"/><geom size=".1"/></body>
+              </body>
+            </body>
+          </body>
+        </worldbody></mujoco>
+    """)
+    data = mujoco.MjData(model)
+    for name, gather in (("qpos", qpos_for_joints), ("qvel", qvel_for_joints)):
+        state = getattr(data, name)
+        state[:] = np.arange(state.size)
+        for ids in ([], [0, 1, 2, 3], [1, 2], [3, 1], [2, 0, 2], [3]):
+            result = gather(model, data, ids)
+            expected = [value for j in ids for value in getattr(data.joint(j), name)]
+            np.testing.assert_array_equal(result, expected)
+            assert not np.shares_memory(result, state)
+
+
 def test_joint_pos_obs_shape():
     from myosuite.terms.base_obs import joint_pos_obs
 
