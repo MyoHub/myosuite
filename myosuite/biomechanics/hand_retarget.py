@@ -433,35 +433,14 @@ class DexHandRetargeter:
             mujoco.mj_jacSite(self.model, self.data, self._jac_buf, None, int(sid))
             jac[i] = self._jac_buf
 
-        if len(self.couplings.dep_qpos) > 0:
-            c = self.couplings
-            ind_val = q[c.ind_qpos]
-            p = c.poly
-            slope = p[:, 1] + ind_val * (
-                2.0 * p[:, 2] + ind_val * (3.0 * p[:, 3] + 4.0 * p[:, 4] * ind_val)
-            )
-            dep_dofs = self.model.jnt_dofadr[
-                [
-                    next(
-                        j
-                        for j in range(self.model.njnt)
-                        if self.model.jnt_qposadr[j] == dq
-                    )
-                    for dq in c.dep_qpos
-                ]
-            ]
-            ind_dofs = self.model.jnt_dofadr[
-                [
-                    next(
-                        j
-                        for j in range(self.model.njnt)
-                        if self.model.jnt_qposadr[j] == iq
-                    )
-                    for iq in c.ind_qpos
-                ]
-            ]
-            for dd, idf, s in zip(dep_dofs, ind_dofs, slope, strict=True):
-                jac[:, :, idf] += jac[:, :, dd] * s
+        c, coef = self.couplings, self.couplings.coef
+        offset = q[c.master_qpos] - c.master_ref
+        slope = coef[:, 1] + offset * (
+            2.0 * coef[:, 2] + offset * (3.0 * coef[:, 3] + 4.0 * coef[:, 4] * offset)
+        )
+        # A master that is itself coupled comes earlier: add to it before it is passed on.
+        for i in reversed(range(len(slope))):
+            jac[:, :, c.master_dof[i]] += slope[i] * jac[:, :, c.dep_dof[i]]
 
         return pos, jac[:, :, self.dof_adrs]
 
