@@ -93,9 +93,10 @@ Checkpoints (`model_*.pt`) hold the deployed (averaged) policy, the live policy,
 optimizer states, the action map and the env settings they were trained with, so evaluation and fine-tuning match the
 control rate and observation without flags. They also store the resolved task contract (every observation term in
 order with its width, the actuators, the model, its version and the digest of its compiled body, the timing), and
-loading refuses a checkpoint trained on another contract; a different myo_sim version passes only when the compiled
-body digest is identical (checkpoints saved without a digest still need the exact version). Set
-`accept_contract_mismatch` for an intentional transfer.
+loading refuses a checkpoint trained on another contract. The digest only waives a version difference: another myo_sim
+version passes when the compiled body digest is identical (checkpoints saved without a digest need the exact version),
+and a differing digest under the same version is not refused. Set `accept_contract_mismatch` for an intentional
+transfer.
 
 The graphed collector writes `ctrl`, `qpos`, `qvel` and `act` of the MuJoCo-Warp data and calls MuJoCo-Warp's `step`,
 `forward` and masked `reset_data` itself, so that one collection step, resets included, is captured as one CUDA graph

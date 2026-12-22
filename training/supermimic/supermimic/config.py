@@ -178,9 +178,10 @@ class SuperMimicRunnerCfg(RslRlBaseRunnerCfg):
     optimizer states, but restart the iteration count, the learning-rate schedule and the training clock, and skip
     the world-model-only warm-up (the world model is trained)."""
     accept_contract_mismatch: bool = False
-    """Load a checkpoint whose task contract (observation layout, actuators, model, version and body digest, timing) differs from
-    this env's. Off by default: equal widths do not make two observation layouts compatible. Set it only for an
-    intentional transfer, e.g. fine-tuning onto a new model version."""
+    """Load a checkpoint whose task contract (observation layout, actuators, model, version, timing) differs from this env's. Off
+    by default: equal widths do not make two observation layouts compatible. Set it only for an intentional transfer,
+    e.g. fine-tuning onto a new model version. An identical body digest waives a version difference; a differing
+    digest alone is never refused."""
 
     # ---- XMimic systems options (github.com/Sentient-X/xmimic): the same updates up to floating-point rounding ----
     kin_unbind: bool = True
