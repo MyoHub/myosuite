@@ -22,7 +22,10 @@ from typing import TYPE_CHECKING, Any
 import gymnasium as gym
 import numpy as np
 
-from myosuite.envs.muscle_stages import reject_removed_kwargs
+from myosuite.envs.muscle_stages import (
+    reject_personalisation_kwargs,
+    reject_removed_kwargs,
+)
 from myosuite.utils.path_utils import evaluate_success as _evaluate_success
 from myosuite.utils.policy_utils import examine_policy as _examine_policy
 
@@ -305,8 +308,9 @@ class MyoGymnasiumEnv(gym.Env):
     """Name of the model camera ``render()`` shows by default (``None``: the free camera)."""
 
     def __new__(cls, *args: Any, **kwargs: Any) -> MyoGymnasiumEnv:
-        """Reject the constructor kwargs that wrappers replaced (they would be ignored)."""
+        """Reject constructor kwargs that would be ignored: replaced by wrappers, or a subject's body."""
         reject_removed_kwargs(cls, kwargs)
+        reject_personalisation_kwargs(cls, kwargs)
         return super().__new__(cls)
 
     def __init__(
