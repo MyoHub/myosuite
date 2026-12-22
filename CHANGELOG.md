@@ -50,6 +50,8 @@ Changes since **v3.1.0** (2026-11-11).
   `--seed` (`RslRlPolicy.seed`), so the run is reproducible; torch's global RNG is left alone.
 * `scripts/train_sb3.py` without `--normalize` removes the `<out>_vecnormalize.pkl` of the run it overwrites. The
   loader applied those statistics to the new policy.
+* Landmark calibration raises `ValueError` if a map gives a ball or free joint a single value. A ball joint silently
+  kept its rest orientation ([#1034]).
 
 ### Changed
 
@@ -445,6 +447,7 @@ Changes since **v3.1.0** (2026-11-11).
 [#923]: https://github.com/MyoHub/myosuite/pull/923
 [#928]: https://github.com/MyoHub/myosuite/pull/928
 [#1000]: https://github.com/MyoHub/myosuite/pull/1000
+[#1034]: https://github.com/MyoHub/myosuite/pull/1034
 ## [3.1.0] - 2026-11-11
 
 Changes since **v3.0.0** (2026-10-07). `git log v3.0.0..v3.1.0` has the full commit list.

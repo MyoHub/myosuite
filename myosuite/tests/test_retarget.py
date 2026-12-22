@@ -12,6 +12,7 @@ synthetic motion projected onto the couplings.
 from __future__ import annotations
 
 from pathlib import Path
+from types import SimpleNamespace
 
 import mujoco
 import numpy as np
@@ -84,6 +85,23 @@ def test_round_trip_on_the_model(model, walk) -> None:
     ik = rt.LandmarkIK(model, LMAP)
     met = rt.validate_refit(ik, tg, ik.fit(tg.pos, tg.quat, tg.seed)[0])
     assert met["landmark_rmse_mm"] < 2.0
+
+
+@pytest.mark.parametrize("joint", ["root", "shoulder"])
+def test_calibration_needs_one_coordinate_per_joint(joint: str) -> None:
+    model = mujoco.MjModel.from_xml_string("""
+    <mujoco><worldbody><body><freejoint name="root"/><geom size="0.1"/>
+      <body name="arm"><joint name="shoulder" type="ball"/><geom size="0.1"/></body>
+    </body></worldbody></mujoco>
+    """)
+    smap = rs.SMPLHMap(
+        "test", "0", (rs.SMPLHPoint("arm", ("Pelvis",), "arm", ("arm",)),),
+        (rs.SMPLHOrientation("Pelvis", "arm"),), calibration={joint: np.pi / 2},
+    )  # fmt: skip
+    origin = np.zeros((1, 3))
+    template = SimpleNamespace(num_betas=0, shaped=lambda _: (origin, origin))
+    with pytest.raises(ValueError, match=f"'{joint}' is not a hinge/slide joint"):
+        rs.calibrate(model, smap, template)
 
 
 def test_independent_joint_limits() -> None:

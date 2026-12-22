@@ -167,7 +167,8 @@ class SMPLHMap:
         version: Bumped whenever an entry or weight changes.
         points: Target tree (root first, parents before children).
         orientations: Orientation targets.
-        calibration: Model joint values (rad) of SMPL's rest pose; other joints at 0.
+        calibration: Hinge/slide joint values (rad, m) of SMPL's rest pose; other joints
+            at 0.
         smpl_to_model: SMPL canonical axes in the calibration pose's world frame.
         feet: ``(left, right)`` model bodies whose collision geoms are the soles.
         contact_vertices: ``(left, right)`` SMPL+H vertices of the foot contacts.

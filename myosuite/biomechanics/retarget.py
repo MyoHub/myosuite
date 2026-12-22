@@ -44,6 +44,7 @@ import numpy as np
 
 from myosuite.core.retargeting import _geom_bottom as _geom_lowest_z
 from myosuite.physics.joint_coupling import JointCouplings, project_joint_couplings
+from myosuite.utils.mujoco_joint_utils import joint_qpos_width
 
 REFIT_META_KEY = "refit_meta"
 """Key of the JSON metadata in a refitted clip's ``.npz``."""
@@ -879,7 +880,11 @@ def _calibration_pose(
     d = mujoco.MjData(m)
     q = m.qpos0.copy()
     for name, v in calibration.items():
-        q[m.jnt_qposadr[m.joint(name).id]] = v
+        j = m.joint(name).id
+        # A ball or free joint would only take the value as its first coordinate.
+        if joint_qpos_width(m, j) != 1:
+            raise ValueError(f"Calibration joint {name!r} is not a hinge/slide joint.")
+        q[m.jnt_qposadr[j]] = v
     project_joint_couplings(JointCouplings.from_model(m), q)
     d.qpos[:] = q
     mujoco.mj_kinematics(m, d)
