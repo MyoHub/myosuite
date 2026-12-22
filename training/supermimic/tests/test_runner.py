@@ -284,6 +284,35 @@ def test_muscle_geometry_only_when_observed(setup: Any, monkeypatch: Any) -> Non
     assert calls == ([("imagination", 2)] if observed else [])
 
 
+def test_training_clock_survives_wall_clock_rollback(
+    clips: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from types import SimpleNamespace
+
+    from supermimic import runner as runner_module
+
+    env, runner = _make(str(clips / "clip0.npz"), max_hours=3 / 3600)
+    runner.log_dir = str(tmp_path)
+    runner.wall_offset = 1.0
+    clock = SimpleNamespace(
+        strftime=runner_module.time.strftime,
+        time=lambda: 100.0 - runner.it,
+        monotonic=lambda: 100.0 + runner.it,
+    )
+    monkeypatch.setattr(runner_module, "time", clock)
+    try:
+        runner.learn(num_learning_iterations=3)
+    finally:
+        env.close()
+
+    with (tmp_path / "train_log.csv").open() as fh:
+        rows = list(csv.DictReader(fh))
+    assert [float(r["it_per_s"]) for r in rows] == [1.0, 1.0]
+    assert [float(r["wall_h"]) for r in rows] == pytest.approx([2 / 3600, 3 / 3600])
+    checkpoint = torch.load(tmp_path / "model_000002.pt", weights_only=True)
+    assert checkpoint["wall_time"] == 3.0
+
+
 def test_runner_with_the_recipe_learns_and_round_trips(
     clips: Path, tmp_path: Path
 ) -> None:
