@@ -38,6 +38,11 @@ from myosuite_training.benchmark import peak_rss_mb
 from myosuite_training.buffer import EmpiricalNormalization, SimpleReplayBuffer
 from myosuite_training.evaluation import evaluate_policy_cpu, has_cpu_registration
 from myosuite_training.overlap import OverlappedUpdates
+from myosuite_training.training_state import (
+    load_training_state,
+    optimizer_step,
+    save_training_state,
+)
 
 
 @dataclass
@@ -122,6 +127,16 @@ class TD3Config:
     """Clips of the final ``myoMimic-v0`` tracking evaluation (``-1``: all)."""
     log_every: int = 100
     export_onnx: bool = True
+    max_grad_norm: float = 0.0
+    """Clip the critic and actor gradient norms to this value (``0``: off)."""
+    max_wall_minutes: float = 0.0
+    """Stop training after this wall time, counted from the start of the call, then evaluate
+    and export as usual (``0``: off)."""
+    checkpoint_every: int = 0
+    """Write ``training_state.pt`` every this many vector steps (it is always written at the end)."""
+    resume: Path | None = None
+    """``training_state.pt`` (or its run folder) to continue from. ``max_global_steps`` stays
+    the total budget. The replay buffer is not saved and refills over ``learning_starts`` steps."""
 
 
 def _validate(cfg: TD3Config) -> None:
@@ -133,6 +148,7 @@ def _validate(cfg: TD3Config) -> None:
         "0 < tau <= 1": 0.0 < cfg.tau <= 1.0,
         "num_atoms >= 2": cfg.num_atoms >= 2,
         "v_min < 0 < v_max": cfg.v_min < 0.0 < cfg.v_max,
+        "max_grad_norm >= 0": cfg.max_grad_norm >= 0.0,
         "0 <= std_min <= std_max": 0.0 <= cfg.std_min <= cfg.std_max,
     }
     failed = [name for name, ok in checks.items() if not ok]
@@ -152,6 +168,7 @@ def evaluate_actor(
     seed: int,
     device: torch.device,
     mimic_clips: int = 0,
+    task_kwargs: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Score the deterministic actor with :func:`myosuite_training.evaluation.evaluate_policy_cpu`.
 
@@ -165,6 +182,7 @@ def evaluate_actor(
         seed: Training seed.
         device: Device of the actor.
         mimic_clips: Clips of the ``myoMimic-v0`` tracking evaluation (``0``: skip).
+        task_kwargs: Task arguments of the training environments.
 
     Returns:
         The evaluation metrics.
@@ -182,7 +200,12 @@ def evaluate_actor(
 
     try:
         return evaluate_policy_cpu(
-            env_id, _act_fn, episodes=episodes, seed=seed, mimic_clips=mimic_clips
+            env_id,
+            _act_fn,
+            episodes=episodes,
+            seed=seed,
+            mimic_clips=mimic_clips,
+            task_kwargs=task_kwargs,
         )
     finally:
         if was_training:
@@ -228,6 +251,7 @@ def train_td3(cfg: TD3Config) -> dict[str, Any]:
     Returns:
         The run summary also written to ``<run_dir>/summary.json``.
     """
+    t_start = time.perf_counter()
     _validate(cfg)
     require_myosuite_apis()
     run_dir = (
@@ -362,15 +386,7 @@ def train_td3(cfg: TD3Config) -> dict[str, Any]:
         q_params = list(qnet.parameters())
         q_tgt_params = list(qnet_target.parameters())
 
-        def _step(optimizer: optim.Optimizer, loss: torch.Tensor) -> None:
-            optimizer.zero_grad(set_to_none=True)
-            if scaler.is_enabled():
-                scaler.scale(loss).backward()
-                scaler.step(optimizer)
-                scaler.update()
-            else:
-                loss.backward()
-                optimizer.step()
+        _step = partial(optimizer_step, scaler=scaler, max_grad_norm=cfg.max_grad_norm)
 
         def critic_loss_fn(
             obs_b: torch.Tensor,
@@ -468,15 +484,49 @@ def train_td3(cfg: TD3Config) -> dict[str, Any]:
 
         graphs = UpdateGraphs(update_step) if use_graph else None
 
-        obs = envs.reset()
-        dones: torch.Tensor | None = None
+        run_id = {
+            "method": "td3",
+            "env_id": cfg.env_id,
+            "backend": cfg.backend,
+            "num_envs": cfg.num_envs,
+        }
+        components: dict[str, Any] = {
+            "actor": actor,
+            "qnet": qnet,
+            "qnet_target": qnet_target,
+            "actor_optimizer": actor_optimizer,
+            "q_optimizer": q_optimizer,
+        }
+        if scaler.is_enabled():
+            components["scaler"] = scaler
+        if obs_normalizer is not None:
+            components["obs_normalizer"] = obs_normalizer
+        if reward_normalizer is not None:
+            components["reward_normalizer"] = reward_normalizer
+        generators = {} if overlap is None else {"update": overlap.generator}
         updates = 0
+        start_step = 0
+        train_wall_s = 0.0
+        learning_curve: list[dict[str, Any]] = []
+        if cfg.resume is not None:
+            counters = load_training_state(
+                cfg.resume, run=run_id, components=components, generators=generators
+            )
+            start_step = counters["global_step"]
+            updates = counters["updates"]
+            train_wall_s = counters["train_wall_s"]
+            learning_curve = counters["learning_curve"]
+            if reward_normalizer is not None:
+                reward_normalizer.G.zero_()  # the resumed run starts new episodes
+        start_updates = updates
+        step_num = start_step
+
+        obs = envs.reset(seed=cfg.seed + start_step)
+        dones: torch.Tensor | None = None
         last_qf_loss = torch.zeros((), device=device)
         last_q_mean = torch.zeros((), device=device)
         last_actor_loss = torch.zeros((), device=device)
-        learning_curve: list[dict[str, Any]] = []
         has_cpu_env = has_cpu_registration(cfg.env_id)
-        train_wall_s = 0.0
         t_seg = time.perf_counter()
 
         def run_updates() -> None:
@@ -506,8 +556,31 @@ def train_td3(cfg: TD3Config) -> dict[str, Any]:
                 if actor_loss is not None:
                     last_actor_loss = actor_loss
 
-        for global_step in range(cfg.max_global_steps):
-            learn = global_step >= cfg.learning_starts
+        def save_state(wall_s: float) -> None:
+            save_training_state(
+                run_dir / "training_state.pt",
+                run=run_id,
+                components=components,
+                generators=generators,
+                counters={
+                    "global_step": step_num,
+                    "updates": updates,
+                    "train_wall_s": wall_s,
+                    "learning_curve": learning_curve,
+                },
+            )
+
+        stopped_by_wall = False
+        for global_step in range(start_step, cfg.max_global_steps):
+            if (
+                cfg.max_wall_minutes > 0.0
+                and global_step > start_step
+                and time.perf_counter() - t_start >= 60.0 * cfg.max_wall_minutes
+            ):
+                stopped_by_wall = True
+                break
+            # A resumed run refills its empty buffer before the first update.
+            learn = global_step >= start_step + cfg.learning_starts
             with torch.no_grad():
                 if obs_normalizer is not None and mirror_t is not None:
                     # Statistics of the observations and their mirror images stay mirror symmetric.
@@ -529,7 +602,8 @@ def train_td3(cfg: TD3Config) -> dict[str, Any]:
             if learn and overlap is not None:
                 # The step writes nothing the updates read: the normalizer statistics and the
                 # transition are stored after both. The first updates (compilation) run alone.
-                overlap.start(run_updates, alone=updates < cfg.policy_frequency)
+                first = updates - start_updates < cfg.policy_frequency
+                overlap.start(run_updates, alone=first)
             next_obs, rewards, next_dones, infos = envs.step(actions)
             if overlap is not None:
                 overlap.wait()
@@ -583,6 +657,7 @@ def train_td3(cfg: TD3Config) -> dict[str, Any]:
                     episodes=cfg.eval_episodes,
                     seed=cfg.seed,
                     device=device,
+                    task_kwargs=envs.task_kwargs,
                 )
                 learning_curve.append(
                     {
@@ -594,6 +669,9 @@ def train_td3(cfg: TD3Config) -> dict[str, Any]:
                 )
                 t_seg = time.perf_counter()
 
+            if cfg.checkpoint_every > 0 and step_num % cfg.checkpoint_every == 0:
+                save_state(train_wall_s + time.perf_counter() - t_seg)
+
         if device.type == "cuda":
             torch.cuda.synchronize(device)
         train_wall_s += time.perf_counter() - t_seg
@@ -603,11 +681,13 @@ def train_td3(cfg: TD3Config) -> dict[str, Any]:
             else 0.0
         )
 
+        save_state(train_wall_s)
         ckpt_path = run_dir / "model_final.pt"
         cfg_dict = {
             **asdict(cfg),
             "run_dir": str(run_dir),
             "mirror_map": None if cfg.mirror_map is None else str(cfg.mirror_map),
+            "resume": None if cfg.resume is None else str(cfg.resume),
             "resolved_gamma": gamma,
             "resolved_actor_hidden_dim": actor_hidden_dim,
             "resolved_critic_hidden_dim": critic_hidden_dim,
@@ -630,7 +710,7 @@ def train_td3(cfg: TD3Config) -> dict[str, Any]:
                 "action_high": envs.action_high.detach().cpu(),
                 "obs_dim": n_obs,
                 "act_dim": n_act,
-                "global_step": cfg.max_global_steps,
+                "global_step": step_num,
                 "updates": updates,
                 "train_wall_s": train_wall_s,
                 "config": cfg_dict,
@@ -654,20 +734,21 @@ def train_td3(cfg: TD3Config) -> dict[str, Any]:
                 output_path=onnx_target,
                 framework="td3",
                 task_id=cfg.env_id,
-                global_step=cfg.max_global_steps,
+                global_step=step_num,
             )
         else:
             onnx_target.unlink(missing_ok=True)
             Path(f"{onnx_target}.manifest.json").unlink(missing_ok=True)
 
-        total_env_steps = cfg.max_global_steps * cfg.num_envs
+        total_env_steps = step_num * cfg.num_envs
         summary: dict[str, Any] = {
             "method": "td3",
             "env_id": cfg.env_id,
             "backend": cfg.backend,
             "seed": cfg.seed,
             "num_envs": cfg.num_envs,
-            "global_steps": cfg.max_global_steps,
+            "global_steps": step_num,
+            "stopped_by_wall": stopped_by_wall,
             "env_steps": total_env_steps,
             "updates": updates,
             "train_wall_s": train_wall_s,
@@ -704,11 +785,9 @@ def train_td3(cfg: TD3Config) -> dict[str, Any]:
                 "action_high": envs.action_high,
                 "seed": cfg.seed,
                 "device": device,
+                "task_kwargs": envs.task_kwargs,
             }
-            if (
-                learning_curve
-                and learning_curve[-1]["global_step"] == cfg.max_global_steps
-            ):
+            if learning_curve and learning_curve[-1]["global_step"] == step_num:
                 # Reuse the last learning-curve point; only add the clip evaluation.
                 ev_final = dict(learning_curve[-1])
                 if mimic_clips != 0:
@@ -744,6 +823,7 @@ def train_td3(cfg: TD3Config) -> dict[str, Any]:
             onnx_path=onnx_path,
             has_cpu_env=has_cpu_env,
             step_dt=envs.step_dt,
+            task_kwargs=envs.task_kwargs,
         )
         summary["manifest"] = str(manifest_path)
         (run_dir / "summary.json").write_text(

@@ -351,3 +351,43 @@ def test_failed_rerun_leaves_no_stale_summary(
     with pytest.raises(RuntimeError, match="env setup failed"):
         td3_train.train_td3(td3_train.TD3Config(run_dir=tmp_path, export_onnx=False))
     assert not (tmp_path / "summary.json").exists()
+
+
+@pytest.mark.tier2
+def test_resume_continues_the_run_and_the_wall_cap_stops_it(tmp_path: Path) -> None:
+    from myosuite_td3.train import TD3Config, train_td3
+
+    def config(steps: int, **kwargs: object) -> TD3Config:
+        return TD3Config(
+            run_dir=tmp_path,
+            num_envs=2,
+            max_global_steps=steps,
+            batch_size=32,
+            learning_starts=4,
+            actor_hidden_dim=32,
+            critic_hidden_dim=32,
+            eval_episodes=0,
+            export_onnx=False,
+            max_grad_norm=5.0,
+            **kwargs,
+        )
+
+    first = train_td3(config(20))
+    weights = torch.load(tmp_path / "training_state.pt", weights_only=False)
+    assert weights["counters"]["global_step"] == 20
+
+    # Already past the budget: nothing is trained, the restored weights are unchanged.
+    same = train_td3(config(20, resume=tmp_path))
+    state = torch.load(tmp_path / "training_state.pt", weights_only=False)
+    assert same["updates"] == first["updates"]
+    for name, value in weights["components"]["actor"].items():
+        torch.testing.assert_close(state["components"]["actor"][name], value)
+
+    second = train_td3(config(30, resume=tmp_path))
+    assert second["env_steps"] == 60
+    # 10 more steps, the first 4 of which only refill the buffer.
+    assert second["updates"] == first["updates"] + 6 * 2
+
+    capped = train_td3(config(10_000, max_wall_minutes=1e-6))
+    assert capped["stopped_by_wall"]
+    assert capped["env_steps"] == 2
