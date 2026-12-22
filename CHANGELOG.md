@@ -26,7 +26,7 @@ Changes since **v3.1.0** (2026-11-11).
 > **Installation**
 > * MuJoCo 3.11 or newer is required, and GPU training needs mjlab 1.6. Intel Macs are no longer supported ([#928]).
 >
-> **Retrain these policies**
+> **Policy re-training required**
 > * `myoLegWalk-v0` and the rough, hilly and stairs walks: the centre-of-mass velocity in the observation and reward was
 >   wrong and is corrected.
 > * `myoChallengeChaseTagP2-v0`, `myoChallengeChaseTagP2eval-v0` and `myoChallengeChaseTagFBP2-v0`: the opponent's velocity
@@ -35,7 +35,7 @@ Changes since **v3.1.0** (2026-11-11).
 >   synergies, and `myoFullBodyWalkSAR-v0` rewards walking forwards instead of backwards.
 > * Policies of the old tutorial 5.2: `MuscleMimicClipEnvV0` returns raw observations by default.
 >
-> **Evaluate these policies again**
+> **Policy re-evaluation or re-training required**
 > * All walks, including the directional ones: `solved` now needs one second of continuous walking on target.
 > * `myoChallengeDieReorient*` and `myoChallengeRelocate*`: rewards use the true rotation angle, and so does the success of
 >   Die Reorient.
@@ -47,7 +47,7 @@ Changes since **v3.1.0** (2026-11-11).
 >   joints on their couplings.
 > * `myoMimicFullbody-v0` and `myoMimicBimanual-v0` with random targets: the targets are now reachable.
 >
-> **Code changes**
+> **Breaking code changes**
 > * Removed: the `mimic_target_low` and `mimic_target_high` arguments and `sample_mimic_target_sites`.
 > * `reset_random_pose` needs a seeded `rng` ([#803]). `decode_synergies` expects values in `[-1, 1]`.
 > * Errors that used to be skipped or ignored are now raised: failed task registration ([#897]), and `normalize_actions=True`
