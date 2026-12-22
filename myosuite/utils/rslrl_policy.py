@@ -49,7 +49,7 @@ def register_actor_trunk_builder(name: str, builder: ActorTrunkBuilder) -> None:
 
     Training packages under ``training/<method>/`` can register a builder that
     inspects the checkpoint's ``mlp.*`` state dict (with the ``"mlp."`` prefix
-    removed) and optional ``actor`` config dict, returning
+    removed) and optional ``actor`` config dict, loads those weights, and returns
     ``(trunk, obs_dim, out_dim)`` when matched or ``None`` to fall through to
     default MLP reconstruction.
 
@@ -171,7 +171,12 @@ def extract_actor_state_dict(
         ValueError: If no recognized actor state dictionary or actor weights exist.
     """
     if "actor_state_dict" in state:
-        return dict(state["actor_state_dict"])
+        # 4.x stores the action std without the "distribution." prefix of 5.x
+        names = {
+            "std": "distribution.std_param",
+            "log_std": "distribution.log_std_param",
+        }
+        return {names.get(k, k): v for k, v in state["actor_state_dict"].items()}
 
     raw = state.get("model_state_dict") or state.get("actor_critic_state_dict")
     if raw is None or not isinstance(raw, dict):
@@ -197,7 +202,9 @@ def extract_actor_state_dict(
             out["distribution.std_param"] = v
         elif k == "log_std":
             out["distribution.log_std_param"] = v
-    if not out:
+        elif not k.startswith(("critic", "memory_c.")):
+            out[k] = v  # refused by the loader
+    if not any(k.startswith("mlp.") for k in out):
         raise ValueError(
             f"Could not locate actor weights in {checkpoint} (keys: {sorted(raw)})."
         )

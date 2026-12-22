@@ -164,8 +164,11 @@ def test_weights_the_loader_cannot_use_are_refused(tmp_path: Path) -> None:
         "obs_norm_state_dict": {"_mean": torch.zeros(1, 4)},
     }
     v5 = {f"mlp.{k}": v for k, v in layer.items()} | {"rnn.weight": torch.ones(1)}
+    v3 = {f"actor.{k}": v for k, v in layer.items()}
+    v3 = {"model_state_dict": v3 | {"actor_cnns.camera.0.weight": torch.ones(1)}}
     for state, match in (
         (v2, "obs_norm_state_dict"),
+        (v3, "actor_cnns"),
         ({"actor_state_dict": v5}, "rnn"),
     ):
         torch.save(state, ckpt)
@@ -244,3 +247,17 @@ def test_registered_actor_trunk_builder_loads_and_exports_onnx(tmp_path: Path) -
 
     with pytest.raises(ValueError, match="No mlp.<index>.weight layers"):
         load_rslrl_policy(ckpt, act_dim)
+
+
+@pytest.mark.parametrize(
+    ("key", "value"),
+    [("std", 0.4), ("log_std", float(np.log(0.4))), ("distribution.std_param", 0.4)],
+)
+def test_v4_and_v5_action_std(tmp_path: Path, key: str, value: float) -> None:
+    ckpt = tmp_path / "model_1.pt"
+    mlp = _build_mlp(4, 3, [8], "elu").eval()
+    actor = {f"mlp.{k}": v for k, v in mlp.state_dict().items()}
+    torch.save({"actor_state_dict": actor | {key: torch.full((3,), value)}}, ckpt)
+    policy = load_rslrl_policy(ckpt, 3)
+    torch.testing.assert_close(policy.std, torch.full((3,), 0.4))
+    torch.testing.assert_close(policy(torch.ones(1, 4)), mlp(torch.ones(1, 4)))
