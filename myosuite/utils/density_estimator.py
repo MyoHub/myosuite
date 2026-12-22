@@ -19,7 +19,7 @@ from typing import Any, Protocol
 
 import numpy as np
 
-from myosuite.terms._array import xp_asarray
+from myosuite.core.terms._array import xp_asarray
 
 LOG_2PI = math.log(2.0 * math.pi)
 
