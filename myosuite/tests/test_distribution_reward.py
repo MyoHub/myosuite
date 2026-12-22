@@ -92,6 +92,18 @@ def test_torch_matches_numpy() -> None:
     np.testing.assert_allclose(got32.numpy(), expected, atol=1e-4)
 
 
+def test_jax_can_trace_a_mixture_twice() -> None:
+    """The target's arrays cached in one jit trace were reused by the next, which JAX refuses."""
+    jax = pytest.importorskip("jax")
+    spec = GaussianMixtureSpec.from_gaussian(MEAN, COV)
+    x = np.random.default_rng(6).normal(size=(8, 2))
+    for frames in (x, x[:4]):  # another shape, so another trace
+        log_p = jax.jit(lambda v: mixture_log_density(jax.numpy, v, spec))(frames)
+        np.testing.assert_allclose(
+            log_p, mixture_log_density(np, frames, spec), rtol=1e-5
+        )
+
+
 def test_each_context_has_its_own_mixture() -> None:
     wide = GaussianMixtureSpec.from_gaussian(MEAN, COV)
     two = GaussianMixtureSpec.from_samples(_bimodal(1000), n_components=2)

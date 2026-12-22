@@ -346,7 +346,8 @@ class GaussianMixtureSpec:
         )
 
     def backend_arrays(self, xp: Any, like: Any) -> tuple[Any, Any, Any]:
-        """The arrays of the log density, cached per backend, device and dtype.
+        """The arrays of the log density, cached per backend, device and dtype (not on
+        JAX).
 
         Args:
             xp: The array module.
@@ -369,21 +370,19 @@ class GaussianMixtureSpec:
                 log_weights + log_det - 0.5 * self.dim * LOG_2PI,
             )
         arrays = self._cache[("numpy",)]
-        if getattr(xp, "__name__", "") == "numpy":
+        name = getattr(xp, "__name__", "")
+        if name == "numpy":
             return arrays
-        key = (
-            getattr(xp, "__name__", ""),
-            str(getattr(like, "device", "")),
-            str(like.dtype),
+        key = (name, str(getattr(like, "device", "")), str(like.dtype))
+        if key in self._cache:
+            return self._cache[key]
+        prec, offsets, log_norm = (
+            xp_asarray(xp, a, dtype=like.dtype, device=getattr(like, "device", None))
+            for a in arrays
         )
-        if key not in self._cache:
-            self._cache[key] = tuple(
-                xp_asarray(
-                    xp, a, dtype=like.dtype, device=getattr(like, "device", None)
-                )
-                for a in arrays
-            )
-        return self._cache[key]
+        if not name.startswith("jax"):  # a tracer must not outlive its jit trace
+            self._cache[key] = (prec, offsets, log_norm)
+        return prec, offsets, log_norm
 
 
 def _per_frame(xp: Any, value: Any, x: Any, name: str) -> Any:
