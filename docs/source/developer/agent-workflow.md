@@ -1,30 +1,7 @@
 # Agent Workflow
 
-## Before Starting
-
-1. Read [docs/source/developer/index.md](index.md), then the relevant thematic page(s).
-2. **Search before writing** — `grep -r "keyword" myosuite/` and check [library-usage.md](library-usage.md). If something similar exists (≥ 80%), extend or import it.
-3. For tasks with 3+ steps or architectural decisions: write a plan to `tasks/todo.md` and confirm with the user.
-
-## Work Loop
-
-1. Implement following [engineering-standards.md](engineering-standards.md).
-2. Verify correctness (tests, diffs). Run the commands in [AGENTS.md](https://github.com/MyoHub/myosuite/blob/dev/AGENTS.md).
-3. Update any wiki page affected by the change.
-4. If this change is going into a PR to `dev` introducing a new feature or a
-   critical/breaking change, append an entry to [docs/source/developer/log.md](log.md). Routine
-   fixes, refactors, and doc edits don't need a log entry.
-
-## After a User Correction
-
-Update `tasks/lessons.md` with the pattern to avoid repeating it.
-
-## Subagent Strategy
-
-- One focused task per subagent — subagents have no memory of sibling sessions.
-- Always scope subagent prompts with: *"Search for existing implementations of X before writing anything new."*
-- Use subagents for research, exploration, and parallel analysis to keep the main context clean.
-
-## Wiki Maintenance
-
-Update wiki pages when a change affects: repository structure, architecture contracts, coding standards, or agent operating assumptions. Keep edits factual and incremental.
+1. **Understand the change.** Identify the supported behavior. Reproduce bugs before editing. Read the relevant [developer guide](index.md).
+2. **Check reuse and scope.** Search MyoSuite, myo_sim and relevant [libraries](library-usage.md). Apply [AGENTS.md](https://github.com/MyoHub/myosuite/blob/dev/AGENTS.md#agentic-coding) before coding. Resolve routine details independently and obtain required decisions first.
+3. **Implement one change.** Update affected callers, tests and documentation together. Add a [developer log](log.md) entry for new features or critical or breaking changes targeting dev.
+4. **Verify the diff.** Run the required verification and affected tests. For bugs, repeat the same reproduction. For stacked PRs, set `MYO_REVIEW_BASE` to the fetched parent branch ref before running `scripts/review/local_review.sh`.
+5. **Review and hand off.** Have a separate reviewer compare the diff against the actual PR base using [REVIEW.md](https://github.com/MyoHub/myosuite/blob/dev/REVIEW.md). Link evidence once, update the same summary after fixes and apply the human approval gates.
