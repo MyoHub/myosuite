@@ -88,8 +88,4 @@ def _plain_scales(scales: Scales) -> dict[str, Any] | str:
     }
 
 
-def _model_digest(model: mujoco.MjModel) -> str:
-    return _library().model_digest(model)
-
-
 __all__ = ["inherited_scales", "scale_model", "scale_spec"]

@@ -113,31 +113,33 @@ def _subject(
     """
     if scales is None and total_mass is None:
         return None
-    from myosuite.core.body_scaling import _model_digest, _plain_scales  # noqa: PLC0415
+    from myosuite.core.body_scaling import _plain_scales  # noqa: PLC0415
+    from myosuite.utils.deployment_manifest import model_identity  # noqa: PLC0415
 
     if model is not None:
-        digest = _model_digest(model)
+        digest = model_identity(model)["physical_sha256"]
     else:
         from myosuite import make_env  # noqa: PLC0415
 
         env = make_env(env_id, scales=scales, total_mass=total_mass)
         try:
-            digest = _model_digest(env.unwrapped.model)
+            digest = model_identity(env.unwrapped.model)["physical_sha256"]
         finally:
             env.close()
     return {
-        "scales": None if scales is None else _plain_scales(scales),
-        "total_mass": total_mass,
+        "scales": None if scales is None else _nan_to_none(_plain_scales(scales)),
+        "total_mass": None if total_mass is None else float(total_mass),
         "model_digest": digest,
     }
 
 
-def _same_subject_value(given: Any, built: Any) -> bool:
-    from myosuite.core.body_scaling import _plain_scales  # noqa: PLC0415
-
-    if built is None or isinstance(given, (int, float)):
-        return given == built
-    return _plain_scales(given) == _plain_scales(built)
+def _nan_to_none(value: Any) -> Any:
+    """Missing measured points as ``null``: NaN is not valid JSON."""
+    if isinstance(value, dict):
+        return {k: _nan_to_none(v) for k, v in value.items()}
+    if isinstance(value, list):
+        return [_nan_to_none(v) for v in value]
+    return None if value != value else value
 
 
 def _body(subject: dict[str, Any] | None) -> str:
@@ -208,15 +210,23 @@ def write_manifest(
     checkpoint_dir = Path(checkpoint_dir)
     if env is not None:
         built = getattr(env.unwrapped, "subject", None) or {}
-        given = {"scales": scales, "total_mass": total_mass}
+        given: dict[str, Any] = {}
+        if scales is not None:
+            from myosuite.core.body_scaling import _plain_scales  # noqa: PLC0415
+
+            given["scales"] = _plain_scales(scales)
+        if total_mass is not None:
+            given["total_mass"] = float(total_mass)
         for name, value in given.items():
-            if value is not None and not _same_subject_value(value, built.get(name)):
+            # as text, so that missing points (NaN) compare equal
+            if json.dumps(value, sort_keys=True) != json.dumps(
+                built.get(name), sort_keys=True
+            ):
                 raise ValueError(
                     f"The env was built with {name}={built.get(name)!r}, not {value!r}."
                 )
         scales, total_mass = built.get("scales"), built.get("total_mass")
-    subject: dict[str, Any] | None = None
-    subject_computed = False
+    model = None if env is None else env.unwrapped.model
     if deployment is None and (env is not None or contract is None):
         from myosuite import make_env
         from myosuite.utils.deployment_manifest import env_deployment_manifest
@@ -227,6 +237,7 @@ def write_manifest(
             if scales is not None or total_mass is not None:
                 kwargs = {"scales": scales, "total_mass": total_mass}
             env = make_env(env_id, **kwargs)
+            model = env.unwrapped.model
         try:
             if contract is None:
                 contract = contract_from_env(env)
@@ -240,11 +251,6 @@ def write_manifest(
                     )
                 },
             )
-            if owned_env:
-                subject = _subject(
-                    env_id, scales, total_mass, model=env.unwrapped.model
-                )
-                subject_computed = True
         finally:
             if owned_env:
                 env.close()
@@ -275,8 +281,7 @@ def write_manifest(
     models_version = env_models_version(env_id)
     if models_version is not None:
         manifest[MANIFEST_FIELD] = models_version
-    if not subject_computed:
-        subject = _subject(env_id, scales, total_mass)
+    subject = _subject(env_id, scales, total_mass, model=model)
     if subject is not None:
         manifest["subject"] = subject
     path = checkpoint_dir / MANIFEST_NAME

@@ -433,7 +433,6 @@ def make_env(
     backend = backend or config.backend
     if backend == "cpu":
         return _make_cpu(config, overrides)
-    # CPU envs check this in ``MyoGymnasiumEnv.__new__``.
     if backend == "mjx":
         return _make_mjx(config, overrides)
     elif backend == "mjlab":
@@ -495,7 +494,8 @@ def _make_cpu(config: EnvConfig, overrides: dict[str, Any]) -> Any:
 
 def _make_mjx(config: EnvConfig, overrides: dict[str, Any]) -> Any:
     if any(
-        {**config.task_kwargs, **overrides}.get(name) is not None
+        {**config.task_kwargs, **config.backend_options, **overrides}.get(name)
+        is not None
         for name in _SUBJECT_KWARGS
     ):
         raise NotImplementedError(

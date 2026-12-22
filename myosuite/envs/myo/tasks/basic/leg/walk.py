@@ -20,7 +20,7 @@ import numpy as np
 import gymnasium as gym
 from gymnasium.utils import EzPickle
 
-from myosuite.core.body_scaling import scale_spec
+from myosuite.core.body_scaling import _plain_scales, scale_spec
 from myosuite.core.model_builder import ModelBuilder
 from myosuite.envs.muscle_stages import CtrlStageHost
 from myosuite.envs.gymnasium_env import CpuEnvAccessor, MyoGymnasiumEnv
@@ -125,7 +125,10 @@ class LegWalkEnvV0(CtrlStageHost, MyoGymnasiumEnv, EzPickle):
             self._mj_spec = builder.build_spec()
             self._mj_spec = scale_spec(self._mj_spec, scales, total_mass=total_mass)
             self.model = self._mj_spec.compile()
-            self.subject = {"scales": scales, "total_mass": total_mass}
+            self.subject = {
+                "scales": None if scales is None else _plain_scales(scales),
+                "total_mass": None if total_mass is None else float(total_mass),
+            }
         self.data = mujoco.MjData(self.model)
         self._ctrl_dt = float(self.model.opt.timestep * frame_skip)
 

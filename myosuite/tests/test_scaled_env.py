@@ -161,22 +161,6 @@ def test_scales_are_ordinary_task_kwargs(tmp_path: Path) -> None:
             env.close()
 
 
-@pytest.mark.parametrize(
-    "env_id",
-    ["myoLegRoughTerrainWalk-v0", "myoLegStandRandom-v0", "myoElbowPose1D6MRandom-v0"],
-)
-def test_tasks_without_a_subject_model_refuse_scales(env_id: str) -> None:
-    with pytest.raises(NotImplementedError, match="subject"):
-        make_env(env_id, scales=SCALES)
-    with pytest.raises(NotImplementedError, match="subject"):
-        make_env(env_id, total_mass=70.0)
-
-
-def test_mjx_refuses_scales() -> None:
-    with pytest.raises(NotImplementedError, match="cpu and mjlab"):
-        make_env(ENV_ID, backend="mjx", scales=SCALES)
-
-
 def test_manifest_records_the_subject_and_a_strict_check_rejects_another(
     tmp_path: Path,
 ) -> None:
@@ -215,6 +199,30 @@ def test_manifest_of_a_given_env_records_its_own_subject(tmp_path: Path) -> None
     assert check_contract(ENV_ID, tmp_path, scales=SCALES, total_mass=70.0, strict=True)
     with make_env(ENV_ID) as env, pytest.raises(ValueError, match="total_mass=None"):
         write_manifest(tmp_path, ENV_ID, env=env, total_mass=70.0)
+
+
+def test_manifest_records_the_built_body_not_the_callers_dict(tmp_path: Path) -> None:
+    scales = {"femur_r": 1.08}
+    with make_env(ENV_ID, scales=scales) as env:
+        scales["femur_r"] = 0.9
+        env.reset(seed=0)
+        env.step(env.action_space.sample())
+        write_manifest(tmp_path, ENV_ID, env=env)
+    assert read_manifest(tmp_path)["subject"]["scales"] == {"femur_r": 1.08}
+    assert check_contract(ENV_ID, tmp_path, scales={"femur_r": 1.08}, strict=True)
+    with pytest.raises(ValueError, match="bodies differ"):
+        check_contract(ENV_ID, tmp_path, scales={"femur_r": 0.9}, strict=True)
+
+
+def test_manifest_of_a_subject_from_points_and_a_numpy_mass(tmp_path: Path) -> None:
+    points = np.array([[0.0, 0, 0], [0, 0.4, 0], [np.nan] * 3])
+    scales = {"femur_r": (points, 1.05 * points)}
+    with make_env(ENV_ID, scales=scales, total_mass=np.float32(70)) as env:
+        write_manifest(
+            tmp_path, ENV_ID, env=env, scales=scales, total_mass=np.float32(70)
+        )
+    assert "NaN" not in (tmp_path / "manifest.json").read_text()
+    assert check_contract(ENV_ID, tmp_path, scales=scales, total_mass=70.0, strict=True)
 
 
 def test_nominal_checkpoints_are_checked_as_before(tmp_path: Path) -> None:

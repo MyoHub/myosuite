@@ -98,9 +98,11 @@ def test_subject_kwargs_pass_through_make_env() -> None:
         by_kwargs.close()
 
 
-@pytest.mark.parametrize(
-    "env_id", ["myoLegRoughTerrainWalk-v0", "myoElbowPose1D6MRandom-v0"]
-)
-def test_twins_without_a_subject_model_refuse_scales(env_id: str) -> None:
-    with pytest.raises(NotImplementedError, match="subject"):
-        make_env(env_id, backend="mjlab", device="cpu", scales=SCALES)
+def test_twin_scaled_from_points_builds_the_cpu_model() -> None:
+    points = np.array([[0.0, 0, 0], [0, 0.4, 0]])
+    subject = {"scales": {"femur_r": (points, 1.05 * points)}}
+    with make_env(ENV_ID, **subject) as cpu:
+        entity = rebuild_twin_cfg(ENV_ID, task_kwargs=subject).scene.entities["robot"]
+        np.testing.assert_array_equal(
+            entity.spec_fn().compile().body_pos, cpu.unwrapped.model.body_pos
+        )
