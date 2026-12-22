@@ -207,6 +207,13 @@ def action_transform_range(transform: str | ActionTransform) -> tuple[float, flo
     return (-1.0, 1.0) if fn is sigmoid_muscle_activation else (0.0, 1.0)
 
 
+def apply_action_transform(transform: ActionTransform, action: Any, xp: Any) -> Any:
+    """Map *action* to excitations, clipping it to ``[0, 1]`` unless *transform* is the sigmoid."""
+    if action_transform_range(transform)[0] == 0.0:
+        action = xp.clip(action, 0.0, 1.0)
+    return transform(action, xp)
+
+
 def normalized_action_bounds(
     model: Any,
     *,
@@ -499,7 +506,7 @@ class MuscleActionTerm:
         else:
             xp = np
         if self.cfg.normalize:
-            self._processed = self._transform(actions, xp)
+            self._processed = apply_action_transform(self._transform, actions, xp)
         else:
             self._processed = xp.clip(actions, 0.0, 1.0)
         if self._fatigue is not None:

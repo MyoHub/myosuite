@@ -208,9 +208,9 @@ def cpu_task_spec(env_id: str) -> CpuTaskSpec:
         max_episode_steps=int(max_steps),
         wrappers=_with_features(tuple(spec.additional_wrappers or ()), env_id),
     )
+    entry = spec.entry_point
+    env_cls = load_env_creator(entry) if isinstance(entry, str) else entry
     if any(task.wrapper_kwargs(name) is not None for name in _MUSCLE_WRAPPERS):
-        entry = spec.entry_point
-        env_cls = load_env_creator(entry) if isinstance(entry, str) else entry
         if not getattr(env_cls, "supports_ctrl_stages", False):
             raise ValueError(
                 f"{env_id} registers muscle-command wrappers on {env_cls.__name__}, "

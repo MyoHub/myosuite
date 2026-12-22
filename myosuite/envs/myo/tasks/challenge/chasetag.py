@@ -573,8 +573,6 @@ class ChaseTagEnv(MuscleActionMixin, MyoGymnasiumEnv, EzPickle):
         self._assert_settings()
         self.startFlag = True
 
-    # ── Action application ────────────────────────────────────────────────────
-
     # ── MyoGymnasiumEnv interface ─────────────────────────────────────────────
 
     def _get_obs_dict(self, accessor: CpuEnvAccessor) -> dict[str, np.ndarray]:

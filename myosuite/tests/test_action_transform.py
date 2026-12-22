@@ -20,6 +20,8 @@ from myosuite.biomechanics.effort import muscle_saturation_bounds
 from myosuite.core import registry
 from myosuite.terms.base_action import (
     ACTION_TRANSFORMS,
+    MuscleActionTerm,
+    MuscleActionTermCfg,
     action_transform_range,
     buchanan_excitation,
     inverse_buchanan_excitation,
@@ -544,3 +546,30 @@ def test_muscle_saturation_bounds_see_through_partials() -> None:
         action_transform=functools.partial(sigmoid_muscle_activation)
     )
     assert wrapped == pytest.approx(named)
+
+
+def _square(action, xp):
+    return action**2
+
+
+def test_custom_transform_receives_actions_clipped_to_unit_range() -> None:
+    """Out-of-range actions reach a callable that does not clip as 0 or 1."""
+
+    class _Entity:
+        num_actuators = 3
+
+    class _Env:
+        scene = {"robot": _Entity()}
+
+    actions = np.array([-1.0, 0.5, 2.0])
+    term = MuscleActionTerm(MuscleActionTermCfg(action_transform=_square), _Env())
+    term.process_actions(actions)
+    np.testing.assert_allclose(term._processed, [0.0, 0.25, 1.0])
+
+    env = make_env("myoMimicBimanual-v0", action_transform=_square)
+    try:
+        env.reset(seed=0)
+        env.unwrapped._apply_action(np.full(env.action_space.shape, -1.0))
+        np.testing.assert_array_equal(env.unwrapped.data.ctrl, 0.0)
+    finally:
+        env.close()

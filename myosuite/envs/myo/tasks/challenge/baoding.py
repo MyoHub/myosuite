@@ -230,8 +230,6 @@ class BaodingEnv(MuscleActionMixin, MyoGymnasiumEnv, EzPickle):
         obs = self._obs_dict_to_vec(self.get_obs_dict(self._accessor))
         self.observation_space = self._unbounded_obs_space(obs.size)
 
-    # ── Private helpers ────────────────────────────────────────────────────
-
     # ── MyoGymnasiumEnv interface ──────────────────────────────────────────
 
     def _get_obs_dict(self, accessor: CpuEnvAccessor) -> dict[str, np.ndarray]:

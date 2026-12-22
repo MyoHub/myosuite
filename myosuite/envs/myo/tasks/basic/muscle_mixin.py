@@ -11,7 +11,10 @@ from typing import Any
 import numpy as np
 
 from myosuite.envs.muscle_stages import CtrlStageHost
-from myosuite.terms.base_action import resolve_action_transform
+from myosuite.terms.base_action import (
+    apply_action_transform,
+    resolve_action_transform,
+)
 
 
 class MuscleActionMixin(CtrlStageHost):
@@ -71,7 +74,9 @@ class MuscleActionMixin(CtrlStageHost):
                     self._action_transform_fn = resolve_action_transform(
                         self.action_transform
                     )
-                ctrl[muscles] = self._action_transform_fn(ctrl[muscles], np)
+                ctrl[muscles] = apply_action_transform(
+                    self._action_transform_fn, ctrl[muscles], np
+                )
         return self._run_ctrl_stages(ctrl)
 
     def _scale_motor_ctrl(self, ctrl: np.ndarray, ranges: np.ndarray) -> np.ndarray:
