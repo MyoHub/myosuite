@@ -49,7 +49,11 @@ from myosuite.core.model_names import resolve_model_names
 from myosuite.physics.joint_coupling import project_joint_couplings
 from myosuite.terms import mimic_track as mt
 
-from .models import ModelInfo, root_offset
+from .models import (
+    ModelInfo,
+    passive_hand_rest_angles,
+    root_offset,
+)
 
 QPOS_WIDTH = {
     int(mujoco.mjtJoint.mjJNT_FREE): 7,
@@ -281,6 +285,7 @@ class MotionLib:
     frame_bin: Any
     frames: dict[str, Any]
     quality_flags: list[list[str]] = dataclasses.field(default_factory=list)
+    untrack_vcols: tuple[int, ...] = ()
 
     @property
     def num_frames(self) -> int:
@@ -370,13 +375,18 @@ def _build_motion_lib(
     names = _clip_names(files)
     lens = np.array([len(c["root_pos"]) for c in clips])
     frames = {k: np.concatenate([c[k] for c in clips]) for k in clips[0]}
-    flags = [list((read_refit_meta(f) or {}).get("quality_flags", [])) for f in files]
-    return _assemble_lib(names, dt, bin_s, lens, frames, flags)
+    metas = [read_refit_meta(f) or {} for f in files]
+    flags = [list(meta.get("quality_flags", [])) for meta in metas]
+    untrack_vcols = _detect_untracked_vcols(metas, info)
+    if untrack_vcols:
+        _apply_relaxed_hand_reset(m, info, frames, untrack_vcols)
+    return _assemble_lib(names, dt, bin_s, lens, frames, flags, untrack_vcols)
 
 
 def _assemble_lib(
     names: list[str], dt: float, bin_s: float, lens: np.ndarray,
     frames: dict[str, np.ndarray], flags: list[list[str]],
+    untrack_vcols: tuple[int, ...] = (),
 ) -> MotionLib:  # fmt: skip
     start = np.concatenate(([0], np.cumsum(lens)[:-1]))
     bin_frames = max(1, round(bin_s / dt))
@@ -398,6 +408,7 @@ def _assemble_lib(
         names=names, dt=dt, clip_start=start, clip_len=lens, clip_end=start + lens - 1,
         clip_id=clip_id, bin_frames=bin_frames, bin_clip=bin_clip, bin_start=bin_start,
         frame_bin=frame_bin, frames=frames, quality_flags=flags,
+        untrack_vcols=untrack_vcols,
     )  # fmt: skip
 
 
@@ -493,6 +504,8 @@ def _read_cache(
             if meta["schema"] != _CACHE_SCHEMA or meta["key"] != key:
                 raise ValueError("cache identity differs")
             names, flags = meta["names"], meta["quality_flags"]
+            raw_untrack = meta.get("untrack_vcols", [])
+            n_joints = shapes["joint_pos"][0]
             if (
                 names != _clip_names(files)
                 or not isinstance(flags, list)
@@ -501,8 +514,14 @@ def _read_cache(
                     isinstance(f, list) and all(isinstance(s, str) for s in f)
                     for f in flags
                 )
+                or not isinstance(raw_untrack, list)
+                or not all(
+                    isinstance(c, int) and not isinstance(c, bool) and 0 <= c < n_joints
+                    for c in raw_untrack
+                )
             ):
                 raise ValueError("invalid clip metadata")
+            untrack_vcols = tuple(raw_untrack)
             lens = data["clip_len"]
             if lens.dtype != np.int64 or lens.shape != (n_clips,) or (lens < 2).any():
                 raise ValueError("invalid clip lengths")
@@ -518,7 +537,7 @@ def _read_cache(
             for name, array in {"clip_len": lens, **frames}.items():
                 if _array_digest(array) != meta["sha256"][name]:
                     raise ValueError(f"invalid {name} checksum")
-        return _assemble_lib(names, dt, bin_s, lens, frames, flags)
+        return _assemble_lib(names, dt, bin_s, lens, frames, flags, untrack_vcols)
     except FileNotFoundError:
         return None
     except (
@@ -545,6 +564,7 @@ def _write_cache(path: Path, key: str, lib: MotionLib) -> None:
             "key": key,
             "names": lib.names,
             "quality_flags": lib.quality_flags,
+            "untrack_vcols": list(lib.untrack_vcols),
             "sha256": {name: _array_digest(a) for name, a in arrays.items()},
         }
         with tempfile.NamedTemporaryFile(
@@ -588,6 +608,60 @@ def _load_or_build(
     if path is not None:
         _write_cache(path, key, lib)
     return lib
+
+
+def _detect_untracked_vcols(
+    metas: Sequence[dict[str, Any]],
+    info: ModelInfo,
+) -> tuple[int, ...]:
+    """Joint column indices declared in ``refit_meta['untracked_joints']`` across all clips."""
+    name_to_col = {n: i for i, n in enumerate(info.joint_names)}
+    per_clip: list[set[str]] = [
+        {
+            str(n)
+            for n in (meta.get("untracked_joints") or ())
+            if str(n) in name_to_col
+        }
+        for meta in metas
+    ]
+    if not per_clip:
+        return ()
+    common = set.intersection(*per_clip)
+    if not common:
+        return ()
+    # Propagate to coupled joints whose independent driver is untracked.
+    id_to_name = dict(zip(info.joint_ids, info.joint_names))
+    for dep_id, (indep_id, _) in info.coupled.items():
+        if indep_id is not None and id_to_name.get(indep_id) in common:
+            if dep_id in id_to_name:
+                common.add(id_to_name[dep_id])
+    return tuple(sorted(name_to_col[n] for n in common if n in name_to_col))
+
+
+def _apply_relaxed_hand_reset(
+    m: mujoco.MjModel,
+    info: ModelInfo,
+    frames: dict[str, np.ndarray],
+    untrack_vcols: tuple[int, ...],
+) -> None:
+    """Initialize untracked hand-subtree DOFs in ``reset_qpos`` to passive equilibrium."""
+    hand_col_set = set(info.hand_vcols)
+    hand_cols = [col for col in untrack_vcols if col in hand_col_set]
+    if not hand_cols:
+        return
+    rest = passive_hand_rest_angles(m)
+    if not rest:
+        return
+    reset_qpos = frames["reset_qpos"].astype(np.float64, copy=True)
+    reset_qvel = frames["reset_qvel"].astype(np.float64, copy=True)
+    for col in hand_cols:
+        name = info.joint_names[col]
+        if name in rest:
+            reset_qpos[:, info.joint_qadr[col]] = rest[name]
+            reset_qvel[:, info.joint_dadr[col]] = 0.0
+    project_joint_couplings(info.couplings, reset_qpos, reset_qvel)
+    frames["reset_qpos"] = reset_qpos.astype(np.float32)
+    frames["reset_qvel"] = reset_qvel.astype(np.float32)
 
 
 def write_synthetic_clip(
