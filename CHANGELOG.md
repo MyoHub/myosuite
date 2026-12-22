@@ -6,8 +6,21 @@ All notable changes to this project are documented in this file.
 
 Changes since **v3.1.0** (2026-11-11).
 
+### Highlights
+
+* **MuJoCo 3.11 or newer**, with fixes for resets on MuJoCo 3.17. Intel macOS support ends ([#928], [#1039]).
+* **Walk tasks use the true centre-of-mass velocity.** This changes one observation, the velocity reward and `solved` of
+  the four walking tasks; walking policies trained before need a new evaluation or training.
+* **Corrected scoring:** ChaseTag evade wins count again, and a diverged simulation no longer counts as a success.
+* **Reproducible downloads and exports:** Hugging Face files are pinned to tested commits, checkpoints record the model
+  they were trained on, and ONNX exports are checked against the PyTorch policy.
+* **New biomechanics tools:** inverse kinematics, marker retargeting and computed muscle control.
+* **Mixtures of policy snapshots** for evaluation, and a tutorial that runs a trained policy in the browser.
+
 ### Added
 
+* **Mixtures of policy snapshots:** `myosuite.utils.policy_mixture` selects snapshots over the last part of a run and runs one per episode. `scripts/eval_mjlab_policy.py --mixture N` evaluates such a mixture; `scripts/train_sb3.py --snapshot-freq N` saves snapshots with SB3's `CheckpointCallback` to a folder that must be new or empty, and `find_vec_normalize` finds a snapshot's own normaliser.
+* **Site orientation and angular velocity in `EnvAccessor`:** `site_xmat(site_ids)` (rotation matrices, the site's axes as columns) and `site_ang_vel(site_ids)` (the site's body's angular velocity in the world frame, the rotational part of `cvel`, as mjlab's `site_ang_vel_w`) on the CPU, mjlab and MJX accessors, so a term can read a head's direction and turning rate.
 * **Subject-specific muscle strength facade (`myosuite.core.muscle_strength`):** delegates native active/passive muscle force scaling (`scale_muscle_strength`, `scale_muscle_strength_spec`) and isometric maximal voluntary torque probing & bounded strength calibration (`MaxTorqueMeasurement`, `StrengthCalibration`, `strength_factor_from_body_mass`, `max_torque_terms`, `calibrate_muscle_strength`) lazily to `myo_sim.physics.muscle_strength` (`MyoHub/myo_sim#186`, `MyoHub/myo_sim#195`), while keeping legacy gain-only sarcopenia (`apply_sarcopenia_to_model`) available without `myo_sim.physics.muscle_strength` ([#649]).
 * **Inverse kinematics and marker retargeting:** `myosuite.physics.inverse_kinematics.solve_ik(model, targets)` (implemented in `myosuite.biomechanics.inverse_kinematics`) returns the `qpos` that places one or more sites at target positions and/or `wxyz` orientations on any `MjModel`. It iterates the differential IK of [mink](https://github.com/kevinzakka/mink), now a core dependency: each step is a quadratic program on MuJoCo's analytic Jacobians, applied with `mj_integratePos` (ball and free joints included). Hinge and slide joints stay within `jnt_range` and equality-coupled joints stay tied; a joint that follows another through a joint equality is set by its coupling, not its range, since MyoLeg's knee couplings leave their followers' ranges. `joints=` restricts which joints move, and unreachable targets raise `IKError` (`strict=False` returns the closest pose). It replaces `qpos_from_site_pose`, which still works but emits a `DeprecationWarning`. `myosuite.core.retargeting.retarget(model, markers)` fits a `.trc` or `.c3d` file (`.c3d` needs the new `capture` extra, `ezc3d`) or marker arrays frame by frame and returns a `MotionClip`; its new `metadata` field holds the per-frame marker error and sole height. Markers named like sites need no map, NaN samples are skipped, and a free-root clip is shifted so its sole touches the ground. Tutorial 3.2 uses `solve_ik` and shows mink's realtime IK, using mink's `daqp` QP backend alongside the MyoChallenge 2025 IK demos. New tutorial 3.7 retargets a two-link arm.
 * Configurable preprocessing workers and an opt-in validated NumPy disk cache for
@@ -50,9 +63,22 @@ Changes since **v3.1.0** (2026-11-11).
 * **Standalone MuscleMimic policy runners refresh derived state after physics steps** (local and ONNX playback run a final `mj_forward`, as the CPU envs do). Integrated state and controls are unchanged; observations, tracking scores and rendered frames now describe the current state, so standalone playback scores can differ slightly ([#712]).
 * **Developer wiki moved into the Sphinx docs** as the Developer Guide (`docs/source/developer/`) ([#844]).
 * CPU `myoMimic-v0` steps share one tracking-feature computation between reward and observation within an unmodified step; outputs are unchanged ([#670]). Static optimization warm-starts same-size OSQP rebuilds from a previous solution that still satisfies the new problem ([#840]).
+* **MuJoCo 3.11 or newer is required ([#928]).** Before 3.11, reading a tendon wrap's `target` or `sidesite` on a copied
+  `MjSpec` crashed the interpreter (google-deepmind/mujoco#3406), and every recipe spec is a copy by the time its
+  `edit_fn` runs. The `mjlab` extra requires mjlab 1.6, since 1.4 and 1.5 pin MuJoCo 3.8 and 3.10. `uv.lock` moves
+  from MuJoCo 3.8.1 and mjlab 1.4.0 to MuJoCo 3.11.0 and mjlab 1.6.1, which CI already installs; re-run `uv sync`.
+  mink 1.3 or newer is now required on every Python version, because its MuJoCo 3.10 floor no longer conflicts with
+  mjlab; below Python 3.14 the lock moves from mink 1.1.0 to 1.3.0. Intel macOS support ends with this release.
+  MuJoCo 3.11 publishes macOS wheels for Apple Silicon.
 
 ### Fixed
 
+* **Model statistics after a reset on MuJoCo 3.17.** `mj_setConst` no longer updates `model.stat` there; MyoSuite
+  recomputes the values a model leaves unset, on every MuJoCo version. Resets that change geometry are also faster, e.g.
+  4.5 to 3.6 ms for HandReorient8 ([#1039]).
+* `write_synthetic_clip` clears the cached file stamp, so a clip rewritten within the clock resolution is read again ([#1042]).
+* `scripts/train_sb3.py` without `--normalize` removes the `<out>_vecnormalize.pkl` of the run it overwrites. The
+  loader applied those statistics to the new policy.
 * **ChaseTag EVADE episodes can be won again.** Since 3.1.0 `ChaseTagEnv` compared the summed `data.time` with
   `maxTime + 1e-9`. After the last step the time limit allows, that sum is 20.00000000000146 s (20 s envs) or
   10.000000000000009 s (10 s envs), so the win never fired: an evader that survived the whole episode ended with
@@ -438,6 +464,7 @@ Changes since **v3.1.0** (2026-11-11).
 ### Dependencies
 
 * Support `gymnasium>=1.0,<2` (CI resolves gymnasium 1.4) and NumPy 2.5 with Python 3.13 CI coverage ([#904]).
+* Cap `torch<2.16` in the `mjlab` extra: 2.16 removes `torch.jit.script`, which mjlab 1.6.1 uses ([#1096]).
 * Cap `mjviser<0.0.17` while the core pins `mujoco<4`, since `mjviser` 0.0.17 depends on `mujoco-core>=4` ([#746]).
 
 [#166]: https://github.com/MyoHub/myosuite/issues/166
@@ -520,9 +547,13 @@ Changes since **v3.1.0** (2026-11-11).
 [#901]: https://github.com/MyoHub/myosuite/pull/901
 [#904]: https://github.com/MyoHub/myosuite/pull/904
 [#923]: https://github.com/MyoHub/myosuite/pull/923
+[#928]: https://github.com/MyoHub/myosuite/pull/928
 [#944]: https://github.com/MyoHub/myosuite/pull/944
 [#963]: https://github.com/MyoHub/myosuite/pull/963
 [#981]: https://github.com/MyoHub/myosuite/pull/981
+[#1039]: https://github.com/MyoHub/myosuite/pull/1039
+[#1042]: https://github.com/MyoHub/myosuite/pull/1042
+[#1096]: https://github.com/MyoHub/myosuite/pull/1096
 
 ## [3.1.0] - 2026-11-11
 

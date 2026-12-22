@@ -22,6 +22,22 @@ if TYPE_CHECKING:
     from myosuite.core.protocols import EnvAccessor
 
 
+def _joint_state(
+    values: np.ndarray, addresses: np.ndarray, joint_ids: list[int]
+) -> np.ndarray:
+    if len(joint_ids) == 0:
+        return np.empty(0)
+
+    def stop(j: int) -> int:
+        return values.size if j == len(addresses) - 1 or j == -1 else addresses[j + 1]
+
+    # Adjacent joints occupy one range, even for mixed free and ball joints.
+    first = joint_ids[0]
+    if first >= 0 and all(j == first + i for i, j in enumerate(joint_ids)):
+        return values[addresses[first] : stop(joint_ids[-1])].copy()
+    return np.concatenate([values[addresses[j] : stop(j)] for j in joint_ids])
+
+
 def qpos_for_joints(
     model: mujoco.MjModel,
     data: mujoco.MjData,
@@ -38,20 +54,7 @@ def qpos_for_joints(
         Concatenated joint position values, or an empty array when ``joint_ids``
         is empty.
     """
-    import mujoco  # noqa: PLC0415
-
-    parts: list[np.ndarray] = []
-    for joint_id in joint_ids:
-        address = int(model.jnt_qposadr[joint_id])
-        joint_type = int(model.jnt_type[joint_id])
-        if joint_type == int(mujoco.mjtJoint.mjJNT_FREE):
-            width = 7
-        elif joint_type == int(mujoco.mjtJoint.mjJNT_BALL):
-            width = 4
-        else:
-            width = 1
-        parts.append(data.qpos[address : address + width])
-    return np.concatenate(parts) if parts else np.empty(0)
+    return _joint_state(data.qpos, model.jnt_qposadr, joint_ids)
 
 
 def qvel_for_joints(
@@ -70,20 +73,7 @@ def qvel_for_joints(
         Concatenated joint velocity values, or an empty array when ``joint_ids``
         is empty.
     """
-    import mujoco  # noqa: PLC0415
-
-    parts: list[np.ndarray] = []
-    for joint_id in joint_ids:
-        address = int(model.jnt_dofadr[joint_id])
-        joint_type = int(model.jnt_type[joint_id])
-        if joint_type == int(mujoco.mjtJoint.mjJNT_FREE):
-            width = 6
-        elif joint_type == int(mujoco.mjtJoint.mjJNT_BALL):
-            width = 3
-        else:
-            width = 1
-        parts.append(data.qvel[address : address + width])
-    return np.concatenate(parts) if parts else np.empty(0)
+    return _joint_state(data.qvel, model.jnt_dofadr, joint_ids)
 
 
 def sensor_vel3(data: mujoco.MjData, sensor_adr: int) -> np.ndarray:
