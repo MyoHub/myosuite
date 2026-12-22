@@ -346,8 +346,8 @@ class MyoGymnasiumEnv(gym.Env):
 
     action_transform: str | ActionTransform = "sigmoid"
     """Action transform of ``normalize_act=True`` envs: a name (``"sigmoid"``,
-    ``"linear"``, ``"buchanan"``) or ``fn(action, xp) -> excitation``; the
-    ``action_transform`` constructor kwarg sets it per instance."""
+    ``"linear"``, ``"buchanan"``) as the class default. The ``action_transform``
+    constructor kwarg sets it per instance and also takes ``fn(action, xp) -> excitation``."""
 
     supports_action_transform: bool = False
     """Whether the env maps muscle actions through ``action_transform``

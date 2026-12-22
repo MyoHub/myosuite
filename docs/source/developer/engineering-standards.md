@@ -66,9 +66,9 @@ top-to-bottom in one file.
 
 ```python
 from myosuite.envs.gymnasium_env import CpuEnvAccessor, MyoGymnasiumEnv
-from myosuite.envs.muscle_stages import CtrlStageHost
+from myosuite.envs.myo.tasks.basic.muscle_mixin import MuscleActionMixin
 
-class ReachEnvV0(CtrlStageHost, MyoGymnasiumEnv, EzPickle):   # CtrlStageHost: runs muscle-command wrappers
+class ReachEnvV0(MuscleActionMixin, MyoGymnasiumEnv, EzPickle):   # maps actions to ctrl, runs muscle-command wrappers
     def __init__(self, model_path, ..., **kwargs):
         MyoGymnasiumEnv.__init__(self, frame_skip=frame_skip, ...)
         # build self.model / self.data, set action_space + observation_space

@@ -91,7 +91,7 @@ def describe_action_transform(transform: Any) -> dict[str, Any]:
 
     Raises:
         ValueError: If the transform cannot be recorded: a lambda, a local function,
-            a method bound to an instance, a partial with positional arguments, or
+            a callable object, a method bound to an instance, a partial with positional arguments, or
             arguments that are not JSON.
     """
     from myosuite.terms.base_action import (  # noqa: PLC0415
@@ -123,10 +123,10 @@ def describe_action_transform(transform: Any) -> dict[str, Any]:
             # A class method can depend on the class it is called on, not only on the one defining it.
             module = fn.__self__.__module__
             qualname = f"{fn.__self__.__qualname__}.{fn.__name__}"
-        if not module or "<" in qualname:
+        if not module or not qualname or "<" in qualname:
             raise ValueError(
                 f"{fn!r} cannot be recorded in a contract: use a module-level "
-                "function (a lambda or local function has no stable name)."
+                "function (a lambda, local function or callable object has no stable name)."
             )
         name = f"{module}:{qualname}"
     # Parameters after (action, xp) with their effective values.

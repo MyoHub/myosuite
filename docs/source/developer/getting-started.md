@@ -121,8 +121,9 @@ Follow [adding-a-new-task.md](adding-a-new-task.md). In short, build the CPU env
 2. Rewrite `_get_obs_dict` / `get_reward_dict` / `reset_task` for your task.
 3. Register it in the suite `__init__.py` with `registry.register_env(...)`.
 4. Add its env ID to `test_registry.py`.
-5. To let the env take muscle-command features, keep the stage hooks of `reach.py`
-   (`CtrlStageHost`: `_run_ctrl_stages` before writing `ctrl`, `_run_reset_stages` in `reset`);
+5. To let the env take muscle-command features, inherit `MuscleActionMixin` as `reach.py` does:
+   `_build_normalized_action_space` for the action space, `_apply_action` in `step` and
+   `_run_reset_stages` in `reset`;
    see [cross-backend-contract.md](cross-backend-contract.md).
 6. Run the quality gates (below).
 

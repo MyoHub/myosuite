@@ -515,6 +515,9 @@ class _Adapt:
     def scale(self, action, xp):
         return xp.clip(self.k * action, 0.0, 1.0)
 
+    def __call__(self, action, xp):
+        return self.scale(action, xp)
+
 
 def test_contract_rejects_instance_bound_transforms() -> None:
     from myosuite.utils.checkpoint_manifest import describe_action_transform
@@ -523,6 +526,8 @@ def test_contract_rejects_instance_bound_transforms() -> None:
         describe_action_transform(_Adapt(0.5).scale)
     with pytest.raises(ValueError, match="bound to an instance"):
         describe_action_transform(_Adapt(1.0).scale)
+    with pytest.raises(ValueError, match="callable object"):
+        describe_action_transform(_Adapt(0.5))
 
 
 class _Half:
