@@ -15,7 +15,7 @@ import numpy as np
 import gymnasium as gym
 from gymnasium.utils import EzPickle
 
-from myosuite.core.model_builder import ModelBuilder
+from myosuite.core.model_builder import ModelBuilder, build_from_recipe
 from myosuite.envs.gymnasium_env import CpuEnvAccessor, MyoGymnasiumEnv
 from myosuite.envs.myo.assets._resolve import warn_torso_pip_calibration_divergence
 from myosuite.envs.myo.tasks.challenge.challenge_common import (
@@ -152,7 +152,7 @@ class SoccerEnv(MuscleActionMixin, MyoGymnasiumEnv, EzPickle):
     to block it.
 
     Args:
-        model_path: Absolute path to the MuJoCo XML model.
+        model_path: MJCF path, used when no ``model_recipe`` kwarg is given.
         obsd_model_path: Unused (kept for API compatibility).
         seed: Random seed.
         frame_skip: MuJoCo substeps per :meth:`step` call.
@@ -274,7 +274,7 @@ class SoccerEnv(MuscleActionMixin, MyoGymnasiumEnv, EzPickle):
 
     def __init__(
         self,
-        model_path: str,
+        model_path: str = "",
         obsd_model_path: str | None = None,
         seed: int | None = None,
         frame_skip: int = 10,
@@ -314,7 +314,11 @@ class SoccerEnv(MuscleActionMixin, MyoGymnasiumEnv, EzPickle):
 
         # ── Load model ──────────────────────────────────────────────────────
         warn_torso_pip_calibration_divergence()
-        self.model, self._mj_spec = ModelBuilder.from_xml_file(model_path).build()
+        model_recipe = kwargs.pop("model_recipe", None)
+        if model_recipe is not None:
+            self.model, self._mj_spec = build_from_recipe(model_recipe)
+        else:
+            self.model, self._mj_spec = ModelBuilder.from_xml_file(model_path).build()
         self.data = mujoco.MjData(self.model)
         self._ctrl_dt = float(self.model.opt.timestep * frame_skip)
         self.dt = self._ctrl_dt

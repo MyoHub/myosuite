@@ -138,21 +138,6 @@ def resolve_arm_xml(filename: str) -> pathlib.Path:
     return local
 
 
-def resolve_osl_xml(filename: str) -> pathlib.Path:
-    local = _ASSETS_ROOT / "leg" / filename
-    if local.exists():
-        return local
-    try:
-        import myo_sim  # type: ignore[import-untyped]
-
-        p = myo_sim.MODELS_DIR / "legacy" / "osl" / filename
-        if p.exists():
-            return p
-    except ImportError:
-        pass
-    return local
-
-
 def resolve_torso_xml(filename: str) -> pathlib.Path:
     """Resolve torso host XML: local bundled override first, then pip myo_sim."""
     local = _ASSETS_ROOT / "torso" / filename

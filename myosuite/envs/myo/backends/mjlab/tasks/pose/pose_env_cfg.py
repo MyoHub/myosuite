@@ -28,7 +28,10 @@ from myosuite.envs.gymnasium_env import check_obs_keys
 from myosuite.envs.myo.backends.mjlab.tasks import cpu_reference as ref
 from myosuite.envs.myo.backends.mjlab.tasks.pose import mdp
 from myosuite.envs.myo.tasks.basic.arm.pose import PoseEnvV0
-from myosuite.envs.myo.tasks.basic.torso.pose import TorsoEnvV0
+from myosuite.envs.myo.tasks.basic.torso.pose import (
+    TorsoEnvV0,
+    torso_pose_target,
+)
 
 ENTITY = "robot"
 COMMAND = "pose"
@@ -52,14 +55,14 @@ class _PoseVariant:
         default_weights: Class ``DEFAULT_RWD_KEYS_AND_WEIGHTS``.
         default_pose_thd: Constructor default of ``pose_thd``.
         far_thd: Distance above which the penalty applies and the episode ends.
-        target_always_mean: Target is the range mean (``TorsoEnvV0``).
+        target_by_name: Target from ``torso_pose_target`` (``TorsoEnvV0``).
     """
 
     default_obs_keys: tuple[str, ...]
     default_weights: dict[str, float]
     default_pose_thd: float
     far_thd: float
-    target_always_mean: bool
+    target_by_name: bool
 
 
 _POSE_ENV = _PoseVariant(
@@ -67,30 +70,32 @@ _POSE_ENV = _PoseVariant(
     default_weights=dict(PoseEnvV0.DEFAULT_RWD_KEYS_AND_WEIGHTS),
     default_pose_thd=0.35,
     far_thd=2 * math.pi,
-    target_always_mean=False,
+    target_by_name=False,
 )
 _TORSO_ENV = _PoseVariant(
     default_obs_keys=tuple(TorsoEnvV0.DEFAULT_OBS_KEYS),
     default_weights=dict(TorsoEnvV0.DEFAULT_RWD_KEYS_AND_WEIGHTS),
     default_pose_thd=0.25,
     far_thd=math.pi,
-    target_always_mean=True,
+    target_by_name=True,
 )
 
 
 def _target_bounds(
-    task: ref.CpuTaskSpec, variant: _PoseVariant
+    task: ref.CpuTaskSpec, variant: _PoseVariant, info: ref.CompiledModelInfo
 ) -> tuple[tuple[float, ...], tuple[float, ...]]:
-    """CPU target: ``target_jnt_range`` (positional, dict order) or fixed value."""
+    """CPU target: by name (torso), from ``target_jnt_range`` in order, or fixed."""
     kw = task.kwargs
-    fixed = variant.target_always_mean or kw.get("target_type", "generate") == "fixed"
-    if kw.get("target_jnt_range") is not None:
-        rng = np.array(list(kw["target_jnt_range"].values()), dtype=float)
-        low, high = rng[:, 0], rng[:, 1]
-        if fixed:
-            low = high = rng.mean(axis=1)
+    ranges, value = kw.get("target_jnt_range"), kw.get("target_jnt_value")
+    if ranges is None and value is not None:
+        low = high = np.asarray(value, dtype=float)
+    elif variant.target_by_name:
+        low = high = torso_pose_target(info.joint_names, info.jnt_type, ranges)
     else:
-        low = high = np.asarray(kw["target_jnt_value"], dtype=float)
+        rng = np.array(list(ranges.values()), dtype=float)
+        low, high = rng[:, 0], rng[:, 1]
+        if kw.get("target_type", "generate") == "fixed":
+            low = high = rng.mean(axis=1)
     return tuple(low.tolist()), tuple(high.tolist())
 
 
@@ -100,7 +105,7 @@ def _make_env_cfg(env_id: str, variant: _PoseVariant) -> ManagerBasedRlEnvCfg:
     info = ref.compiled_info(task)
     robot = SceneEntityCfg(ENTITY)
 
-    low, high = _target_bounds(task, variant)
+    low, high = _target_bounds(task, variant, info)
     commands = {
         COMMAND: mdp.JointPoseCommandCfg(entity_name=ENTITY, low=low, high=high)
     }
