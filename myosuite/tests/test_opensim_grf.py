@@ -182,9 +182,16 @@ _HINGE_LOADS = """
 
 
 def _hinge_qfrc(
-    px: float, fy: float, drop: str = "", loads: str = _HINGE_LOADS
+    px: float,
+    fy: float,
+    drop: str = "",
+    loads: str = _HINGE_LOADS,
+    body_x: float = 0.0,
+    end: float = 1.0,
 ) -> np.ndarray:
-    model = mujoco.MjModel.from_xml_string(_HINGE_XML)
+    model = mujoco.MjModel.from_xml_string(
+        _HINGE_XML.replace('name="foot"', f'name="foot" pos="{body_x} 0 0"')
+    )
     time = np.array([0.0, 1.0])
     row = [0.0, fy, 0.0, px, 0.0, 0.0]
     labels = ("f_vx", "f_vy", "f_vz", "f_px", "f_py", "f_pz")
@@ -198,7 +205,7 @@ def _hinge_qfrc(
     return opensim_grf_to_qfrc(
         model,
         np.zeros((2, model.nq)),
-        time,
+        np.array([0.0, end]),
         grf,
         loads,
         ground_quat=(1.0, 0.0, 0.0, 0.0),
@@ -224,3 +231,56 @@ def test_opensim_grf_missing_point_column() -> None:
 def test_opensim_grf_without_point_identifier_applies_no_moment() -> None:
     loads = _HINGE_LOADS.replace("<point_identifier>f_p</point_identifier>", "")
     assert np.allclose(_hinge_qfrc(1.0, 100.0, loads=loads), 0.0)
+    # OpenSim applies such a force at the origin of the body, wherever the body is
+    assert np.allclose(_hinge_qfrc(1.0, 100.0, loads=loads, body_x=1.0), 0.0)
+
+
+def test_opensim_grf_missing_force_or_torque_column() -> None:
+    with pytest.raises(ValueError, match="f_vz"):
+        _hinge_qfrc(1.0, 100.0, drop="f_vz")
+    loads = _HINGE_LOADS.replace(
+        "</ExternalForce>",
+        "<torque_identifier>f_t</torque_identifier></ExternalForce>",
+    )
+    with pytest.raises(ValueError, match="torque_identifier"):
+        _hinge_qfrc(1.0, 100.0, loads=loads)
+
+
+def test_opensim_grf_torque_without_force() -> None:
+    loads = """<ExternalLoads><objects><ExternalForce name="t">
+      <applied_to_body>foot</applied_to_body>
+      <torque_identifier>f_v</torque_identifier></ExternalForce></objects></ExternalLoads>"""
+    model = mujoco.MjModel.from_xml_string(_HINGE_XML)
+    grf = OpenSimMotion(
+        time=np.array([0.0, 1.0]),
+        labels=("f_vx", "f_vy", "f_vz"),
+        values=np.array([[0.0, 0.0, 5.0]] * 2),
+        in_degrees=False,
+    )
+    qfrc = opensim_grf_to_qfrc(
+        model, np.zeros((2, 1)), grf.time, grf, loads, ground_quat=(1.0, 0.0, 0.0, 0.0)
+    )
+    assert np.allclose(qfrc, 5.0)
+
+
+@pytest.mark.parametrize(
+    "tag",
+    ["<appliesForce>false</appliesForce>", "<isDisabled>true</isDisabled>"],
+)
+def test_opensim_grf_disabled_force_is_skipped(tag: str) -> None:
+    loads = _HINGE_LOADS.replace("</ExternalForce>", f"{tag}</ExternalForce>")
+    with pytest.raises(ValueError, match="no ExternalForce entries matched"):
+        _hinge_qfrc(1.0, 100.0, loads=loads)
+
+
+def test_opensim_grf_time_outside_the_recording_raises() -> None:
+    with pytest.raises(ValueError, match="recorded from 0.0 to 1.0"):
+        _hinge_qfrc(1.0, 100.0, end=1.5)
+
+
+def test_normalize_keeps_other_state_columns() -> None:
+    labels = ("/forceset/soleus_r/activation", "/forceset/gasmed_r/activation")
+    motion = OpenSimMotion(
+        time=np.array([0.0]), labels=labels, values=np.ones((1, 2)), in_degrees=False
+    )
+    assert normalize_opensim_motion(motion)[0].labels == labels

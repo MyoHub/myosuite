@@ -211,7 +211,8 @@ def inverse_dynamics(
         qvel: ``(T, nv)`` velocities.
         qacc: ``(T, nv)`` accelerations.
         external_qfrc: Optional ``(T, nv)`` known external generalized forces
-            (e.g. force plates via ``mujoco.mj_applyFT``).
+            (for force plates, from
+            :func:`myosuite.biomechanics.opensim_grf.opensim_grf_to_qfrc`).
 
     Returns:
         ``(T, nv)`` required generalized forces [N or N m per dof].

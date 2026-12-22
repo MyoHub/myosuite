@@ -31,7 +31,7 @@ def normalize_opensim_motion(
 
     Returns:
         ``(cleaned_motion, signs)`` with coordinate names stripped of
-        ``/jointset/.../value`` prefixes, ``/speed`` columns removed, and
+        ``/jointset/.../value`` paths, ``/speed`` columns removed, other columns kept as they are, and
         knee-flexion sign map empty for Rajagopal ``walker_knee`` paths or
         :data:`GAIT2392_SIGNS` otherwise.
     """
@@ -46,12 +46,8 @@ def normalize_opensim_motion(
             continue
         if "/walker_knee_" in label:
             has_walker_knee = True
-        if label.startswith("/"):
-            parts = [p for p in label.split("/") if p]
-            if parts and parts[-1] == "value" and len(parts) >= 2:
-                label = parts[-2]
-            elif parts:
-                label = parts[-1]
+        if label.startswith("/jointset/") and label.endswith("/value"):
+            label = label.split("/")[-2]
         if label not in seen:
             seen.add(label)
             keep_cols.append(idx)
@@ -69,13 +65,26 @@ def normalize_opensim_motion(
     )
 
 
-def _xyz_columns(motion: OpenSimMotion, prefix: str) -> np.ndarray | None:
-    if not prefix:
-        return None
+def _xyz_columns(motion: OpenSimMotion, force: ET.Element, tag: str) -> np.ndarray:
+    prefix = (force.findtext(tag) or "").strip()
     cols = [f"{prefix}{axis}" for axis in "xyz"]
-    if not all(c in motion.labels for c in cols):
-        return None
+    missing = [c for c in cols if c not in motion.labels]
+    if missing:
+        raise ValueError(
+            f"ExternalForce {force.attrib.get('name', '')!r} declares {tag} {prefix!r}, "
+            f"but the motion lacks some of its x, y, z columns: {missing}"
+        )
     return np.stack([motion.column(c) for c in cols], axis=1)
+
+
+def _declares(force: ET.Element, tag: str) -> bool:
+    return bool((force.findtext(tag) or "").strip())
+
+
+def _is_disabled(force: ET.Element) -> bool:
+    applies = (force.findtext("appliesForce") or "true").strip().lower()
+    disabled = (force.findtext("isDisabled") or "false").strip().lower()  # OpenSim 3
+    return applies == "false" or disabled == "true"
 
 
 def opensim_grf_to_qfrc(
@@ -103,12 +112,15 @@ def opensim_grf_to_qfrc(
         ``(T, nv)`` generalized forces matching the external wrenches.
 
     Raises:
-        ValueError: If *qpos* has the wrong shape, an ``ExternalForce`` uses a
-            non-ground frame, no force matches a model body, or a loaded
-            sample (force norm above 1e-6 N) has a nonfinite application point or
-            lacks a column of its declared ``point_identifier``. Both are
-            ignored at zero force, and a load without a ``point_identifier``
-            applies no moment beyond its torque columns.
+        ValueError: If *qpos* has the wrong shape, *time* leaves the recorded range,
+            an ``ExternalForce`` uses a non-ground frame, no force matches a model
+            body, a declared force or torque lacks a column, or a loaded sample
+            (force norm above 1e-6 N) has a nonfinite application point or lacks a
+            column of its declared ``point_identifier``. A missing point is
+            ignored at zero force.
+
+    As in OpenSim, a force without a ``point_identifier`` acts at the origin of its
+    body, and disabled forces are skipped.
     """
     qpos = np.asarray(qpos, dtype=np.float64)
     time = np.asarray(time, dtype=np.float64)
@@ -134,12 +146,17 @@ def opensim_grf_to_qfrc(
     r_ground = rot_mat.reshape(3, 3)
 
     body_names = {model.body(b).name: b for b in range(model.nbody)}
-    loads: list[tuple[int, np.ndarray, np.ndarray]] = []
+    loads: list[tuple[int, np.ndarray, np.ndarray, bool]] = []
     t_src = grf_motion.time
+    if len(time) and (time.min() < t_src[0] - 1e-6 or time.max() > t_src[-1] + 1e-6):
+        raise ValueError(
+            f"time runs from {time.min()} to {time.max()} s, but the forces were "
+            f"recorded from {t_src[0]} to {t_src[-1]} s"
+        )
 
     for ef in root.findall(".//ExternalForce"):
         body_name = (ef.findtext("applied_to_body") or "").strip()
-        if body_name not in body_names:
+        if body_name not in body_names or _is_disabled(ef):
             continue
         f_expr = (ef.findtext("force_expressed_in_body") or "ground").strip()
         p_expr = (ef.findtext("point_expressed_in_body") or "ground").strip()
@@ -148,25 +165,18 @@ def opensim_grf_to_qfrc(
                 f"ExternalForce {ef.attrib.get('name', body_name)!r} uses non-ground frame "
                 f"({f_expr!r}, {p_expr!r}); only ground-expressed forces are supported"
             )
-        f_raw = _xyz_columns(
-            grf_motion, (ef.findtext("force_identifier") or "").strip()
-        )
-        if f_raw is None:
+        has_force = _declares(ef, "force_identifier")
+        has_torque = _declares(ef, "torque_identifier")
+        if not has_force and not has_torque:
             continue
-        active = np.linalg.norm(f_raw, axis=1, keepdims=True) > 1e-6
-        point = (ef.findtext("point_identifier") or "").strip()
-        p_raw = _xyz_columns(grf_motion, point)
-        if point and p_raw is None and np.any(active):
-            raise ValueError(
-                f"ExternalForce {ef.attrib.get('name', body_name)!r} names the point "
-                f"{point!r}, but the motion lacks some of its x, y, z columns while "
-                "the force is nonzero"
-            )
-        tau_raw = _xyz_columns(
-            grf_motion, (ef.findtext("torque_identifier") or "").strip()
+        zeros = np.zeros((len(t_src), 3))
+        f_raw = _xyz_columns(grf_motion, ef, "force_identifier") if has_force else zeros
+        tau_raw = (
+            _xyz_columns(grf_motion, ef, "torque_identifier") if has_torque else zeros
         )
-        if tau_raw is None:
-            tau_raw = np.zeros_like(f_raw)
+        active = np.linalg.norm(f_raw, axis=1, keepdims=True) > 1e-6
+        has_point = _declares(ef, "point_identifier") and np.any(active)
+        p_raw = _xyz_columns(grf_motion, ef, "point_identifier") if has_point else None
         if p_raw is not None:
             if np.any(active[:, 0] & ~np.isfinite(p_raw).all(axis=1)):
                 raise ValueError(
@@ -186,7 +196,7 @@ def opensim_grf_to_qfrc(
         tau0_interp = np.column_stack(
             [np.interp(time, t_src, tau0_world_src[:, k]) for k in range(3)]
         )
-        loads.append((body_names[body_name], f_interp, tau0_interp))
+        loads.append((body_names[body_name], f_interp, tau0_interp, p_raw is None))
 
     if not loads:
         raise ValueError(
@@ -201,10 +211,11 @@ def opensim_grf_to_qfrc(
         mujoco.mj_kinematics(model, data)
         mujoco.mj_comPos(model, data)
         qfrc = out[t]
-        for body_id, f_arr, tau0_arr in loads:
+        for body_id, f_arr, tau0_arr, at_body_origin in loads:
             if np.any(f_arr[t]) or np.any(tau0_arr[t]):
+                point = data.xpos[body_id] if at_body_origin else origin
                 mujoco.mj_applyFT(
-                    model, data, f_arr[t], tau0_arr[t], origin, body_id, qfrc
+                    model, data, f_arr[t], tau0_arr[t], point, body_id, qfrc
                 )
     return out
 
