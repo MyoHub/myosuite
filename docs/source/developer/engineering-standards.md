@@ -190,9 +190,10 @@ parity is mostly a matter of using the same terms on both sides.
 3. Register with `registry.register_env(...)` in the suite `__init__.py`.
 4. Add the env ID to `test_registry.py`; add a CPU parity baseline.
 5. Muscle noise, fatigue, reafferentation and sarcopenia are **wrappers**, not env
-   kwargs. To let the env take them, run the stages in its action path
-   (`MuscleActionMixin` / `CtrlStageHost`: `_run_ctrl_stages` before writing `ctrl`,
-   `_run_reset_stages` in `reset`); see [cross-backend-contract.md](cross-backend-contract.md).
+   kwargs. A muscle env inherits `MuscleActionMixin`, calls `self._apply_action(action)`
+   in `step` and `_run_reset_stages()` in `reset`; the mixin is the only place that maps
+   actions to `ctrl`. An env with raw excitations uses `CtrlStageHost` and
+   `_run_ctrl_stages`; see [cross-backend-contract.md](cross-backend-contract.md).
 
 **2. Matched mjlab GPU config (when you need parallel training):**
 6. Add a `ManagerBasedRlEnvCfg` + PPO runner config under the **same `env_id`**: for a twin of a basic

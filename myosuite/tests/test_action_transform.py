@@ -529,6 +529,10 @@ def test_contract_records_the_class_a_class_method_is_bound_to() -> None:
     assert describe_action_transform(_Full.scale) == {
         "transform": f"{__name__}:_Full.scale"
     }
+    for bound in (_Half.scale, _Full.scale):
+        assert describe_action_transform(
+            functools.partial(bound)
+        ) == describe_action_transform(bound)
 
 
 def test_muscle_saturation_bounds_see_through_partials() -> None:
