@@ -168,7 +168,10 @@ def test_compiled_losses_train_like_eager(tmp_path: Path) -> None:
 
 @pytest.mark.tier2
 @pytest.mark.skipif(not torch.cuda.is_available(), reason="needs a GPU")
-def test_cuda_graph_updates_train_like_eager(tmp_path: Path) -> None:
+@pytest.mark.parametrize("max_grad_norm", [0.0, 5.0])
+def test_cuda_graph_updates_train_like_eager(
+    tmp_path: Path, max_grad_norm: float
+) -> None:
     def weights(graph: bool) -> dict[str, torch.Tensor]:
         run_dir = tmp_path / str(graph)
         summary = train_td3(
@@ -186,6 +189,7 @@ def test_cuda_graph_updates_train_like_eager(tmp_path: Path) -> None:
                 log_every=0,
                 overlap=False,
                 cuda_graph=graph,
+                max_grad_norm=max_grad_norm,
             )
         )
         assert summary["updates"] == 2 * 30
