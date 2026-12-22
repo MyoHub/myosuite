@@ -82,7 +82,7 @@ Env                            1 env  4 envs, ``dummy``    4 envs, ``subproc``
 =============================  =====  ===================  =====================
 
 On Windows with an i7-14700KF, four arm-reach envs ran 1.74 times faster with ``subproc``
-than with ``dummy``. When calling ``main()`` or creating workers from Python, use an
+than with ``dummy`` (measured in `#698 <https://github.com/MyoHub/myosuite/pull/698>`_). When calling ``main()`` or creating workers from Python, use an
 ``if __name__ == "__main__":`` guard, as in the script.
 
 
