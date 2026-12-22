@@ -64,7 +64,7 @@ def _cpu_episode(cpu: Any, steps: int, fail: bool) -> tuple[Any, float]:
     if fail:
         cpu.data.qpos[0] += 3.0
     total = sum(cpu.step(_ACTION)[1] for _ in range(steps))
-    cpu.reset(seed=0)
+    cpu.reset()
     return cpu._sampler, total
 
 
