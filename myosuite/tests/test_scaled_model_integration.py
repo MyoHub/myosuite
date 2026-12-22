@@ -19,7 +19,7 @@ import numpy as np
 import pytest
 
 myo_sim = pytest.importorskip("myo_sim")
-pytest.importorskip("myo_sim.scaling", reason="Requires MyoHub/myo_sim#149")
+pytest.importorskip("myo_sim.scaling", reason="Requires myo_sim 0.3")
 
 from myosuite.core.body_scaling import scale_model, scale_spec  # noqa: E402
 from myosuite.core.model_builder import ModelBuilder  # noqa: E402

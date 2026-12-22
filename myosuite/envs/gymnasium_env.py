@@ -310,6 +310,9 @@ class MyoGymnasiumEnv(gym.Env):
     """Whether the env builds its model for a subject from ``scales``/``total_mass``
     (:func:`myosuite.core.body_scaling.scale_model`); its mjlab twin must too."""
 
+    subject: dict[str, Any] | None = None
+    """``scales`` and ``total_mass`` the model was built with (``None``: the nominal body)."""
+
     def __new__(cls, *args: Any, **kwargs: Any) -> MyoGymnasiumEnv:
         """Reject constructor kwargs the env would ignore (replaced or unsupported)."""
         reject_removed_kwargs(cls, kwargs)

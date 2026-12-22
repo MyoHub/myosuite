@@ -10,18 +10,21 @@ total_mass=...)`` builds a task for that subject, on the CPU and on mjlab.
 
     import mujoco
     from myosuite import make_env
-    from myosuite.core.body_scaling import scale_model
+    from myosuite.core.body_scaling import inherited_scales, scale_model
 
-    spec = mujoco.MjSpec.from_file("myolegs_with_torso.xml")
+    spec = mujoco.MjSpec.from_file("myolegs_with_torso.xml")  # the model of myoLegWalk-v0
 
-    # One factor per body, or three along the body's own axes.
+    # The supported use: one factor for the whole body. The factor of a root body
+    # is passed on to every body below it.
+    model = scale_model(spec, inherited_scales(spec, {"root": 1.05}))
+    # Experimental: one factor per body, or three along the body's own axes.
     model = scale_model(spec, {"femur_r": 1.08, "tibia_r": (1.0, 0.96, 1.0)})
     # An OpenSim ScaleSet, or a model scaled by the Scale Tool or AddBiomechanics.
     model = scale_model(spec, "subject_scale.xml", total_mass=72.0)
     # Points on a body (in its frame) and the same points measured on the subject.
     model = scale_model(spec, {"femur_r": (model_points, measured_points)})
 
-    env = make_env("myoLegWalk-v0", scales={"femur_r": 1.08}, total_mass=72.0)
+    env = make_env("myoLegWalk-v0", scales=inherited_scales(spec, {"root": 1.05}), total_mass=72.0)
 
 .. note::
 
@@ -203,7 +206,8 @@ Limits
 * Factors given per body are in that body's frame. Factors from an OpenSim file
   are permuted onto each body's axes; a body rotated from its segment by
   something other than an axis permutation takes the scale along each of its
-  axes. One factor per body is always safe.
+  axes. Bodies with different factors change moment arms where a muscle crosses
+  from one to the other (see the note above).
 * Anisotropic scaling of a rotated primitive can require shear, which MuJoCo's
   primitive shapes cannot represent. Their dimensions use axis-scale
   approximations: spheres use the mean body factor, and cylinders average the
@@ -236,8 +240,8 @@ check that ``scale_spec`` and ``scale_model`` delegate to ``myo_sim.scale_spec``
 without mutating the caller's spec, raise an actionable ``ImportError`` when the
 library lacks the scaling module, build the exact library model for body factors
 and an OpenSim ScaleSet, and replay named-joint ``MotionClip`` trajectories on a
-scaled MyoFullBody. ``test_scaled_env.py``, ``test_scaled_env_mjlab.py`` and
-``test_mjlab_state_write.py`` check the subject envs: nominal envs stay
+scaled MyoFullBody. ``test_scaled_env.py`` and ``test_scaled_env_mjlab.py``
+check the subject envs: nominal envs stay
 bit-identical, the twin builds the CPU model, both backends reset and step
 alike, other tasks refuse ``scales``, and manifests record and check both the
 subject digest and deployment model provenance. ``test_body_scaling_skin.py``

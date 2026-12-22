@@ -125,6 +125,7 @@ class LegWalkEnvV0(CtrlStageHost, MyoGymnasiumEnv, EzPickle):
             self._mj_spec = builder.build_spec()
             self._mj_spec = scale_spec(self._mj_spec, scales, total_mass=total_mass)
             self.model = self._mj_spec.compile()
+            self.subject = {"scales": scales, "total_mass": total_mass}
         self.data = mujoco.MjData(self.model)
         self._ctrl_dt = float(self.model.opt.timestep * frame_skip)
 

@@ -9,13 +9,10 @@ The library API returns a copy. Both the CPU walk and its mjlab twin assign that
 return value before compiling. The nominal source specification stays unchanged;
 discarding the return value would silently discard subject scaling.
 
-Subject scaling requires a `myo_sim` release that ships `myo_sim.scaling` ([myo_sim#149](https://github.com/MyoHub/myo_sim/pull/149); legacy `myo-sim==0.2.5` does not include this module and raises an actionable import error when scaling is requested). Nominal environments do not import the optional scaling module.
+Subject scaling requires a `myo_sim` release that ships `myo_sim.scaling` (0.3 or newer, [myo_sim#149](https://github.com/MyoHub/myo_sim/pull/149); with an older one, asking for scaling raises an import error that names the version). Nominal environments do not import the optional scaling module.
 
-The existing `retarget`, `scale_spec`, `scale_model` and checkpoint digest names
-resolve through `myosuite.core.body_scaling`. Private `_scale_spec` returns the
-copied spec; internal consumers use the public `scale_spec` spelling. Skin factor
-validation delegates to the same model library rather than retaining another
-implementation.
+`scale_spec`, `scale_model`, `inherited_scales` and the checkpoint digest resolve
+through `myosuite.core.body_scaling`; `retarget` lives in `myosuite.core.retargeting`.
 
 Anisotropic scaling may change a muscle's wrap branch. The library reports these
 tendons in `scale_report(...).skipped` with `changes its path`. Peak strength is

@@ -38,7 +38,7 @@ def test_missing_scaling_api_has_an_actionable_error(
         return original(name)
 
     monkeypatch.setattr(body_scaling.importlib, "import_module", unavailable)
-    with pytest.raises(ImportError, match=r"myo_sim PR #149"):
+    with pytest.raises(ImportError, match="myo_sim 0.3 or newer"):
         body_scaling.scale_model(mujoco.MjSpec(), {})
 
 

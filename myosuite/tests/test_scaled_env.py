@@ -204,6 +204,19 @@ def test_manifest_records_the_subject_and_a_strict_check_rejects_another(
         check_contract(ENV_ID, tmp_path, strict=True)
 
 
+def test_manifest_of_a_given_env_records_its_own_subject(tmp_path: Path) -> None:
+    with make_env(ENV_ID, scales=SCALES, total_mass=70.0) as env:
+        write_manifest(tmp_path, ENV_ID, env=env)
+        subject = read_manifest(tmp_path)["subject"]
+        assert subject["scales"] == SCALES and subject["total_mass"] == 70.0
+        write_manifest(tmp_path, ENV_ID, env=env, scales=SCALES)
+        with pytest.raises(ValueError, match="built with scales"):
+            write_manifest(tmp_path, ENV_ID, env=env, scales={"femur_r": 1.03})
+    assert check_contract(ENV_ID, tmp_path, scales=SCALES, total_mass=70.0, strict=True)
+    with make_env(ENV_ID) as env, pytest.raises(ValueError, match="total_mass=None"):
+        write_manifest(tmp_path, ENV_ID, env=env, total_mass=70.0)
+
+
 def test_nominal_checkpoints_are_checked_as_before(tmp_path: Path) -> None:
     write_manifest(tmp_path, ENV_ID)
     assert "subject" not in read_manifest(tmp_path)

@@ -14,9 +14,6 @@ from typing import Any
 
 import mujoco
 import numpy as np
-from numpy.typing import ArrayLike
-
-from myosuite.core.retargeting import retarget
 
 Scales = Mapping[str, Any] | str | os.PathLike[str]
 
@@ -28,8 +25,8 @@ def _library(module: str = "scaling") -> ModuleType:
         if exc.name != f"myo_sim.{module}":
             raise
         raise ImportError(
-            "Subject scaling requires myo_sim's scaling API (myo_sim PR #149). "
-            "Install a myo_sim build containing that API; published 0.2.5 lacks it."
+            "Subject scaling requires myo_sim's scaling API, new in myo_sim 0.3. "
+            "Install myo_sim 0.3 or newer."
         ) from exc
 
 
@@ -95,14 +92,4 @@ def _model_digest(model: mujoco.MjModel) -> str:
     return _library().model_digest(model)
 
 
-def _factors(scale: float | ArrayLike) -> np.ndarray:
-    return _library()._factors(scale)
-
-
-def __getattr__(name: str) -> Any:
-    if name == "_scale_spec":
-        return scale_spec
-    raise AttributeError(name)
-
-
-__all__ = ["inherited_scales", "retarget", "scale_model", "scale_spec"]
+__all__ = ["inherited_scales", "scale_model", "scale_spec"]

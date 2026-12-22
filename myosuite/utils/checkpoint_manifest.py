@@ -132,6 +132,14 @@ def _subject(
     }
 
 
+def _same_subject_value(given: Any, built: Any) -> bool:
+    from myosuite.core.body_scaling import _plain_scales  # noqa: PLC0415
+
+    if built is None or isinstance(given, (int, float)):
+        return given == built
+    return _plain_scales(given) == _plain_scales(built)
+
+
 def _body(subject: dict[str, Any] | None) -> str:
     """A subject for messages: its model digest, or the nominal body."""
     if subject is None:
@@ -187,7 +195,8 @@ def write_manifest(
         total_mass: The ``total_mass`` the env was built with, if any.
         action_map: Manifest of the action map the policy acts through, if any.
         deployment: Explicit deployment provenance (actual model/I/O/reference data).
-        env: Actual CPU env, including configured physical edits. When no explicit
+        env: Actual CPU env, including configured physical edits. Its own subject is recorded;
+            other ``scales`` or ``total_mass`` raise ``ValueError``. When no explicit
             contract is supplied, an env for the supplied subject is constructed. Passing
             a contract alone preserves the inexpensive legacy metadata-only path.
 
@@ -197,6 +206,15 @@ def write_manifest(
         releases while the contract does not, and loaders build the recorded one.
     """
     checkpoint_dir = Path(checkpoint_dir)
+    if env is not None:
+        built = getattr(env.unwrapped, "subject", None) or {}
+        given = {"scales": scales, "total_mass": total_mass}
+        for name, value in given.items():
+            if value is not None and not _same_subject_value(value, built.get(name)):
+                raise ValueError(
+                    f"The env was built with {name}={built.get(name)!r}, not {value!r}."
+                )
+        scales, total_mass = built.get("scales"), built.get("total_mass")
     subject: dict[str, Any] | None = None
     subject_computed = False
     if deployment is None and (env is not None or contract is None):

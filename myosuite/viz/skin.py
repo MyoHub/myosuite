@@ -21,7 +21,6 @@ import mujoco
 import numpy as np
 from numpy.typing import ArrayLike
 
-from myosuite.core.body_scaling import _factors
 
 # Bundled full-body skin; source and license in assets/CREDITS.md.
 FULLBODY_SKIN = Path(__file__).parent / "assets" / "myofullbody.skn"
@@ -268,7 +267,12 @@ class SkinPose:
             ]
             if unknown:
                 raise KeyError(f"Scale bodies missing from the model: {unknown}")
-            resolved = {name: _factors(s) for name, s in body_scales.items()}
+            resolved = {
+                name: np.broadcast_to(np.asarray(s, dtype=float), (3,))
+                for name, s in body_scales.items()
+            }
+            if any(not np.all((f > 0) & np.isfinite(f)) for f in resolved.values()):
+                raise ValueError("Scale factors must be finite and positive.")
             factors = np.array(
                 [resolved.get(model.body(int(i)).name, np.ones(3)) for i in ids]
             )
