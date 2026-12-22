@@ -181,14 +181,18 @@ _HINGE_LOADS = """
 """
 
 
-def _hinge_qfrc(px: float, fy: float) -> np.ndarray:
+def _hinge_qfrc(
+    px: float, fy: float, drop: str = "", loads: str = _HINGE_LOADS
+) -> np.ndarray:
     model = mujoco.MjModel.from_xml_string(_HINGE_XML)
     time = np.array([0.0, 1.0])
     row = [0.0, fy, 0.0, px, 0.0, 0.0]
+    labels = ("f_vx", "f_vy", "f_vz", "f_px", "f_py", "f_pz")
+    keep = [i for i, label in enumerate(labels) if label != drop]
     grf = OpenSimMotion(
         time=time,
-        labels=("f_vx", "f_vy", "f_vz", "f_px", "f_py", "f_pz"),
-        values=np.array([row, row]),
+        labels=tuple(labels[i] for i in keep),
+        values=np.array([row, row])[:, keep],
         in_degrees=False,
     )
     return opensim_grf_to_qfrc(
@@ -196,7 +200,7 @@ def _hinge_qfrc(px: float, fy: float) -> np.ndarray:
         np.zeros((2, model.nq)),
         time,
         grf,
-        _HINGE_LOADS,
+        loads,
         ground_quat=(1.0, 0.0, 0.0, 0.0),
     )
 
@@ -209,3 +213,14 @@ def test_opensim_grf_nonfinite_point_with_load_raises() -> None:
 
 def test_opensim_grf_nonfinite_point_with_zero_force_allowed() -> None:
     assert np.allclose(_hinge_qfrc(np.nan, 0.0), 0.0)
+
+
+def test_opensim_grf_missing_point_column() -> None:
+    with pytest.raises(ValueError, match="lacks some of its x, y, z columns"):
+        _hinge_qfrc(1.0, 100.0, drop="f_pz")
+    assert np.allclose(_hinge_qfrc(1.0, 0.0, drop="f_pz"), 0.0)
+
+
+def test_opensim_grf_without_point_identifier_applies_no_moment() -> None:
+    loads = _HINGE_LOADS.replace("<point_identifier>f_p</point_identifier>", "")
+    assert np.allclose(_hinge_qfrc(1.0, 100.0, loads=loads), 0.0)

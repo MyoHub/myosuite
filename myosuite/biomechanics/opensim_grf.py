@@ -105,8 +105,10 @@ def opensim_grf_to_qfrc(
     Raises:
         ValueError: If *qpos* has the wrong shape, an ``ExternalForce`` uses a
             non-ground frame, no force matches a model body, or a loaded
-            sample (force norm above 1e-6 N) has a nonfinite application point.
-            Nonfinite points at zero force are ignored.
+            sample (force norm above 1e-6 N) has a nonfinite application point or
+            lacks a column of its declared ``point_identifier``. Both are
+            ignored at zero force, and a load without a ``point_identifier``
+            applies no moment beyond its torque columns.
     """
     qpos = np.asarray(qpos, dtype=np.float64)
     time = np.asarray(time, dtype=np.float64)
@@ -151,16 +153,21 @@ def opensim_grf_to_qfrc(
         )
         if f_raw is None:
             continue
-        p_raw = _xyz_columns(
-            grf_motion, (ef.findtext("point_identifier") or "").strip()
-        )
+        active = np.linalg.norm(f_raw, axis=1, keepdims=True) > 1e-6
+        point = (ef.findtext("point_identifier") or "").strip()
+        p_raw = _xyz_columns(grf_motion, point)
+        if point and p_raw is None and np.any(active):
+            raise ValueError(
+                f"ExternalForce {ef.attrib.get('name', body_name)!r} names the point "
+                f"{point!r}, but the motion lacks some of its x, y, z columns while "
+                "the force is nonzero"
+            )
         tau_raw = _xyz_columns(
             grf_motion, (ef.findtext("torque_identifier") or "").strip()
         )
         if tau_raw is None:
             tau_raw = np.zeros_like(f_raw)
         if p_raw is not None:
-            active = np.linalg.norm(f_raw, axis=1, keepdims=True) > 1e-6
             if np.any(active[:, 0] & ~np.isfinite(p_raw).all(axis=1)):
                 raise ValueError(
                     f"ExternalForce {ef.attrib.get('name', body_name)!r} has a "
