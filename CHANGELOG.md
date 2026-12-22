@@ -21,36 +21,16 @@ Changes since **v3.1.0** (2026-11-11).
 
 * **Mixtures of policy snapshots:** `myosuite.utils.policy_mixture` selects snapshots over the last part of a run and runs one per episode. `scripts/eval_mjlab_policy.py --mixture N` evaluates such a mixture; `scripts/train_sb3.py --snapshot-freq N` saves snapshots with SB3's `CheckpointCallback` to a folder that must be new or empty, and `find_vec_normalize` finds a snapshot's own normaliser.
 * **Site orientation and angular velocity in `EnvAccessor`:** `site_xmat(site_ids)` (rotation matrices, the site's axes as columns) and `site_ang_vel(site_ids)` (the site's body's angular velocity in the world frame, the rotational part of `cvel`, as mjlab's `site_ang_vel_w`) on the CPU, mjlab and MJX accessors, so a term can read a head's direction and turning rate.
-* **Subject-specific muscle strength facade (`myosuite.core.muscle_strength`):** delegates native active/passive muscle force scaling (`scale_muscle_strength`, `scale_muscle_strength_spec`) and isometric maximal voluntary torque probing & bounded strength calibration (`MaxTorqueMeasurement`, `StrengthCalibration`, `strength_factor_from_body_mass`, `max_torque_terms`, `calibrate_muscle_strength`) lazily to `myo_sim.physics.muscle_strength` (`MyoHub/myo_sim#186`, `MyoHub/myo_sim#195`), while keeping legacy gain-only sarcopenia (`apply_sarcopenia_to_model`) available without `myo_sim.physics.muscle_strength` ([#649]).
 * **Inverse kinematics and marker retargeting:** `myosuite.physics.inverse_kinematics.solve_ik(model, targets)` (implemented in `myosuite.biomechanics.inverse_kinematics`) returns the `qpos` that places one or more sites at target positions and/or `wxyz` orientations on any `MjModel`. It iterates the differential IK of [mink](https://github.com/kevinzakka/mink), now a core dependency: each step is a quadratic program on MuJoCo's analytic Jacobians, applied with `mj_integratePos` (ball and free joints included). Hinge and slide joints stay within `jnt_range` and equality-coupled joints stay tied; a joint that follows another through a joint equality is set by its coupling, not its range, since MyoLeg's knee couplings leave their followers' ranges. `joints=` restricts which joints move, and unreachable targets raise `IKError` (`strict=False` returns the closest pose). It replaces `qpos_from_site_pose`, which still works but emits a `DeprecationWarning`. `myosuite.core.retargeting.retarget(model, markers)` fits a `.trc` or `.c3d` file (`.c3d` needs the new `capture` extra, `ezc3d`) or marker arrays frame by frame and returns a `MotionClip`; its new `metadata` field holds the per-frame marker error and sole height. Markers named like sites need no map, NaN samples are skipped, and a free-root clip is shifted so its sole touches the ground. Tutorial 3.2 uses `solve_ik` and shows mink's realtime IK, using mink's `daqp` QP backend alongside the MyoChallenge 2025 IK demos. New tutorial 3.7 retargets a two-link arm.
 * Configurable preprocessing workers and an opt-in validated NumPy disk cache for
   `myoMimic-v0` reference motions (`motion.workers`, `motion.cache_dir`), shared by
   CPU and mjlab. Cache keys track source contents, compiled models and preprocessing
   versions; execution settings leave task fingerprints unchanged ([#672]).
 * **Computed muscle control** (`myosuite.biomechanics.computed_muscle_control`): `computed_muscle_control(model, qpos, qvel, qacc, dt)` (or `ComputedMuscleControl.reset` and `.step` per control step) finds the excitations that make a forward simulation track a motion (Thelen, Anderson & Delp 2003) with `StaticOptimizer` and its per-frame `min_activation`. Every step bounds each actuator by the activations its dynamics can reach, takes velocity-dependent forces (force-velocity, joint damping) at the velocity that delivers the desired acceleration over MuJoCo's Euler steps, inverts MuJoCo's own activation dynamics exactly (any `dyntype`, `tausmooth` included) and applies the reserves and residuals, as OpenSim does. For standing and walking the simulation has no contacts and the estimated ground reactions (`contact_forces=True`) are applied, as OpenSim applies measured ones. A 37-degree motion that the 2-dof elbow's muscles produced in simulation is tracked within 0.03 deg at 500 Hz control and 0.25 deg at 100 Hz; myoArm reaches at 100 Hz within 2.4 deg (RMS 0.19 deg); MyoLeg stands on its estimated ground reactions within 0.1 mm; retargeted KIT walks on MyoFullBody (354 muscles, 100 Hz, about 25 ms per step) within 1.5 mm at the root and 0.27 deg RMS at the joints (6-8 deg max), with the residuals that static optimization of the same clips already needs ([#644]).
-* Measured body/site wrenches and held-mass gravity loads mapped to generalized forces.
-* Calibrated metric camera reconstruction with depth lifting, triangulation and rejection diagnostics.
-* Native InstantHMR (`MHR70` 70-keypoint, metric camera-space) biomechanical pipeline
-  (`myosuite.biomechanics.retarget_instanthmr`, `myosuite.viz.muscle_meshes`) for
-  `myofullbody` and `myolegs`: subject anthropometric scaling
-  (`estimate_instanthmr_scales`, `scale_model_from_instanthmr`), metric/nominal
-  `LandmarkIK` (`InstantHMRSource`, `solve_instanthmr_ik`), 3D deformed muscle mesh and
-  activation reconstruction (`reconstruct_muscle_meshes`, `reconstruct_from_instanthmr`,
-  glTF 2.0 `.glb` export), `scripts/mimic/retarget_instanthmr.py`, and standalone
-  monocular video extractor `tools/instanthmr` ([#749]).
-* **Subject body scaling (`make_env(scales=...)` and `scale_model` facade over `myo_sim`):** `myosuite.core.body_scaling.scale_spec` and `scale_model(spec, scales, *, total_mass=None)` delegate OpenSim Scale Tool geometry, muscle-length, and mass scaling to `myo_sim.scaling` (`MyoHub/myo_sim#149`), accepting body factors, OpenSim ScaleSet / `.osim` files, or per-body point correspondences. `make_env("myoLegWalk-v0", scales=..., total_mass=...)` (or `EnvConfig.task_kwargs`) builds the identical subject model on the CPU and on mjlab; other tasks raise `NotImplementedError`, and nominal envs without `scales` do not import `myo_sim.scaling`. `write_manifest` and `check_contract` record `scales`, `total_mass`, deployment model provenance, and a path-free model digest (`strict=True` rejects checkpoints for another body). Skin influences (`myosuite.viz.skin`, `skin_glb`) support segment-local anisotropic scaling, and SMPL retargeting with `gmr_plus` is documented ([#166], [#525]).
 * **Tutorial 1.3 runs a trained policy in the browser with [mjswan](https://github.com/ttktjmt/mjswan):** it exports the `myoLegDirectionalForward-v0` baseline to ONNX from a pinned Hugging Face revision, checks ONNX/PyTorch action parity on CPU rollouts, maps the plain muscle-excitation action term to mjswan, builds a static MuJoCo WASM + ONNX Runtime Web site and records a deployment manifest with file hashes ([#736]).
-* **Paired push-recovery evaluation (CPU):** `PerturbationWrapper` pushes take a world or body frame and an optional body-local application point; the wrench is held across the physics substeps of a control step. `myosuite.utils.paired_replay` snapshots simulator, controller and RNG state so a pushed and an unpushed trial restart from the same state. `push_protocol` resolves SI or body-weight-normalised forces and SI or natural-time durations against the model (`push_scheduling` places a push from baseline heel strikes), `push_metrics` measures the delivered impulse and recovery to the paired baseline with explicit censoring for falls and incomplete horizons, and `push_results` saves data-only NPZ/JSON/CSV artifacts with exact binomial and bootstrap seed intervals. `scripts/eval_push_recovery.py` runs a typed JSON protocol on SB3 or RSL-RL policies; `scripts/configs/walking_push_48.json` pins a 48-cell walking protocol ([#730], [#731], [#732], [#733], [#734], [#738], [#739], [#740]).
-* **Performance cards:** `myosuite.utils.performance_card` and `scripts/report_performance.py` summarise startup, collection, learning, wall time and peak memory with first threshold crossings and percentile-bootstrap intervals over independent training seeds ([#735]).
 * **Deployment manifests with physical model identity:** `myosuite.utils.deployment_manifest` records a path-independent hash of the compiled model, a separate kinematic fingerprint, ordered I/O, control timing, artifact hashes and runtime versions. Checkpoint manifests (schema 2) carry this provenance and `load_policy` validates it before deserialising a checkpoint (a reviewed difference needs an explicit override that warns). ONNX exports made with `--env` write a provenance sidecar that the CPU verification checks before ONNX Runtime loads the graph, and provenance export refuses unpinned `hf://` sources ([#724], [#725], [#726]).
 * **ONNX export:** exports are staged and committed atomically after an ONNX/PyTorch parity check (`verify_onnx_parity`, `--no-verify` to skip) and can write a `<stem>.policy_spec.json` I/O sidecar (`--policy-spec`) ([#828]). `export_recurrent_to_onnx` exports stateful GRU and LSTM policies with explicit-state inputs and checks them over multi-step playback ([#847]).
-* **`load_rslrl_policy` reads RSL-RL 3.x to 5.x checkpoints** (`extract_actor_state_dict`; a pure-PyTorch MLP and normaliser stand in when `rsl-rl-lib` is missing) and accepts custom actor trunks through `register_actor_trunk_builder` / `unregister_actor_trunk_builder` ([#827]).
 * **`myosuite-terms` CLI:** searches the catalog of MDP terms and feature wrappers (`myosuite.terms.catalog`) so existing terms are found before new ones are written; tests check that every term module is covered ([#823]).
-* **`scripts/train_sb3.py --vec-env subproc`** runs the `--n-envs` CPU environments in worker processes (SB3 `SubprocVecEnv`) instead of serially. The default stays `dummy`; the speed-up depends on the task (1.74x simulation throughput on a four-env arm-reach benchmark, none for the cheap elbow) ([#698]).
-* **EMG and OpenSim helpers in `myosuite.biomechanics`:** `process_emg` (surface and fine-wire EMG preprocessing), `excitation_to_activation` / `activation_to_excitation` (MuJoCo muscle activation dynamics, forward and inverse, `tausmooth` included), `shift_signal` (electromechanical lag), `phase_normalize` and `project_tendon_nodes` (`mjEQ_TENDON` slide nodes) ([#811]); `normalize_opensim_motion` (OpenSim 4 state paths) and `opensim_grf_to_qfrc` (force-plate loads to generalized forces) ([#845]).
-* **Landmark observability:** `myosuite.biomechanics.observability.landmark_observability` reports which model coordinates a set of measured landmarks cannot constrain, using MuJoCo Jacobians and the joint-coupling tangent basis, so a small residual no longer hides an unobservable rotation ([#723]).
-* **Kinematic movement-quality metrics:** `myosuite.biomechanics.kinematic_metrics` offers dimensionless squared jerk, SPARC spectral arc length, velocity-bell symmetry, the two-thirds power law, Fitts index and throughput, and energy- and Wasserstein-distance comparison against reference cohorts ([#830]).
-* **Hand and human-video retargeting building blocks:** a chumpy-free loader for official SMPL, SMPL+H, SMPL-X and MANO `.pkl` files with SMPL-X to SMPL+H pose adaptation (`myosuite.biomechanics.chumpy_pickle`, `smplh`) ([#825]); pure-NumPy MANO forward kinematics and PCA pose decoding (`myosuite.biomechanics.mano`) ([#854]); `DexHandRetargeter` with `position`, `vector` and DexPilot objectives and `myoHand` / `myoArm` presets (`hand_retarget`) ([#826]); hand-object clip transforms and a contact-settling mink IK (`hoi_retarget`) ([#851]); and a GVHMR `+Y`-up to AMASS `+Z`-up clip converter, `scripts/mimic/convert_gvhmr.py` ([#855]).
 
 ### Changed
 
@@ -467,15 +447,11 @@ Changes since **v3.1.0** (2026-11-11).
 * Cap `torch<2.16` in the `mjlab` extra: 2.16 removes `torch.jit.script`, which mjlab 1.6.1 uses ([#1096]).
 * Cap `mjviser<0.0.17` while the core pins `mujoco<4`, since `mjviser` 0.0.17 depends on `mujoco-core>=4` ([#746]).
 
-[#166]: https://github.com/MyoHub/myosuite/issues/166
-[#525]: https://github.com/MyoHub/myosuite/pull/525
 [#630]: https://github.com/MyoHub/myosuite/pull/630
 [#644]: https://github.com/MyoHub/myosuite/pull/644
-[#649]: https://github.com/MyoHub/myosuite/pull/649
 [#670]: https://github.com/MyoHub/myosuite/pull/670
 [#672]: https://github.com/MyoHub/myosuite/pull/672
 [#696]: https://github.com/MyoHub/myosuite/pull/696
-[#698]: https://github.com/MyoHub/myosuite/pull/698
 [#700]: https://github.com/MyoHub/myosuite/pull/700
 [#702]: https://github.com/MyoHub/myosuite/pull/702
 [#703]: https://github.com/MyoHub/myosuite/pull/703
@@ -491,27 +467,16 @@ Changes since **v3.1.0** (2026-11-11).
 [#719]: https://github.com/MyoHub/myosuite/pull/719
 [#721]: https://github.com/MyoHub/myosuite/pull/721
 [#722]: https://github.com/MyoHub/myosuite/pull/722
-[#723]: https://github.com/MyoHub/myosuite/pull/723
 [#724]: https://github.com/MyoHub/myosuite/pull/724
 [#725]: https://github.com/MyoHub/myosuite/pull/725
 [#726]: https://github.com/MyoHub/myosuite/pull/726
 [#728]: https://github.com/MyoHub/myosuite/pull/728
-[#730]: https://github.com/MyoHub/myosuite/pull/730
-[#731]: https://github.com/MyoHub/myosuite/pull/731
-[#732]: https://github.com/MyoHub/myosuite/pull/732
-[#733]: https://github.com/MyoHub/myosuite/pull/733
-[#734]: https://github.com/MyoHub/myosuite/pull/734
-[#735]: https://github.com/MyoHub/myosuite/pull/735
 [#736]: https://github.com/MyoHub/myosuite/pull/736
-[#738]: https://github.com/MyoHub/myosuite/pull/738
-[#739]: https://github.com/MyoHub/myosuite/pull/739
-[#740]: https://github.com/MyoHub/myosuite/pull/740
 [#742]: https://github.com/MyoHub/myosuite/pull/742
 [#744]: https://github.com/MyoHub/myosuite/pull/744
 [#745]: https://github.com/MyoHub/myosuite/pull/745
 [#746]: https://github.com/MyoHub/myosuite/pull/746
 [#747]: https://github.com/MyoHub/myosuite/pull/747
-[#749]: https://github.com/MyoHub/myosuite/pull/749
 [#790]: https://github.com/MyoHub/myosuite/pull/790
 [#791]: https://github.com/MyoHub/myosuite/pull/791
 [#792]: https://github.com/MyoHub/myosuite/pull/792
@@ -523,24 +488,15 @@ Changes since **v3.1.0** (2026-11-11).
 [#807]: https://github.com/MyoHub/myosuite/pull/807
 [#808]: https://github.com/MyoHub/myosuite/pull/808
 [#810]: https://github.com/MyoHub/myosuite/pull/810
-[#811]: https://github.com/MyoHub/myosuite/pull/811
 [#820]: https://github.com/MyoHub/myosuite/pull/820
 [#823]: https://github.com/MyoHub/myosuite/pull/823
-[#825]: https://github.com/MyoHub/myosuite/pull/825
-[#826]: https://github.com/MyoHub/myosuite/pull/826
-[#827]: https://github.com/MyoHub/myosuite/pull/827
 [#828]: https://github.com/MyoHub/myosuite/pull/828
-[#830]: https://github.com/MyoHub/myosuite/pull/830
 [#832]: https://github.com/MyoHub/myosuite/pull/832
 [#836]: https://github.com/MyoHub/myosuite/pull/836
 [#837]: https://github.com/MyoHub/myosuite/pull/837
 [#840]: https://github.com/MyoHub/myosuite/pull/840
 [#844]: https://github.com/MyoHub/myosuite/pull/844
-[#845]: https://github.com/MyoHub/myosuite/pull/845
 [#847]: https://github.com/MyoHub/myosuite/pull/847
-[#851]: https://github.com/MyoHub/myosuite/pull/851
-[#854]: https://github.com/MyoHub/myosuite/pull/854
-[#855]: https://github.com/MyoHub/myosuite/pull/855
 [#856]: https://github.com/MyoHub/myosuite/pull/856
 [#857]: https://github.com/MyoHub/myosuite/pull/857
 [#897]: https://github.com/MyoHub/myosuite/pull/897
