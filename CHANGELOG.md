@@ -440,8 +440,8 @@ Changes since **v3.1.0** (2026-11-11).
 [#644]: https://github.com/MyoHub/myosuite/pull/644
 [#649]: https://github.com/MyoHub/myosuite/pull/649
 [#672]: https://github.com/MyoHub/myosuite/pull/672
-[#748]: https://github.com/MyoHub/myosuite/pull/748
 [#736]: https://github.com/MyoHub/myosuite/pull/736
+[#748]: https://github.com/MyoHub/myosuite/pull/748
 [#749]: https://github.com/MyoHub/myosuite/pull/749
 [#803]: https://github.com/MyoHub/myosuite/pull/803
 [#805]: https://github.com/MyoHub/myosuite/pull/805
