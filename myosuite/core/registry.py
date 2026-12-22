@@ -24,6 +24,7 @@ from gymnasium.envs.registration import WrapperSpec, registry as _gym_registry
 
 from myosuite.core.config import EnvConfig, TaskConfig, check_control_step
 from myosuite.core.multi_agent_config import MultiAgentTaskConfig
+from myosuite.envs.muscle_stages import reject_personalisation_kwargs
 from myosuite.envs.wrappers import normalize_features
 
 if TYPE_CHECKING:
@@ -35,10 +36,8 @@ if TYPE_CHECKING:
 _ENV_REGISTRY: dict[str, dict[str, Any]] = {}
 # env_id -> module that registered it; only that module may change its spec
 _REGISTERED_BY: dict[str, str] = {}
-# Task kwargs that build a subject's model (myosuite.core.body_scaling).
-_SUBJECT_KWARGS = ("scales", "total_mass")
 # The only task kwargs the mjlab backend forwards to a twin.
-_TWIN_KWARGS = (*_SUBJECT_KWARGS, "action_transform")
+_TWIN_KWARGS = ("action_transform",)
 # MJX twins of register_task(..., backends={"mjx"}): env_id -> (task_config, overrides)
 _MJX_TASKS: dict[str, tuple[TaskConfig, dict[str, Any]]] = {}
 _MJ_INSTABILITY_WRAPPER_ENTRY_POINT = (
@@ -399,9 +398,8 @@ def make_env(
             ``seed`` etc. on mjlab, ``config_overrides`` on "mjx".
             ``ctrl_dt`` and a string ``model`` set the :class:`EnvConfig` fields of that
             name; any other ``model`` value is passed on as an env constructor kwarg.
-            The subject kwargs ``scales`` and ``total_mass`` (:func:`~myosuite.core.body_scaling.scale_model`)
-            build the task's model on the CPU and on mjlab alike; ``action_transform``
-            (:mod:`myosuite.terms.base_action`) sets the muscle action transform on both.
+            ``action_transform`` (:mod:`myosuite.terms.base_action`) sets the muscle
+            action transform on the CPU and on mjlab alike.
 
     Returns:
         An environment instance appropriate for the backend.
@@ -409,8 +407,7 @@ def make_env(
     Raises:
         ValueError: If the backend is not recognised, or a config field does not
             apply to it (``num_envs > 1`` on the CPU).
-        NotImplementedError: If ``features`` are given on the experimental "mjx" backend,
-            or ``scales`` / ``total_mass`` to a task that does not take them.
+        NotImplementedError: If ``features`` are given on the experimental "mjx" backend.
 
     Example:
         >>> env = make_env("myoElbowPose1D6MRandom-v0")
@@ -420,7 +417,6 @@ def make_env(
         ... )
         >>> env = make_env(cfg)  # CPU
         >>> envs = make_env(cfg, backend="mjlab", num_envs=4096)
-        >>> subject = make_env("myoLegWalk-v0", scales={"femur_r": 1.08}, total_mass=72)
     """
     config = env_id if isinstance(env_id, EnvConfig) else EnvConfig(env_id=env_id)
     # A config edited after construction may hold classes or pairs: normalize again.
@@ -435,7 +431,11 @@ def make_env(
     backend = backend or config.backend
     if backend == "cpu":
         return _make_cpu(config, overrides)
-    elif backend == "mjx":
+    # CPU envs check this in ``MyoGymnasiumEnv.__new__``.
+    reject_personalisation_kwargs(
+        config.env_id, {**config.task_kwargs, **config.backend_options, **overrides}
+    )
+    if backend == "mjx":
         return _make_mjx(config, overrides)
     elif backend == "mjlab":
         return _make_mjlab(config, overrides)
@@ -495,13 +495,6 @@ def _make_cpu(config: EnvConfig, overrides: dict[str, Any]) -> Any:
 
 
 def _make_mjx(config: EnvConfig, overrides: dict[str, Any]) -> Any:
-    if any(
-        {**config.task_kwargs, **overrides}.get(name) is not None
-        for name in _SUBJECT_KWARGS
-    ):
-        raise NotImplementedError(
-            "scales and total_mass build a subject on the cpu and mjlab backends only."
-        )
     feature_options = mjx_feature_overrides(config.features)
     if feature_options is None:
         raise NotImplementedError(
@@ -549,8 +542,7 @@ def _make_mjlab(config: EnvConfig, overrides: dict[str, Any]) -> Any:
     # something else imported the backend first.
     import myosuite.envs.myo.backends.mjlab  # noqa: F401, PLC0415
 
-    # The subject (scales, total_mass) and the action transform are task kwargs every
-    # twin takes: it rebuilds the twin from the CPU registration, as it does on the CPU.
+    # Every twin takes the action transform: it is rebuilt from the CPU registration.
     # Other task kwargs pass through only where the registration sets ``mjlab_task_kwargs``.
     options = {**config.backend_options, **overrides}
     forwarded = {
@@ -568,7 +560,7 @@ def _make_mjlab(config: EnvConfig, overrides: dict[str, Any]) -> Any:
     ):
         raise NotImplementedError(
             "EnvConfig.task_kwargs are CPU env constructor kwargs; the mjlab twin reads "
-            "them from the registration (only scales, total_mass and action_transform pass through)."
+            "them from the registration (only action_transform passes through)."
         )
     if config.num_envs is not None:
         options["num_envs"] = config.num_envs
