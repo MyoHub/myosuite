@@ -1,9 +1,6 @@
-# CPU tests on MuJoCo 4.0 and 4.1 (Python 3.11). mjlab and MJX stay on MuJoCo 3, so only the
+# CPU tests on MuJoCo 4.0 to 4.2 (Python 3.11). mjlab and MJX stay on MuJoCo 3, so only the
 # `cpu` group runs here.
 #
-# myo-sim 0.2.5 declares mujoco<4, so the install overrides the MuJoCo requirement, as
-# docs/source/install.rst describes for users ("MuJoCo 4"). Drop the override once a myo_sim
-# release allows MuJoCo 4.
 # The tests that replay MuJoCo 3 recordings (four parity baselines, the TERRA rollout and
 # the ChaseTag ONNX baseline) carry the mujoco3_reference marker and are skipped on 4.x
 # (docs/baseline_checkpoints.md, "Baselines on MuJoCo 4").
@@ -40,7 +37,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        mujoco: ["4.0.1", "4.1.0"]
+        mujoco: ["4.0.1", "4.1.0", "4.2.0"]
     defaults:
       run:
         shell: bash -el -o pipefail {0}
@@ -78,24 +75,17 @@ jobs:
             hf-${{ runner.os }}-cpu-
             hf-${{ runner.os }}-
 
-      # No [mjlab]: released mjlab pins MuJoCo 3.11. The override replaces every MuJoCo
-      # requirement (myo-sim 0.2.5's mujoco<4 included) with the tested version.
+      # No [mjlab]: released mjlab pins MuJoCo 3.11.
       - name: Install project and pytest
         run: |
-          echo "mujoco==${{ matrix.mujoco }}" > "$RUNNER_TEMP/mujoco_override.txt"
-          uv pip install -e ".[rl]" --override "$RUNNER_TEMP/mujoco_override.txt"
+          uv pip install -e ".[rl]" "mujoco==${{ matrix.mujoco }}"
           # rsl-rl-lib, onnx and onnxscript come with mjlab in python-app.yml (mjlab 1.6.1 pins
           # rsl-rl-lib==5.4.2); without them the policy-loading and ONNX-export tests would skip.
-          uv pip install pytest pytest-xvfb pytest-benchmark ffmpeg torch ipython "musclemimic_models==1.0.6" usd-core "rsl-rl-lib==5.4.2" onnx "onnxscript>=0.5.4" --override "$RUNNER_TEMP/mujoco_override.txt"
+          uv pip install pytest pytest-xvfb pytest-benchmark ffmpeg torch ipython "musclemimic_models==1.0.6" usd-core "rsl-rl-lib==5.4.2" onnx "onnxscript>=0.5.4" "mujoco==${{ matrix.mujoco }}"
 
       - name: Check and report resolved dependencies
         run: |
-          # The only conflict allowed is the overridden mujoco<4 of myo-sim 0.2.5.
-          uv pip check > "$RUNNER_TEMP/pip_check.txt" 2>&1 || true
-          cat "$RUNNER_TEMP/pip_check.txt"
-          if grep -i "requires" "$RUNNER_TEMP/pip_check.txt" | grep -v -i "myo-sim.*mujoco"; then
-            echo "Unexpected dependency conflict"; exit 1
-          fi
+          uv pip check
           uv pip list
           uv run python -c "import mujoco; assert mujoco.__version__ == '${{ matrix.mujoco }}', mujoco.__version__"
 

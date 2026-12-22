@@ -116,18 +116,16 @@ CPU `myoLegStandRandom-v0` (`LegReachEnvV0._generate_qpos`) now perturbs and cli
 
 ## Compatibility notes for MuJoCo 4
 
-MyoSuite allows MuJoCo 4.0 and 4.1 for the CPU backend (Python 3.11+, not on Intel Macs). With `myo-sim` 0.2.5,
-which declares `mujoco<4`, MuJoCo 4 is installed with an override (*MuJoCo 4* in the install guide); mjlab
+MyoSuite allows MuJoCo 4.0 to 4.2 for the CPU backend (Python 3.11+), with `myo-sim` 0.3. mjlab
 (released versions pin MuJoCo 3) and MJX stay on MuJoCo 3. Every checkpoint above was trained and measured on
 MuJoCo 3. Observation and action shapes, registration and checkpoint loading are unchanged on 4.0 and 4.1. In all 224
 registered CPU envs the compiled models have the same sizes, options and geom contact settings (contype, conaffinity,
 condim, friction, solref, solmix, margin); the TableTennis envs' total mass differs by 0.2 g. The dynamics differ in
 these places:
 
-- **Muscle paths.** MuJoCo 4 changes how a tendon wraps around a geom with a side site. With the current `myo_sim`
-  models this moves `recfem_r`/`recfem_l` by 171 mm at the default pose (straight knee; 0 mm at the walking reset
-  pose), `SUP` by up to 30 mm, `TMAJ` by 15 mm and `LAT2` by 13 mm. 38 registered envs (arm, full-body, ChaseTag,
-  Relocate, TableTennis, Bimanual, Mimic) start with different tendon lengths after `reset(seed=0)`.
+- **Muscle paths.** MuJoCo 4 chooses the side of a tendon wrap by a new rule. `myo-sim` 0.3 moves three side sites, so
+  `TMAJ`, `LAT2` and `SUP` keep their MuJoCo 3 path. `BIClong`, `DELT1`, `LAT3` and `TMAJ` still differ in up to 5 % of
+  random postures, where their paths already jump on MuJoCo 3.
 - **Contacts.** Capsule-heightfield contacts are computed differently. For a foot capsule on the rough terrain,
   rebuilt standalone at one state, the contact distance is -1.486 mm on 3.11 and +0.006 mm on 4.0.1; the vertical
   clearance of the capsule above MuJoCo's triangulation of the same terrain, an upper bound on the true distance, is
@@ -135,7 +133,7 @@ these places:
 - **Hand-object episodes** (`myoHandReorient8-v0`, `myoChallengeBaodingP2-v1`) drift apart after tens of contact-rich
   steps with identical models and tendon lengths; this is not yet traced to a specific MuJoCo change.
 
-Measured on Linux, Python 3.11, MuJoCo 3.11.0 vs 4.0.1, `myo-sim` 0.2.5 (its cap overridden). MuJoCo 4.1.0 gives
+Measured on Linux, Python 3.11, MuJoCo 3.11.0 vs 4.0.1, with `myo-sim` 0.2.5, before the three side sites moved. MuJoCo 4.1.0 gives
 the same results as 4.0.1 in every row:
 
 | Check | 3.11.0 | 4.0.1 |
@@ -392,3 +390,10 @@ It was fine-tuned with self-play on `myofullbody` (4,000 iterations, 2048 envs) 
 With tutorial 5.4's protocol (8 headings x 10 seeds from standing) the walker survives 91 % of the 2 s rollouts (alignment +0.85) and 85 % over 10 s (alignment +0.93).
 
 **Manifests and releases.** Every `checkpoints/<env_id>/` folder on the Hugging Face repo has a `manifest.json` with the env id, a hash of the env contract (observation and action shapes, control step), the MyoSuite version and commit, and the success rate above. When a downloaded checkpoint is used, MyoSuite compares that hash with the current env and warns if they differ, because the policy may then not work. The repo is tagged per release (`v3.0`, `v3.1.0`, ...), and per patch release where baselines changed (`v3.0.1`); `download_baseline_checkpoint` (one env) and `download_baseline_file` (a single file, such as the MuscleMimic policy) take the tag of your installed version, the patch tag first (`v3.1.0`, then `v3.1`; `MYOSUITE_BASELINES_REVISION` or the `revision` argument override it), and fall back to `main` when no tag exists or the tag does not hold the file; they print the revision they used. Write the manifests of a baselines checkout with `python scripts/write_checkpoint_manifests.py <dir>`.
+
+**Repository layout (planned for 3.2).** Every published file follows the structure the repo started with: a policy or
+model lives in `checkpoints/<id>/` with its `manifest.json`, and its evaluation video in `evals/eval_<id>.mp4`.
+`<id>` is the env id, or `<env_id>-<variant>` when one env has several published policies (as in
+`checkpoints/myoMimicFullbody-v0-walking_medium06/`). Files published for 3.1 in separate top-level folders
+(`onnx/`, `directional/`, `supermimic/`) move into this structure in 3.2; the `v3.1` / `v3.1.0` tags keep the 3.1
+paths for installs of that release.

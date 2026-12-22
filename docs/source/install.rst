@@ -3,6 +3,8 @@ Installation
 
 Python 3.11+ is recommended (Python 3.10–3.14 is supported; the GPU ``[mjlab]`` extra needs Python ≤3.13).
 
+MyoSuite requires MuJoCo 3.11 or newer. Supported platforms are Linux (x86_64 and AArch64), Windows (x86_64), and macOS on Apple Silicon. Use a native ARM64 Python interpreter on macOS. Intel macOS support ends with this release because MuJoCo 3.11 publishes macOS wheels for ARM64.
+
 Security updates
 ~~~~~~~~~~~~~~~~
 
@@ -53,26 +55,22 @@ From source
 MuJoCo 4 (CPU backend)
 ~~~~~~~~~~~~~~~~~~~~~~
 
-MyoSuite runs its CPU backend on MuJoCo 4.0 and 4.1 (Python 3.11+, not on Intel Macs). A plain
-install still resolves MuJoCo 3: ``myo-sim`` 0.2.5 declares ``mujoco<4``. To use MuJoCo 4 with
-these models, override that requirement:
+MyoSuite runs its CPU backend on MuJoCo 3.11 to 4.2. MuJoCo 4 needs Python 3.11 or newer. To stay on
+MuJoCo 3, which the published baselines were trained on:
 
 .. code-block:: bash
 
-   echo "mujoco==4.1.0" > mujoco_override.txt
-   uv pip install myosuite --override mujoco_override.txt
-   # pip: install MuJoCo afterwards; pip reports the myo-sim conflict and installs it anyway
-   pip install myosuite && pip install "mujoco==4.1.0"
+   pip install myosuite "mujoco<4"
 
 mjlab and MJX keep MuJoCo 3. MuJoCo 4 moves some muscle paths and contacts, so several envs do not
 replay their MuJoCo 3 trajectories and some baselines score differently; see *Compatibility notes
-for MuJoCo 4* in ``docs/baseline_checkpoints.md``. CI tests 4.0.1 and 4.1.0 this way
-(``.github/workflows/mujoco4.yml``).
+for MuJoCo 4* in ``docs/baseline_checkpoints.md``. CI tests 4.0.1, 4.1.0
+and 4.2.0 (``.github/workflows/mujoco4.yml``).
 
 GPU training (mjlab)
 ~~~~~~~~~~~~~~~~~~~~
 
-An NVIDIA GPU on Linux (tested) or Windows; on macOS mjlab runs on the CPU only. The torch and Warp wheels on PyPI are built for the newest CUDA; on an
+An NVIDIA GPU on Linux (tested) or Windows; on Apple Silicon Macs mjlab runs on the CPU only. The torch and Warp wheels on PyPI are built for the newest CUDA; on an
 older driver they install but cannot use the GPU. `uv <https://docs.astral.sh/uv/>`_ picks the torch
 build that matches your driver:
 
@@ -89,7 +87,7 @@ On a CUDA 12 driver, also install the CUDA 12 build of Warp from its
 
 Musculoskeletal models ship in the ``myo-sim`` pip package; the few MPL, YCB and
 furniture assets MyoSuite uses are bundled in the package. No git submodule checkout is required.
-A source install uses the ``myo-sim`` range in ``pyproject.toml`` (0.2.5 or a later 0.2.x patch release).
+A source install uses the ``myo-sim`` range in ``pyproject.toml`` (0.3.x).
 
 Verify
 ~~~~~~

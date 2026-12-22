@@ -8,6 +8,8 @@ Changes since **v3.1.0** (2026-11-11).
 
 ### Added
 
+* **Mixtures of policy snapshots:** `myosuite.utils.policy_mixture` selects snapshots over the last part of a run and runs one per episode. `scripts/eval_mjlab_policy.py --mixture N` evaluates such a mixture; `scripts/train_sb3.py --snapshot-freq N` saves snapshots with SB3's `CheckpointCallback` to a folder that must be new or empty, and `find_vec_normalize` finds a snapshot's own normaliser.
+* **Site orientation and angular velocity in `EnvAccessor`:** `site_xmat(site_ids)` (rotation matrices, the site's axes as columns) and `site_ang_vel(site_ids)` (the site's body's angular velocity in the world frame, the rotational part of `cvel`, as mjlab's `site_ang_vel_w`) on the CPU, mjlab and MJX accessors, so a term can read a head's direction and turning rate.
 * **Subject-specific muscle strength facade (`myosuite.core.muscle_strength`):** delegates native active/passive muscle force scaling (`scale_muscle_strength`, `scale_muscle_strength_spec`) and isometric maximal voluntary torque probing & bounded strength calibration (`MaxTorqueMeasurement`, `StrengthCalibration`, `strength_factor_from_body_mass`, `max_torque_terms`, `calibrate_muscle_strength`) lazily to `myo_sim.physics.muscle_strength` (`MyoHub/myo_sim#186`, `MyoHub/myo_sim#195`), while keeping legacy gain-only sarcopenia (`apply_sarcopenia_to_model`) available without `myo_sim.physics.muscle_strength` ([#649]).
 * **Inverse kinematics and marker retargeting:** `myosuite.physics.inverse_kinematics.solve_ik(model, targets)` (implemented in `myosuite.biomechanics.inverse_kinematics`) returns the `qpos` that places one or more sites at target positions and/or `wxyz` orientations on any `MjModel`. It iterates the differential IK of [mink](https://github.com/kevinzakka/mink), now a core dependency: each step is a quadratic program on MuJoCo's analytic Jacobians, applied with `mj_integratePos` (ball and free joints included). Hinge and slide joints stay within `jnt_range` and equality-coupled joints stay tied; a joint that follows another through a joint equality is set by its coupling, not its range, since MyoLeg's knee couplings leave their followers' ranges. `joints=` restricts which joints move, and unreachable targets raise `IKError` (`strict=False` returns the closest pose). It replaces `qpos_from_site_pose`, which still works but emits a `DeprecationWarning`. `myosuite.core.retargeting.retarget(model, markers)` fits a `.trc` or `.c3d` file (`.c3d` needs the new `capture` extra, `ezc3d`) or marker arrays frame by frame and returns a `MotionClip`; its new `metadata` field holds the per-frame marker error and sole height. Markers named like sites need no map, NaN samples are skipped, and a free-root clip is shifted so its sole touches the ground. Tutorial 3.2 uses `solve_ik` and shows mink's realtime IK, using mink's `daqp` QP backend alongside the MyoChallenge 2025 IK demos. New tutorial 3.7 retargets a two-link arm.
 * Configurable preprocessing workers and an opt-in validated NumPy disk cache for
@@ -40,6 +42,8 @@ Changes since **v3.1.0** (2026-11-11).
   and silently cut to its first half; other mismatches failed at the first step. It now raises at load.
 * `scripts/eval_mjlab_policy.py --stochastic` on the CPU backend draws the action noise from a generator seeded with
   `--seed` (`RslRlPolicy.seed`), so the run is reproducible; torch's global RNG is left alone.
+* `scripts/train_sb3.py` without `--normalize` removes the `<out>_vecnormalize.pkl` of the run it overwrites. The
+  loader applied those statistics to the new policy.
 
 ### Changed
 
@@ -47,14 +51,18 @@ Changes since **v3.1.0** (2026-11-11).
   `pipy_release.yml`), Read the Docs and `uv` setup examples now pin to Python 3.11 instead of 3.10. Package metadata
   keeps `requires-python = ">=3.10"` (tested on Linux CI) until the MuJoCo 4 transition, and the full CI matrix adds
   Python 3.15 on Linux for the ONNX-free native CPU path.
-* **MuJoCo 4.0 and 4.1 are allowed for the CPU backend ([#972]).** The core dependency is `mujoco<4.2` (Intel Macs
-  keep `<4`: MuJoCo 4 has no Intel macOS wheels), and `myo-sim>=0.2.5,<0.3` accepts patch releases. `myo-sim` 0.2.5
-  still declares `mujoco<4`, so MuJoCo 4 needs an install override for now (*MuJoCo 4* in the install guide); CI
-  tests 4.0.1 and 4.1.0 that way (`mujoco4.yml`). Python 3.10 and the `mjx` extra stay on MuJoCo 3, and so does
-  mjlab (installed below Python 3.14), since released mjlab (1.4-1.6) pins MuJoCo 3. On MuJoCo 4, the new side-site
-  rule changes some muscle paths of the current `myo_sim` models, and contact-rich episodes (heightfield terrain,
-  hand-object) drift, so several registered envs do not replay their MuJoCo 3 trajectories; see *Compatibility notes
-  for MuJoCo 4* in `docs/baseline_checkpoints.md`.
+* **MuJoCo 4.0 to 4.2 are allowed for the CPU backend, with `myo-sim` 0.3 ([#972]).** Python 3.10, the `mjx` extra and
+  mjlab stay on MuJoCo 3. A plain install on Python 3.11 or newer now resolves MuJoCo 4; add `"mujoco<4"` to stay on
+  MuJoCo 3. Some shoulder and elbow muscle paths differ in rare postures, and contact-rich episodes (rough terrain,
+  hand and object) drift, so several envs do not replay their MuJoCo 3 trajectories; see *Compatibility notes for
+  MuJoCo 4* in `docs/baseline_checkpoints.md`.
+* **MuJoCo 3.11 or newer is required ([#928]).** Before 3.11, reading a tendon wrap's `target` or `sidesite` on a copied
+  `MjSpec` crashed the interpreter (google-deepmind/mujoco#3406), and every recipe spec is a copy by the time its
+  `edit_fn` runs. The `mjlab` extra requires mjlab 1.6, since 1.4 and 1.5 pin MuJoCo 3.8 and 3.10. `uv.lock` moves
+  from MuJoCo 3.8.1 and mjlab 1.4.0 to MuJoCo 3.11.0 and mjlab 1.6.1, which CI already installs; re-run `uv sync`.
+  mink 1.3 or newer is now required on every Python version, because its MuJoCo 3.10 floor no longer conflicts with
+  mjlab; below Python 3.14 the lock moves from mink 1.1.0 to 1.3.0. Intel macOS support ends with this release.
+  MuJoCo 3.11 publishes macOS wheels for Apple Silicon.
 
 ### Fixed
 
@@ -434,6 +442,7 @@ Changes since **v3.1.0** (2026-11-11).
 [#808]: https://github.com/MyoHub/myosuite/pull/808
 [#810]: https://github.com/MyoHub/myosuite/pull/810
 [#923]: https://github.com/MyoHub/myosuite/pull/923
+[#928]: https://github.com/MyoHub/myosuite/pull/928
 [#972]: https://github.com/MyoHub/myosuite/pull/972
 ## [3.1.0] - 2026-11-11
 

@@ -21,7 +21,9 @@ classifiers = [
     "Programming Language :: Python :: 3.13",
     "Programming Language :: Python :: 3.14",
     "Topic :: Scientific/Engineering :: Artificial Intelligence",
-    "Operating System :: OS Independent",
+    "Operating System :: MacOS",
+    "Operating System :: Microsoft :: Windows",
+    "Operating System :: POSIX :: Linux",
 ]
 dependencies = [
     "click>=8.3.3",
@@ -34,11 +36,11 @@ dependencies = [
     "scipy",
     "pandas",
     "osqp",
-    # MuJoCo 4.0 and 4.1 (Python >=3.11) run the CPU backend; Python 3.10, [mjx] and released
-    # mjlab (1.4-1.6, Python <3.14) resolve MuJoCo 3. MuJoCo 4 numerics: docs/baseline_checkpoints.md.
-    # mujoco-core 4.x has no Intel macOS wheels, only an sdist, so Intel Macs keep <4.
-    "mujoco<4.2; sys_platform != 'darwin' or platform_machine != 'x86_64'",
-    "mujoco<4; sys_platform == 'darwin' and platform_machine == 'x86_64'",
+    # MuJoCo 4 (4.0-4.2, Python >=3.11) runs the CPU backend; Python 3.10, [mjx] and released
+    # mjlab (Python <3.14) resolve MuJoCo 3. MuJoCo 4 numerics: docs/baseline_checkpoints.md.
+    # 3.11 fixes a crash when reading tendon wrap targets on copied specs
+    # (google-deepmind/mujoco#3406); every recipe spec is a copy.
+    "mujoco>=3.11,<4.3",
     # Patched Pillow wheels require Python >=3.11; 3.10 retains known advisories.
     "Pillow>=13.0.0; python_version >= '3.11'",
     "Pillow>=12.3.0,<13; python_version < '3.11'",
@@ -47,9 +49,8 @@ dependencies = [
     "colorednoise>=2.2.0",
     "packaging",
     "ml-collections>=0.1.1",
-    # Any 0.2.x patch release from 0.2.5 on. 0.2.5 declares mujoco<4, so MuJoCo 4 needs an
-    # install override until a patch release widens that range (docs/source/install.rst).
-    "myo-sim>=0.2.5,<0.3",
+    # 0.3.0 is the first release that allows MuJoCo 4.
+    "myo-sim>=0.3.0,<0.4",
     # onnxruntime <=1.23.2 is the last line shipping cp310 wheels and >=1.24.1 the
     # first shipping cp314, so no single version spans 3.10-3.14; split by marker.
     "onnxruntime<1.21; python_version < '3.14'",
@@ -61,10 +62,9 @@ dependencies = [
     # site-packages/mujoco/ over MuJoCo 3 whenever 3.x is resolved (see above).
     "mjviser>=0.0.14,<0.0.17",
     "loop-rate-limiters>=1.2.0",
-    # solve_ik runs on mink. mink>=1.3.0, needed on 3.14 (the first release without its
-    # own <3.14 cap), also raises mink's mujoco floor, so older interpreters take any 1.x.
-    "mink>=1.0.0; python_version < '3.14'",
-    "mink>=1.3.0; python_version >= '3.14'",
+    # solve_ik runs on mink. 1.3.0 is the first release without a <3.14 cap; its
+    # mujoco>=3.10 floor is below the core MuJoCo floor.
+    "mink>=1.3.0",
     # Core registered envs (myoFullBodyDirectional-v0, ChaseTagFBVs) download
     # reference gait clips at runtime via hf_hub_download -- not gated behind
     # the [musclemimic] extra since these envs are reachable via plain make_env.
@@ -92,9 +92,11 @@ examples = []
 # Read .c3d marker files in myosuite.core.retargeting.retarget.
 capture = ["ezc3d>=1.5"]
 mjlab = [
-    "torch>=2.13.0; python_version >= '3.10'",
-    "mjlab>=1.4.0; python_version >= '3.10' and python_version < '3.14'",
-    "mujoco-warp>=3.7.0,<4; python_version >= '3.10' and python_version < '3.14'",
+    # mjlab 1.6.1 decorates functions with torch.jit.script, which torch 2.16 removed.
+    "torch>=2.13.0,<2.16; python_version >= '3.10'",
+    # mjlab 1.6 pins MuJoCo 3.11, which meets the core floor.
+    "mjlab>=1.6.0; python_version >= '3.10' and python_version < '3.14'",
+    "mujoco-warp>=3.11.0,<4; python_version >= '3.10' and python_version < '3.14'",
     "warp-lang>=1.12.0; python_version >= '3.10'",
     # mjlab's own rsl_rl dependency (rsl-rl-lib) still passes the deprecated
     # wandb.Settings(start_method=...) kwarg; wandb>=0.29.0 rewrote Settings to
@@ -138,12 +140,10 @@ mjx = [
     "mediapy>=1.2.0; python_version >= '3.10' and sys_platform != 'win32'",
     "imageio>=2.31.0; python_version >= '3.10' and sys_platform != 'win32'",
     "wandb>=0.21.0; python_version >= '3.10' and sys_platform != 'win32'",
-	# Keep MJX on MuJoCo 3, as before the core range allowed 4.0: mujoco-mjx 3.x
-	# accepts any newer mujoco, and the MJX backend is not tested on MuJoCo 4.
-	"mujoco>=3.7,<4",
-	# mujoco-mjx 4 requires mujoco-core 4, which installs a second `mujoco` module
-	# over MuJoCo 3, so `mujoco.mjx` fails to import.
-	"mujoco-mjx>=3.7,<4",
+    # MJX stays on MuJoCo 3: mujoco-mjx 4 requires mujoco-core 4, which installs a second
+    # `mujoco` module over MuJoCo 3, so `mujoco.mjx` fails to import.
+    "mujoco>=3.11,<4",
+    "mujoco-mjx>=3.11,<4",
 ]
 # CUDA-enabled MJX stack for GPU.
 # Install with: uv sync --extra mjx-cuda
@@ -258,10 +258,12 @@ extend-exclude = ["tutorials"]
 "tutorials/**" = ["E402"]
 
 [tool.uv]
+# macOS uses native Apple Silicon wheels.
+environments = ["sys_platform != 'darwin' or platform_machine == 'arm64'"]
 # Floors for vulnerable transitive deps. The `[mjx]` extra still pins jax<0.5.3
 # while orbax-checkpoint wants jax>=0.6; MJX is opt-in and not part of `[dev]`.
 constraint-dependencies = [
-    "torch>=2.13.0",
+    "torch>=2.13.0,<2.16",
     "certifi>=2026.10.18",
     "cryptography>=48.0.1",
     "idna>=3.15",
