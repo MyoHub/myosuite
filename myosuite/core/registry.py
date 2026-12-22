@@ -24,7 +24,6 @@ from gymnasium.envs.registration import WrapperSpec, registry as _gym_registry
 
 from myosuite.core.config import EnvConfig, TaskConfig, check_control_step
 from myosuite.core.multi_agent_config import MultiAgentTaskConfig
-from myosuite.envs.muscle_stages import reject_personalisation_kwargs
 from myosuite.envs.wrappers import normalize_features
 
 if TYPE_CHECKING:
@@ -419,7 +418,7 @@ def make_env(
         ... )
         >>> env = make_env(cfg)  # CPU
         >>> envs = make_env(cfg, backend="mjlab", num_envs=4096)
-        >>> subject = make_env("myoLegWalk-v0", scales={"femur_r": 1.08}, total_mass=72)
+        >>> subject = make_env("myoLegWalk-v0", total_mass=72)
     """
     config = env_id if isinstance(env_id, EnvConfig) else EnvConfig(env_id=env_id)
     # A config edited after construction may hold classes or pairs: normalize again.
@@ -435,9 +434,6 @@ def make_env(
     if backend == "cpu":
         return _make_cpu(config, overrides)
     # CPU envs check this in ``MyoGymnasiumEnv.__new__``.
-    reject_personalisation_kwargs(
-        config.env_id, {**config.task_kwargs, **config.backend_options, **overrides}
-    )
     if backend == "mjx":
         return _make_mjx(config, overrides)
     elif backend == "mjlab":

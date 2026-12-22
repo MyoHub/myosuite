@@ -23,7 +23,6 @@ import gymnasium as gym
 import numpy as np
 
 from myosuite.envs.muscle_stages import (
-    reject_personalisation_kwargs,
     reject_removed_kwargs,
 )
 from myosuite.utils.path_utils import evaluate_success as _evaluate_success

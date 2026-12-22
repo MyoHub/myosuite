@@ -23,6 +23,13 @@ total_mass=...)`` builds a task for that subject, on the CPU and on mjlab.
 
     env = make_env("myoLegWalk-v0", scales={"femur_r": 1.08}, total_mass=72.0)
 
+.. note::
+
+   One factor for the whole body is the supported use. Different factors per segment or axis are
+   experimental: moment arms are not guaranteed to stay correct and can even change sign. Accuracy for a
+   measured person has not been shown, the arms have not been compared with OpenSim, and joint stiffness
+   and damping are not scaled.
+
 ``scale_model`` never changes the spec it is given. Joints, actuators, sites and
 tendons stay the same, so an env's observation and action spaces do not change.
 
