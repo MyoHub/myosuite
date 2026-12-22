@@ -36,12 +36,6 @@ The workflow creates the GitHub Release before publishing to PyPI. Check the pub
 Use a disposable environment. If a Conda environment named `test_myosuite` already exists, stop before running these commands. Run direct Python imports outside the source checkout. Confirm that Python and pip use the disposable environment. Stop on any error or version mismatch. A successful installation of the latest package alone does not verify the intended release.
 
 ```bash
-conda create --name test_myosuite python=3.11
-conda activate test_myosuite
-pip install myosuite
-python3 -c "import myosuite; print(f'MyoSuite version: {myosuite.__version__}')"
-pip install pytest
-python3 -m pytest -o addopts= --pyargs myosuite.tests.test_myo
-conda deactivate
-conda remove --name test_myosuite --all
+./.github/test_deploy.sh               # verifies PyPI myosuite==<version.py>
+./.github/test_deploy.sh dist/*.whl    # or verify the built wheel locally before upload
 ```

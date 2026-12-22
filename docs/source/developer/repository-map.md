@@ -2,6 +2,32 @@
 
 > **Source of truth priority:** code and tests → [AGENTS.md](https://github.com/MyoHub/myosuite/blob/dev/AGENTS.md) → this guide.
 
+## Package Boundaries
+
+`myosuite/tests/test_package_boundaries.py` checks the imports between the subpackages of `myosuite/`, and
+`myosuite/tests/test_package_discovery.py` checks that the wheel ships exactly these subpackages (never `tests/`).
+Runtime modules in `myosuite/` must not import `training`, `tools`, `scripts` or `myosuite.tests`.
+
+| Subpackage | May import (`myosuite.*`, at runtime) |
+|---|---|
+| `core/` | `core` |
+| `physics/` | `core`, `physics` |
+| `scenes/` | `core`, `scenes` |
+| `terms/` | `core`, `physics`, `terms` |
+| `biomechanics/` | `core`, `physics`, `biomechanics` |
+| `integrations/` | `core`, `terms`, `physics`, `biomechanics`, `utils`, `integrations` |
+| `envs/` | `core`, `scenes`, `terms`, `physics`, `biomechanics`, `integrations`, `utils`, `envs` |
+| `viz/` | `core`, `scenes`, `physics`, `biomechanics`, `envs`, `viz` |
+| `logger/` | `core`, `physics`, `logger` |
+| `utils/` | `core`, `terms`, `physics`, `biomechanics`, `envs`, `viz`, `utils` |
+
+Every subpackage may also import the package root (`myosuite/__init__.py`, `version.py`). Imports inside
+`if TYPE_CHECKING:` blocks are not counted. The imports that break these rules today are listed in
+`_LEGACY_CROSS_IMPORTS` in the test, one entry per importing file and imported module. Don't add to that list: a
+new import has to follow the table, and an entry whose import is gone must be removed, so a fixed import cannot
+come back. The table still has cycles (for example `envs` -> `utils` -> `envs`); it records today's layering rather
+than a strict hierarchy.
+
 ## Top-Level
 
 ```
@@ -27,12 +53,12 @@ tools/             # standalone data/perception CLIs with isolated dependencies 
 | `envs/myo/tasks/` | Task definitions organized by collection (`basic/`, `challenge/`, `mimic/`) |
 | `envs/myo/backends/` | `mjx/` (JAX) and `mjlab/` (Warp) execution backends |
 | `envs/myo/myoedits/` | Model-editing helpers and the registered edit variants |
-| `utils/` | Generic helpers — dict, xml, path, tensor, onnx export, plotting. No domain math. Checkpoint playback: `rslrl_policy.py`, `checkpoint_manifest.py`, `action_map.py` (action maps such as DynSyn: policy actions -> per-muscle actions, CPU wrapper, checkpoint reading) |
+| `utils/` | Generic helpers — dict, xml, path, tensor, onnx export, plotting, `env_check.py` (the single-env check shared by `TestEnvs` and the wheel smoke test). No domain math. Checkpoint playback: `rslrl_policy.py`, `checkpoint_manifest.py`, `action_map.py` (action maps such as DynSyn: policy actions -> per-muscle actions, CPU wrapper, checkpoint reading) |
 | `viz/` | Rendering and visualization; `blender_render.py` (USD export and Blender studio scene), `muscle_tubes.py` (volumetric muscle geometry) and `skin.py` (`.skn` body skin; bundled skin in `assets/`) |
 | `integrations/` | Third-party adapters only (musclemimic, capture); task-specific scenes, controllers and observations live with their task |
 | `logger/` | Rollout logging / grouped datasets |
 | `scenes/` | Scene assembly helpers |
-| `tests/` | Test suites (tiers 1–3, see pyproject markers); `tests/benchmarks/` holds the throughput benchmarks |
+| `tests/` | Test suites (tiers 1–3, see pyproject markers); `tests/benchmarks/` holds the throughput benchmarks. Not shipped in built wheels; `.github/smoke_wheel.py` checks an installed wheel instead |
 
 ## Task Layout (as it exists)
 
