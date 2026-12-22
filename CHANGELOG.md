@@ -445,8 +445,8 @@ Changes since **v3.1.0** (2026-11-11).
 [#808]: https://github.com/MyoHub/myosuite/pull/808
 [#810]: https://github.com/MyoHub/myosuite/pull/810
 [#923]: https://github.com/MyoHub/myosuite/pull/923
-[#935]: https://github.com/MyoHub/myosuite/pull/935
 [#928]: https://github.com/MyoHub/myosuite/pull/928
+[#935]: https://github.com/MyoHub/myosuite/pull/935
 ## [3.1.0] - 2026-11-11
 
 Changes since **v3.0.0** (2026-10-07). `git log v3.0.0..v3.1.0` has the full commit list.
