@@ -92,7 +92,16 @@ def buchanan_excitation(action: Any, xp: Any, shape_A: float = -2.0) -> Any:
     e = xp.clip(action, 0.0, 1.0)
     if abs(shape_A) < 1e-6:
         return e
-    return xp.clip(xp.expm1(shape_A * e) / math.expm1(shape_A), 0.0, 1.0)
+    dtype = None
+    if xp is np:
+        # NumPy's float32 expm1 differs by up to 1 ulp between math libraries.
+        # Evaluating in float64 and rounding back gives float32 commands the
+        # exactly rounded control.
+        e = np.asarray(e)
+        dtype = e.dtype if np.issubdtype(e.dtype, np.floating) else np.float64
+        e = e.astype(np.float64)
+    u = xp.clip(xp.expm1(shape_A * e) / math.expm1(shape_A), 0.0, 1.0)
+    return u if dtype is None else u.astype(dtype)[()]
 
 
 def inverse_buchanan_excitation(excitation: Any, xp: Any, shape_A: float = -2.0) -> Any:
