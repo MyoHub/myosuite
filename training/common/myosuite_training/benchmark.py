@@ -537,15 +537,31 @@ def results_table(out_dir: Path) -> str:
         One Markdown table row per backend, task and method, with mean ± std over seeds.
 
     Raises:
-        ValueError: If one row repeats a seed, its seeds differ in ``env_steps``,
+        ValueError: If neither summary nor folder names a seed; if a summary records a method,
+            env_id, backend or seed that differs from its path; if one row repeats a seed, its seeds differ in ``env_steps``,
             ``num_envs``, ``eval_episodes`` or Mimic clips, or only some of them report a
             metric; or if the methods of one backend and task differ in ``env_steps``.
     """
     groups: dict[tuple[str, str, str], list[dict[str, Any]]] = {}
     for path in sorted(Path(out_dir).glob("*/*/*_s*/summary.json")):
         summary = json.loads(path.read_text(encoding="utf-8"))
-        method = path.parent.name.rsplit("_s", 1)[0]
+        method, _, seed = path.parent.name.rpartition("_s")
+        if summary.get("seed") is None and not seed.isdigit():
+            raise ValueError(
+                f"{path}: neither the summary nor the folder names a seed, so it "
+                "cannot be counted as a run."
+            )
         key = (path.parents[2].name, path.parents[1].name, method)
+        for field, expected in zip(
+            ("backend", "env_id", "method", "seed"), (*key, seed), strict=True
+        ):
+            recorded = summary.get(field)
+            if field == "seed" and not expected.isdigit():
+                continue
+            if recorded is not None and str(recorded) != expected:
+                raise ValueError(
+                    f"{path}: records {field}={recorded!r}, but its path says {expected!r}."
+                )
         groups.setdefault(key, []).append(summary)
     budgets: dict[tuple[str, str], set[Any]] = {}
     for (backend, env_id, method), runs in groups.items():

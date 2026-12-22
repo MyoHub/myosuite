@@ -27,21 +27,25 @@ EVAL_TASK_KWARGS: dict[str, dict[str, Any]] = {
 }
 
 
-def make_eval_env(env_id: str) -> Any:
+def make_eval_env(env_id: str, task_kwargs: dict[str, Any] | None = None) -> Any:
     """Build the CPU environment used for evaluation episodes.
 
     Args:
         env_id: Registered CPU environment id.
+        task_kwargs: Task arguments the policy was trained with
+            (:attr:`VecEnvAdapter.task_kwargs`).
 
     Returns:
-        The environment, with :data:`EVAL_TASK_KWARGS` applied.
+        The environment, with :data:`EVAL_TASK_KWARGS` applied on top of ``task_kwargs``.
     """
     from myosuite import make_env
     from myosuite.core.config import EnvConfig
 
-    return make_env(
-        EnvConfig(env_id=env_id, task_kwargs=dict(EVAL_TASK_KWARGS.get(env_id, {})))
-    )
+    kwargs = dict(task_kwargs or {})
+    for key, value in EVAL_TASK_KWARGS.get(env_id, {}).items():
+        # ``overrides`` is itself a mapping: keep the training entries it does not replace
+        kwargs[key] = {**kwargs.get(key, {}), **value} if key == "overrides" else value
+    return make_env(EnvConfig(env_id=env_id, task_kwargs=kwargs))
 
 
 def evaluate_policy_cpu(
@@ -51,6 +55,7 @@ def evaluate_policy_cpu(
     episodes: int,
     seed: int,
     mimic_clips: int = 0,
+    task_kwargs: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Evaluate an ``obs -> env_action`` callable on fresh seeded CPU episodes.
 
@@ -66,6 +71,7 @@ def evaluate_policy_cpu(
         seed: Training seed the evaluation seeds derive from.
         mimic_clips: For ``myoMimic-v0``, also run the clip-tracking evaluation on
             this many clips (``-1``: all clips, ``0``: skip).
+        task_kwargs: Task arguments the policy was trained with.
 
     Returns:
         ``mean_return``, ``final_solved_rate``, ``any_step_solved_rate`` and
@@ -83,7 +89,7 @@ def evaluate_policy_cpu(
             "any_step_solved_rate": 0.0,
             "mean_episode_length": 0.0,
         }
-    env = make_eval_env(env_id)
+    env = make_eval_env(env_id, task_kwargs)
     returns: list[float] = []
     final_solved: list[float] = []
     any_solved: list[float] = []

@@ -1,0 +1,54 @@
+# Copyright (c) MyoSuite Authors. All rights reserved.
+#
+# This source code is licensed under the Apache 2 license found in the
+# LICENSE file in the root directory of this source tree.
+"""A non-default task must be evaluated and recorded as trained."""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+import pytest
+
+ELBOW = "myoElbowPose1D6MRandom-v0"
+
+
+@pytest.mark.tier2
+def test_task_kwargs_reach_evaluation_and_manifest(tmp_path: Path) -> None:
+    pytest.importorskip("torch")
+    from myosuite.utils.checkpoint_manifest import check_contract
+
+    from myosuite_training.adapters import VecEnvAdapter
+    from myosuite_training.artifacts import write_run_manifests
+    from myosuite_training.evaluation import make_eval_env
+
+    envs = VecEnvAdapter(ELBOW, backend="cpu", task_kwargs={"frame_skip": 5})
+    try:
+        kwargs, n_obs, n_act = envs.task_kwargs, envs.num_obs, envs.num_actions
+    finally:
+        envs.close()
+
+    trained = make_eval_env(ELBOW, kwargs)
+    default = make_eval_env(ELBOW)
+    try:
+        step_dt = trained.unwrapped.dt
+        assert step_dt == pytest.approx(default.unwrapped.dt / 2)
+    finally:
+        trained.close()
+        default.close()
+
+    path = write_run_manifests(
+        tmp_path,
+        ELBOW,
+        obs_dim=n_obs,
+        act_dim=n_act,
+        env_steps=1,
+        success_pct=None,
+        onnx_path=None,
+        has_cpu_env=True,
+        task_kwargs=kwargs,
+    )
+    assert json.loads(path.read_text())["contract"]["ctrl_dt"] == pytest.approx(step_dt)
+    with pytest.warns(UserWarning, match="contract"):
+        assert not check_contract(ELBOW, tmp_path)

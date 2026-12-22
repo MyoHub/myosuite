@@ -181,3 +181,60 @@ def test_entity_accessor_slices_entity_muscle_activations() -> None:
         fresh_acc = env_base.MjlabEntityAccessor(env, "arm")
         torch.testing.assert_close(fresh_acc.muscle_act(), all_act[:, [0, 2]])
     assert syncs.total == 0, syncs.report()
+
+
+def test_backend_root_resolvers_handle_multiplexed_path(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """mjlab and mjx root resolvers must fall back to the myosuite package dir when
+    epath.resource_path returns a non-PathLike MultiplexedPath."""
+    import sys
+    import types
+
+    class _FakeMultiplexedPath:
+        """Mimics importlib.resources.readers.MultiplexedPath (no __fspath__)."""
+
+    fake_epath = types.ModuleType("etils.epath")
+    fake_epath.resource_path = lambda _pkg: _FakeMultiplexedPath()  # type: ignore[attr-defined]
+    fake_epath.Path = Path  # type: ignore[attr-defined]
+    fake_etils = types.ModuleType("etils")
+    fake_etils.epath = fake_epath  # type: ignore[attr-defined]
+    monkeypatch.setitem(sys.modules, "etils", fake_etils)
+    monkeypatch.setitem(sys.modules, "etils.epath", fake_epath)
+
+    expected_pkg_root = (_REPO_ROOT / "myosuite").resolve()
+    assert (expected_pkg_root / "__init__.py").is_file()
+
+    mjlab_file = _MJLAB_DIR / "register_mjlab_tasks.py"
+    mjlab_tree = ast.parse(mjlab_file.read_text(encoding="utf-8"))
+    fn_node = next(
+        n
+        for n in mjlab_tree.body
+        if isinstance(n, ast.FunctionDef) and n.name == "_resolve_model_root"
+    )
+    ns_mjlab: dict[str, object] = {"Path": Path, "__file__": str(mjlab_file)}
+    exec(
+        compile(ast.Module(body=[fn_node], type_ignores=[]), str(mjlab_file), "exec"),
+        ns_mjlab,
+    )
+    resolved_mjlab = ns_mjlab["_resolve_model_root"]()  # type: ignore[operator]
+    assert Path(resolved_mjlab).resolve() == expected_pkg_root
+
+    mjx_file = _MJX_DIR / "__init__.py"
+    mjx_tree = ast.parse(mjx_file.read_text(encoding="utf-8"))
+    mjx_fn = next(
+        n
+        for n in mjx_tree.body
+        if isinstance(n, ast.FunctionDef) and n.name == "_resolve_myosuite_root"
+    )
+    ns_mjx: dict[str, object] = {
+        "Path": Path,
+        "epath": fake_epath,
+        "__file__": str(mjx_file),
+    }
+    exec(
+        compile(ast.Module(body=[mjx_fn], type_ignores=[]), str(mjx_file), "exec"),
+        ns_mjx,
+    )
+    resolved_mjx = ns_mjx["_resolve_myosuite_root"]()  # type: ignore[operator]
+    assert Path(resolved_mjx).resolve() == expected_pkg_root
