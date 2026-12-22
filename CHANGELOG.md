@@ -47,6 +47,15 @@ Changes since **v3.1.0** (2026-11-11).
 
 ### Changed
 
+* **Static optimization solves each frame through its dual instead of with OSQP.** The dual has one variable per
+  independent dof (31 on the full body, where OSQP handled 493 variables), and Newton steps reach the exact optimum
+  in a few iterations. On a recorded walk a frame takes 1.6 ms instead of 57 ms on the full body (354 muscles) and
+  0.5 ms instead of 8.9 ms on myoLeg; `computed_muscle_control` and `static_optimization_bands` gain with it. The
+  optimization problem is unchanged. On that walk the activations are within 1e-11 of an exact active-set solver
+  (OSQP: 1.5e-4). Frames that OSQP left at its iteration limit now converge, so `static_optimization_bands` no longer
+  stops on them. `StaticOptimizationConfig.tolerance` is now the largest error of a dof's force balance relative to
+  its reserve optimal force and `max_iter` counts Newton iterations (default 100, was 20000). `iterations` and the
+  residuals of a result are the new solver's, and the messages for unsolved frames no longer name OSQP.
 * **Python 3.11 default across CI, docs and install guides ([#808]).** Workflows (`python-app.yml`, `docs.yml`,
   `pipy_release.yml`), Read the Docs and `uv` setup examples now pin to Python 3.11 instead of 3.10. Package metadata
   keeps `requires-python = ">=3.10"` (tested on Linux CI) until the MuJoCo 4 transition, and the full CI matrix adds

@@ -26,9 +26,9 @@ relative to the muscles spanning the dof, so by default each dof's optimal force
 is a fixed fraction (``reserve_fraction``) of that dof's peak actuator torque: 1-4 N m
 at MyoLeg's hip, knee and ankle (OpenSim's usual reserves are 1 N m) and about
 5 mN m at MyoHand's fingertips. A fixed value cannot serve both: 1 N m carries
-most of a hand motion's load, and 1 mN m makes the QP too ill-conditioned for
-OSQP. Reserves that still carry a large share mark frames the muscles cannot
-produce: activations at their bounds, poses outside the joint ranges, a weak model.
+most of a hand motion's load. Reserves that still carry a large share mark frames
+the muscles cannot produce: activations at their bounds, poses outside the joint
+ranges, a weak model.
 
 With ``contact_forces=True`` the optimization also estimates ground reactions
 for motions without force plates: ``+ J_c^T f`` with ``f >= 0`` on the edges of
@@ -39,8 +39,11 @@ jump as a foot lands or lifts off. Residuals are then penalised too, so contacts
 carry what they can and residuals flag what they cannot (pulling, too little
 friction, a missed contact).
 
-:class:`StaticOptimizer` solves one frame at a time and keeps its QP (OSQP)
-warm, so the same code serves offline clips and a live stream::
+Each frame's QP is solved through its dual, which has one variable per independent
+dof however many muscles there are, by damped Newton steps on a convex, piecewise
+quadratic function. :class:`StaticOptimizer` solves one frame at a time from the
+previous frame's multipliers, so the same code serves offline clips and a live
+stream::
 
     so = StaticOptimizer(model)
     frame = so.solve(qpos, qvel, qacc)  # one state
@@ -56,20 +59,15 @@ import copy
 import warnings
 from collections import Counter
 from dataclasses import dataclass, fields, replace
-from typing import Any, Literal, get_args
+from typing import Literal, NamedTuple, get_args
 
 import mujoco
 import numpy as np
-import osqp
-from scipy import sparse
+from scipy import linalg, optimize
 
 from myosuite.core.muscle_conditions import _peak_force
 from myosuite.biomechanics.inverse_dynamics import required_qfrc
 
-# Constraint forces are optimised in units of this force [N m or N].
-_CONSTRAINT_SCALE = 100.0
-# Cost of a unit constraint force: regularises without biasing the activations.
-_CONSTRAINT_WEIGHT = 1e-8
 _CONTACT_ROWS = (
     mujoco.mjtConstraint.mjCNSTR_CONTACT_FRICTIONLESS,
     mujoco.mjtConstraint.mjCNSTR_CONTACT_PYRAMIDAL,
@@ -78,11 +76,11 @@ OnFailure = Literal["warn", "raise", "nan"]
 
 
 class StaticOptimizationWarning(UserWarning):
-    """OSQP did not solve some frames of a static optimization."""
+    """Some frames of a static optimization did not converge."""
 
 
 class StaticOptimizationError(RuntimeError):
-    """OSQP did not solve a frame of a static optimization (``on_failure="raise"``)."""
+    """A frame of a static optimization did not converge (``on_failure="raise"``)."""
 
 
 @dataclass(frozen=True)
@@ -100,8 +98,11 @@ class StaticOptimizationConfig:
             isometric forces or actuator forces at full control ``F``); dofs no
             actuator spans get 1 N m (or N).
         min_activation: Lower bound of muscle activations.
-        tolerance: OSQP's absolute and relative tolerance.
-        max_iter: OSQP's iteration limit per frame.
+        tolerance: Largest error of a dof's force balance at which a frame counts as
+            solved, relative to the dof's reserve optimal force. The Newton step that
+            finds the active bounds is exact, so solved frames usually lie at rounding
+            error whatever the value.
+        max_iter: Newton iterations per frame; a few are typical.
         contact_forces: Estimate contact forces with world-fixed bodies.
         contact_distance: Gap up to which a contact can push [m]. It must cover
             the error of the clip's foot heights: 1 cm suits clips solved on this
@@ -116,7 +117,7 @@ class StaticOptimizationConfig:
         residual_optimal_force: Optimal force of the free-joint residuals when
             contacts are estimated [N or N m]; ``None`` is a tenth of the body
             weight. Without contacts residuals are not penalised.
-        on_failure: What to do with a frame OSQP did not solve (any status but
+        on_failure: What to do with a frame that did not converge (any status but
             ``"solved"``, e.g. ``"maximum iterations reached"``): ``"warn"``
             keeps its unconverged solution and warns
             (:func:`static_optimization` once per clip, with the failed frame
@@ -129,7 +130,7 @@ class StaticOptimizationConfig:
     reserve_fraction: float = 0.005
     min_activation: float = 0.0
     tolerance: float = 1e-7
-    max_iter: int = 20000
+    max_iter: int = 100
     contact_forces: bool = False
     contact_distance: float = 0.01
     contact_optimal_force: float | None = None
@@ -151,10 +152,12 @@ class StaticOptimizationResult:
             and contacts.
         joint_torque: ``(..., nv)`` inverse dynamics ``tau``, the sum of the actuator,
             reserve and constraint generalized forces.
-        status: ``(...)`` OSQP status, ``"solved"`` when converged.
-        iterations: ``(...)`` OSQP iteration count.
-        primal_residual: ``(...)`` OSQP primal residual of the QP.
-        dual_residual: ``(...)`` OSQP dual residual of the QP.
+        status: ``(...)`` ``"solved"`` when converged, ``"solved inaccurate"`` within
+            ten times the tolerance, else the reason.
+        iterations: ``(...)`` Newton iterations.
+        primal_residual: ``(...)`` largest error of the force balance [N or N m].
+        dual_residual: ``(...)`` 0: activations, reserves and contact forces are the
+            exact minimisers for the multipliers of every iterate.
         contact_force: ``(..., nbody, 3)`` world-frame contact force on each body
             (zero without ``contact_forces``); body 0 holds the reaction on the world.
         contact_qfrc: ``(..., nv)`` generalized force of those contact forces, the
@@ -174,27 +177,69 @@ class StaticOptimizationResult:
     dual_residual: np.ndarray
 
 
-def _near_optimal(
-    matrix: sparse.csc_matrix,
+class _Solution(NamedTuple):
+    """Solution of one frame's QP (:meth:`StaticOptimizer._solve_qp`)."""
+
+    x: np.ndarray
+    reserve: np.ndarray
+    constraint_force: np.ndarray
+    status: str
+    iterations: int
+    primal_residual: float
+
+
+def _solve_dual(
+    columns: np.ndarray,
+    target: np.ndarray,
+    metric: np.ndarray,
     lower: np.ndarray,
     upper: np.ndarray,
-    weight: np.ndarray,
-    primal: np.ndarray,
-    dual: np.ndarray,
+    y: np.ndarray,
     tolerance: float,
-) -> bool:
-    """Check the previous solution against the rebuilt QP's absolute tolerance."""
-    if not (np.isfinite(primal).all() and np.isfinite(dual).all()):
-        return False
-    activity = matrix @ primal
-    active = np.abs(dual) > tolerance
-    bounds = np.where(dual[active] > 0, upper[active], lower[active])
-    return bool(
-        np.all(activity >= lower - tolerance)
-        and np.all(activity <= upper + tolerance)
-        and np.all(np.abs(activity[active] - bounds) <= tolerance)
-        and np.all(np.abs(2.0 * weight * primal + matrix.T @ dual) <= tolerance)
-    )
+    max_iter: int,
+) -> tuple[np.ndarray, np.ndarray, np.ndarray, int]:
+    """Minimise ``|x|^2 + s^T metric s`` s.t. ``columns^T x + metric s = target`` and bounds on ``x``.
+
+    For multipliers ``y`` the minimisers are ``x = clip(columns y / 2, lower, upper)``
+    and ``s = y / 2``. That leaves a convex, piecewise quadratic function of ``y``
+    whose gradient is the error of the constraint, minimised by Newton steps with an
+    exact line search. A step is exact once it starts with the active bounds.
+
+    Args:
+        columns: ``(n, k)`` contribution of each unknown to each row.
+        target: ``(k,)`` right-hand side.
+        metric: ``(k, k)`` positive semidefinite weight of the slack ``s``.
+        lower: ``(n,)`` lower bounds.
+        upper: ``(n,)`` upper bounds.
+        y: ``(k,)`` start.
+        tolerance: Largest accepted error of a row.
+        max_iter: Iteration limit.
+
+    Returns:
+        ``(x, y, error, iterations)``.
+    """
+    # Keeps the Hessian invertible for a row without slack whose unknowns are all at a bound.
+    curvature = metric + 1e-12 * np.eye(len(y))
+    iteration = 0
+    while True:
+        free, slack = 0.5 * (columns @ y), 0.5 * (metric @ y)
+        x = np.minimum(np.maximum(free, lower), upper)
+        error = x @ columns + slack - target
+        if iteration == max_iter or np.abs(error).max(initial=0.0) <= tolerance:
+            return x, y, error, iteration
+        iteration += 1
+        inside = columns[(free >= lower) & (free <= upper)]
+        step = np.linalg.solve(-0.5 * (inside.T @ inside + curvature), error)
+        change = 0.5 * (columns @ step)
+        constant, linear = (slack - target) @ step, 0.5 * (step @ metric @ step)
+
+        def slope(size: float) -> float:
+            moved = np.minimum(np.maximum(free + size * change, lower), upper)
+            return 2.0 * (moved @ change) + constant + size * linear
+
+        start, end = slope(0.0), slope(1.0)
+        overshoots = start < 0.0 and end > -0.1 * start
+        y = y + (optimize.brentq(slope, 0.0, 1.0) if overshoots else 1.0) * step
 
 
 class StaticOptimizer:
@@ -306,15 +351,14 @@ class StaticOptimizer:
                 np.asarray(cfg.reserve_optimal_force, dtype=np.float64), (m.nv,)
             ).copy()
         # Without contacts, free-joint residuals are fixed by their rows (no actuator
-        # acts on a free root); leaving them out of the cost keeps the large ground
-        # reaction from swamping the solver's relative tolerance.
-        self._reserve_weight = np.ones(m.nv)
+        # acts on a free root) and left out of the cost.
+        penalised = np.ones(m.nv, dtype=bool)
         for j in np.flatnonzero(m.jnt_type == mujoco.mjtJoint.mjJNT_FREE):
             root = slice(m.jnt_dofadr[j], m.jnt_dofadr[j] + 6)
             if cfg.contact_forces:
                 self._optimal_force[root] = residual
             else:
-                self._reserve_weight[root] = 0.0
+                penalised[root] = False
         # The settings as solved, with the model-derived defaults filled in.
         self.config = replace(
             cfg,
@@ -322,9 +366,12 @@ class StaticOptimizer:
             contact_optimal_force=self._contact_force,
             residual_optimal_force=residual,
         )
-        self._solver: osqp.OSQP | None = None
-        self._pattern: np.ndarray | None = None
-        self._warm_start: tuple[np.ndarray, np.ndarray] | None = None
+        self._dofs, self._unpenalised = np.flatnonzero(penalised), ~penalised
+        # Rows are solved in units of the reserves; a zero reserve is a hard constraint.
+        force = self._optimal_force[self._dofs]
+        self._scale = np.where(force != 0.0, force, 1.0)
+        self._soft = force != 0.0
+        self._multiplier = np.zeros(len(self._dofs))
 
     def peak_actuator_qfrc(self) -> np.ndarray:
         """Per dof, ``sum_i |R_ij| F_i`` at ``qpos0`` and rest [N m or N].
@@ -361,53 +408,84 @@ class StaticOptimizer:
         return d.actuator_force.copy()
 
     def _solve_qp(
-        self, A: np.ndarray, lower: np.ndarray, upper: np.ndarray, weight: np.ndarray
-    ) -> tuple[np.ndarray | None, Any]:
-        """Minimise the cost subject to ``lower <= A x <= upper``, warm-started.
+        self,
+        unit_force: np.ndarray,
+        coupling: np.ndarray,
+        load: np.ndarray,
+        lower: np.ndarray,
+        upper: np.ndarray,
+    ) -> _Solution:
+        """Minimise ``|x|^2 + sum((r / F_opt)^2)`` s.t. ``unit_force^T x + r + coupling^T lam = load``.
 
-        OSQP's matrix keeps the union of all sparsity patterns seen so far, so most
-        frames only update values. A rebuild can reuse converged primal and
-        dual values if they still approximately satisfy the new problem.
+        The coupling forces ``lam`` are free, so the balance has to hold only in the
+        null space of ``coupling``. Dofs whose reserve is not penalised take what is
+        left and drop out. Each other dof is in units of its reserve's optimal force,
+        which bounds the dual's curvature from below however small the reserves are.
+        Starts from the previous frame's multipliers.
+
+        Args:
+            unit_force: ``(n, nv)`` generalized force of each unknown at one.
+            coupling: ``(e, nv)`` Jacobian of the equality constraints.
+            load: ``(nv,)`` generalized force to balance.
+            lower: ``(n,)`` lower bounds of ``x``.
+            upper: ``(n,)`` upper bounds of ``x``.
+
+        Returns:
+            The unknowns, generalized forces and diagnostics.
         """
-        pattern = A != 0
-        previous_pattern = self._pattern
-        same_shape = previous_pattern is not None and previous_pattern.shape == A.shape
-        if same_shape and not (pattern & ~previous_pattern).any():
-            self._solver.update(Ax=A.T[previous_pattern.T], l=lower, u=upper)
-        else:
-            if same_shape:
-                pattern |= previous_pattern
-            cols, rows = np.nonzero(pattern.T)
-            indptr = np.r_[0, np.cumsum(np.bincount(cols, minlength=A.shape[1]))]
-            A_csc = sparse.csc_matrix((A[rows, cols], rows, indptr), shape=A.shape)
-            solver = osqp.OSQP()
-            solver.setup(
-                sparse.diags(2.0 * weight, format="csc"),
-                np.zeros(A.shape[1]),
-                A_csc,
-                lower,
-                upper,
-                verbose=False,
-                eps_abs=self.config.tolerance,
-                eps_rel=self.config.tolerance,
-                max_iter=self.config.max_iter,
-                polishing=True,
-                warm_starting=True,
+        dofs, scale = self._dofs, self._scale
+        columns, target = unit_force[:, dofs] / scale, load[dofs] / scale
+        if not (np.isfinite(target).all() and np.isfinite(columns).all()):
+            nan = np.full(len(load), np.nan)
+            return _Solution(
+                np.full(len(lower), np.nan), nan, nan, "not finite", 0, np.nan
             )
-            if same_shape and self._warm_start is not None:
-                primal, dual = self._warm_start
-                if _near_optimal(
-                    A_csc, lower, upper, weight, primal, dual, self.config.tolerance
-                ):
-                    solver.warm_start(x=primal, y=dual)
-            self._solver, self._pattern = solver, pattern
-        res = self._solver.solve(raise_error=False)
-        self._warm_start = (
-            (res.x, res.y)
-            if res.info.status == "solved" and res.x is not None and res.y is not None
-            else None
+        rank, null = 0, np.eye(len(dofs))
+        if len(coupling):
+            basis, triangle, pivot = linalg.qr(
+                (coupling[:, dofs] / scale).T, pivoting=True, check_finite=False
+            )
+            diagonal = np.abs(triangle.diagonal())
+            rank = int((diagonal > 1e-10 * diagonal[0]).sum()) if len(diagonal) else 0
+            null = basis[:, rank:]
+        # An error of 1e-13 of the load is rounding, however small the reserves are.
+        tolerance = max(
+            self.config.tolerance, 1e-13 * float(np.abs(target).max(initial=0.0))
         )
-        return res.x, res.info
+        x, y, error, iterations = _solve_dual(
+            columns @ null,
+            null.T @ target,
+            (null.T * self._soft) @ null,
+            lower,
+            upper,
+            null.T @ self._multiplier,
+            tolerance,
+            self.config.max_iter,
+        )
+        worst = np.abs(error).max(initial=0.0)
+        status = "maximum iterations reached"
+        if worst <= 10.0 * tolerance:
+            status = "solved" if worst <= tolerance else "solved inaccurate"
+        multiplier = null @ y
+        self._multiplier = multiplier if status == "solved" else np.zeros(len(dofs))
+
+        reserve = np.zeros(len(load))
+        reserve[dofs] = 0.5 * self._optimal_force[dofs] * multiplier
+        balance = load - x @ unit_force
+        lam = np.zeros(len(coupling))
+        if rank:
+            rest = basis[:, :rank].T @ ((balance - reserve)[dofs] / scale)
+            lam[pivot[:rank]] = np.linalg.solve(triangle[:rank, :rank], rest)
+        constraint_force = lam @ coupling
+        reserve[self._unpenalised] = (balance - constraint_force)[self._unpenalised]
+        return _Solution(
+            x,
+            reserve,
+            constraint_force,
+            status,
+            iterations,
+            float(np.abs(balance - reserve - constraint_force).max(initial=0.0)),
+        )
 
     def solve(
         self,
@@ -436,11 +514,11 @@ class StaticOptimizer:
             The solution of this frame.
 
         Raises:
-            StaticOptimizationError: If OSQP did not solve it and
+            StaticOptimizationError: If it did not converge and
                 ``on_failure="raise"``.
 
         Warns:
-            StaticOptimizationWarning: If OSQP did not solve it and
+            StaticOptimizationWarning: If it did not converge and
                 ``on_failure="warn"``.
         """
         lo, hi = self._lo, self._hi
@@ -466,32 +544,19 @@ class StaticOptimizer:
         efc_J = d.efc_J[: d.nefc * m.nv].reshape(d.nefc, m.nv)
         J_eq = efc_J[d.efc_type[: d.nefc] == mujoco.mjtConstraint.mjCNSTR_EQUALITY]
         rows, capacity = self._contact_rows()
-        nu, nv, n_eq, n_c = m.nu, m.nv, len(J_eq), len(rows)
-
-        # Variables: activations, reserves, equality forces, contact edge forces
-        # in units of each edge's capacity.
-        A = np.zeros((nv + nu + n_c, nu + nv + n_eq + n_c))
-        A[:nv, :nu] = moment.T * gain
-        A[:nv, nu : nu + nv] = np.diag(self._optimal_force)
-        A[:nv, nu + nv : nu + nv + n_eq] = J_eq.T * _CONSTRAINT_SCALE
-        A[:nv, nu + nv + n_eq :] = efc_J[rows].T * capacity
-        A[nv : nv + nu, :nu] = np.eye(nu)
-        A[nv + nu :, nu + nv + n_eq :] = np.eye(n_c)
-        rhs = tau - moment.T @ bias
-        lower = np.r_[rhs, lo, np.zeros(n_c)]
-        upper = np.r_[rhs, hi, np.full(n_c, np.inf)]
-        weight = np.r_[
-            np.ones(nu),
-            self._reserve_weight,
-            np.full(n_eq, _CONSTRAINT_WEIGHT),
-            np.ones(n_c),
-        ]
-        x, solver = self._solve_qp(A, lower, upper, weight)
-        status = solver if isinstance(solver, str) else solver.status
-        iterations = 0 if isinstance(solver, str) else solver.iter
-        primal_residual = np.nan if isinstance(solver, str) else solver.prim_res
-        dual_residual = np.nan if isinstance(solver, str) else solver.dual_res
-        if x is None or x.dtype == object or not np.all(np.isfinite(x)):
+        nu, nv = m.nu, m.nv
+        # Unknowns: activations, then contact edge forces in units of each edge's capacity.
+        unit_force = np.vstack(
+            [moment * gain[:, None], efc_J[rows] * capacity[:, None]]
+        )
+        qp = self._solve_qp(
+            unit_force,
+            J_eq,
+            tau - moment.T @ bias,
+            np.concatenate([lo, np.zeros(len(rows))]),
+            np.concatenate([hi, np.full(len(rows), np.inf)]),
+        )
+        if not np.isfinite(qp.x).all():
             zero_a = np.clip(np.zeros(nu), lo, hi)
             failed = StaticOptimizationResult(
                 activation=zero_a,
@@ -499,46 +564,45 @@ class StaticOptimizer:
                 reserve=np.zeros(nv),
                 constraint_force=np.zeros(nv),
                 joint_torque=tau,
-                status=np.asarray(status),
+                status=np.asarray(qp.status),
                 contact_force=np.zeros((m.nbody, 3)),
                 contact_qfrc=np.zeros(nv),
-                iterations=np.asarray(iterations),
-                primal_residual=np.asarray(primal_residual),
-                dual_residual=np.asarray(dual_residual),
+                iterations=np.asarray(qp.iterations),
+                primal_residual=np.asarray(qp.primal_residual),
+                dual_residual=np.asarray(0.0),
             )
             return self._apply_failure_policy(failed)
 
-        a = np.clip(x[:nu], lo, hi)
-        f = capacity * np.maximum(x[nu + nv + n_eq :], 0.0)
+        a = qp.x[:nu]
+        f = capacity * qp.x[nu:]
         contact_qfrc = efc_J[rows].T @ f
         result = StaticOptimizationResult(
             activation=a,
             actuator_force=gain * a + bias,
-            reserve=self._optimal_force * x[nu : nu + nv],
-            constraint_force=J_eq.T @ (_CONSTRAINT_SCALE * x[nu + nv : nu + nv + n_eq])
-            + contact_qfrc,
+            reserve=qp.reserve,
+            constraint_force=qp.constraint_force + contact_qfrc,
             joint_torque=tau,
-            status=np.asarray(status),
+            status=np.asarray(qp.status),
             contact_force=self._body_contact_forces(rows, f),
             contact_qfrc=contact_qfrc,
-            iterations=np.asarray(iterations),
-            primal_residual=np.asarray(primal_residual),
-            dual_residual=np.asarray(dual_residual),
+            iterations=np.asarray(qp.iterations),
+            primal_residual=np.asarray(qp.primal_residual),
+            dual_residual=np.asarray(0.0),
         )
         return self._apply_failure_policy(result)
 
     def _apply_failure_policy(
         self, result: StaticOptimizationResult
     ) -> StaticOptimizationResult:
-        """*result* as ``config.on_failure`` says, if OSQP did not solve its frame."""
+        """*result* as ``config.on_failure`` says, if its frame did not converge."""
         status = str(result.status)
         if status == "solved":
             return result
         if self.config.on_failure == "raise":
-            raise StaticOptimizationError(f"OSQP did not solve the frame: {status}")
+            raise StaticOptimizationError(f"The frame was not solved: {status}")
         if self.config.on_failure == "warn":
             warnings.warn(
-                f"OSQP did not solve the frame ({status}); its activations are not optimal",
+                f"The frame was not solved ({status}); its activations are not optimal",
                 StaticOptimizationWarning,
                 stacklevel=3,
             )
@@ -614,12 +678,12 @@ def static_optimization(
         The per-frame solutions stacked along a leading axis.
 
     Raises:
-        StaticOptimizationError: At the first frame OSQP did not solve, with
+        StaticOptimizationError: At the first frame that did not converge, with
             ``on_failure="raise"``.
 
     Warns:
-        StaticOptimizationWarning: Once, with the number of frames OSQP did not
-            solve and their statuses, with ``on_failure="warn"``.
+        StaticOptimizationWarning: Once, with the number of frames that did not
+            converge and their statuses, with ``on_failure="warn"``.
     """
     return _solve_clip(
         StaticOptimizer(model, config), qpos, qvel, qacc, external_qfrc, stacklevel=3
@@ -656,7 +720,7 @@ def _solve_clip(
     failed = result.status != "solved"
     if failed.any() and so.config.on_failure == "warn":
         warnings.warn(
-            f"OSQP did not solve {int(failed.sum())} of {len(failed)} frames "
+            f"{int(failed.sum())} of {len(failed)} frames were not solved "
             f"({dict(Counter(result.status[failed].tolist()))}); their activations "
             "are not optimal (StaticOptimizationConfig: max_iter, tolerance, on_failure)",
             StaticOptimizationWarning,

@@ -73,8 +73,8 @@ class UncertaintyConfig:
             each moving body's mass and inertia.
         quantiles: Quantiles reported for every quantity.
         seed: Seed of the random generator.
-        allow_inaccurate: Accept OSQP's ``"solved inaccurate"`` status as well
-            as ``"solved"``. Other failures and nonfinite results always raise.
+        allow_inaccurate: Accept the ``"solved inaccurate"`` status as well as
+            ``"solved"``. Other failures and nonfinite results always raise.
     """
 
     samples: int = 50
@@ -99,10 +99,10 @@ class UncertaintyBands:
         reserve: ``(len(q), T, nv)`` reserve and residual quantiles.
         joint_torque: ``(len(q), T, nv)`` inverse-dynamics quantiles.
         contact_force: ``(len(q), T, nbody, 3)`` contact force quantiles [N].
-        sample_status: ``(samples, T)`` OSQP statuses, before quantiles.
-        sample_iterations: ``(samples, T)`` OSQP iteration counts.
-        sample_primal_residual: ``(samples, T)`` OSQP primal residuals of the QP.
-        sample_dual_residual: ``(samples, T)`` OSQP dual residuals of the QP.
+        sample_status: ``(samples, T)`` solver statuses, before quantiles.
+        sample_iterations: ``(samples, T)`` solver iteration counts.
+        sample_primal_residual: ``(samples, T)`` primal residuals of the QP.
+        sample_dual_residual: ``(samples, T)`` dual residuals of the QP.
     """
 
     nominal: StaticOptimizationResult

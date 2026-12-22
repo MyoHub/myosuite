@@ -129,9 +129,12 @@ def test_static_optimizer_zero_gravity_and_infeasible_qp_failure_policy() -> Non
     res_ok = opt.solve(qpos, qvel, qacc)
     assert np.all(np.isfinite(res_ok.activation))
 
-    def stub_qp(A, lower, upper, weight):
-        return np.array([None] * A.shape[1], dtype=object), SimpleNamespace(
-            status="primal infeasible", iter=7, prim_res=np.inf, dual_res=np.inf
+    def stub_qp(unit_force, coupling, load, lower, upper):
+        return SimpleNamespace(
+            x=np.full(len(lower), np.nan),
+            status="primal infeasible",
+            iterations=7,
+            primal_residual=np.inf,
         )
 
     opt_raise = StaticOptimizer(model, StaticOptimizationConfig(on_failure="raise"))
