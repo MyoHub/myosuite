@@ -36,6 +36,12 @@ Changes since **v3.1.0** (2026-11-11).
 * `LandmarkIK` has the exact gradient for orientation targets with an `axis_weight`. The rescaled axis turns with its
   body, which the Jacobian ignored, so near the optimum the solver rejected step after step. With 1 to 3 cm of landmark
   noise, full-body SMPL-H fits need about half the iterations; poses change by at most 1.3e-3 rad.
+* **`myoMimic-v0`: `reset(seed=...)` fully determines the episode again.** The env adapts its start
+  distribution across episodes (return-based start bins, 30 % of the starts before recent failures), so a
+  used env's seeded reset started elsewhere than a fresh env's. A seeded reset now forgets those statistics
+  and starts like a fresh instance; unseeded resets keep adapting. Training loops that pass a seed only on
+  the first reset (Gymnasium and SB3 vector envs) are unchanged; evaluations that reuse one env with
+  `reset(seed=...)` now draw their starts as a fresh env would ([#1000]).
 * `myoMimic-v0` clips from `$MYOSUITE_MIMIC_DATASET` fall back like the local cache: without a
   `<model>/<myo_sim version>` folder, the dataset's first `<model>/*` folder whose clips carry the installed body's
   kinematic fingerprint is downloaded (`download_retargeted_clips(..., fingerprint, probe)`), so a myo_sim release
@@ -441,6 +447,7 @@ Changes since **v3.1.0** (2026-11-11).
 [#810]: https://github.com/MyoHub/myosuite/pull/810
 [#923]: https://github.com/MyoHub/myosuite/pull/923
 [#928]: https://github.com/MyoHub/myosuite/pull/928
+[#1000]: https://github.com/MyoHub/myosuite/pull/1000
 ## [3.1.0] - 2026-11-11
 
 Changes since **v3.0.0** (2026-10-07). `git log v3.0.0..v3.1.0` has the full commit list.
