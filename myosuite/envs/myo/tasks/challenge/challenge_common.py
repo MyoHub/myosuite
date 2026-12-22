@@ -72,3 +72,17 @@ class MuscleActionMixin(CtrlStageHost):
             ctrl = np.mean(cr, axis=-1) + ctrl * (cr[:, 1] - cr[:, 0]) / 2.0
         ctrl = self._run_ctrl_stages(ctrl)
         self.data.ctrl[:] = ctrl
+
+    def _process_controls(self, action: np.ndarray) -> np.ndarray:
+        """Map an action to ``ctrl``: sigmoid for muscles, ``ctrlrange`` for other actuators."""
+        ctrl = np.asarray(action, dtype=np.float64)
+        ctrl = np.clip(ctrl, self.action_space.low, self.action_space.high)
+        if self.normalize_act:
+            other = ~self._muscle_act_ind
+            low, high = self.model.actuator_ctrlrange[other].T
+            ctrl[other] = (low + high) / 2.0 + ctrl[other] * (high - low) / 2.0
+            if self.model.na > 0:
+                ctrl[self._muscle_act_ind] = sigmoid_muscle_activation(
+                    ctrl[self._muscle_act_ind], np
+                )
+        return self._run_ctrl_stages(ctrl)

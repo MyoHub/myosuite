@@ -27,7 +27,6 @@ from myosuite.envs.myo.tasks.challenge.challenge_common import (
     mean_effort,
     solved_step_count,
 )
-from myosuite.terms.base_action import sigmoid_muscle_activation
 from myosuite.utils.spec_processing import (
     recursive_immobilize,
     recursive_mirror,
@@ -277,27 +276,6 @@ class TableTennisEnv(MuscleActionMixin, MyoGymnasiumEnv, EzPickle):
                 obs_vec[5] += 1
         return obs_vec
 
-    def _process_controls(self, action: np.ndarray) -> np.ndarray:
-        ctrl = np.asarray(action, dtype=np.float64).copy()
-        ctrl = np.clip(ctrl, self.action_space.low, self.action_space.high)
-        if self.normalize_act:
-            robotic_act_ind = self.model.actuator_dyntype != mujoco.mjtDyn.mjDYN_MUSCLE
-            ctrl[robotic_act_ind] = (
-                np.mean(self.model.actuator_ctrlrange[robotic_act_ind], axis=-1)
-                + ctrl[robotic_act_ind]
-                * (
-                    self.model.actuator_ctrlrange[robotic_act_ind, 1]
-                    - self.model.actuator_ctrlrange[robotic_act_ind, 0]
-                )
-                / 2.0
-            )
-        if self.model.na > 0 and self.normalize_act:
-            ctrl[self._muscle_act_ind] = sigmoid_muscle_activation(
-                ctrl[self._muscle_act_ind], np
-            )
-        ctrl = self._run_ctrl_stages(ctrl)
-        return ctrl
-
     def cal_ball_qvel(self, ball_qpos: np.ndarray) -> list[list[float]]:
         table_upper = [1.35, 0.70, 0.785]
         table_lower = [0.5, -0.60, 0.785]
@@ -543,11 +521,12 @@ class ContactTrajIssue(enum.Enum):
 def get_ball_contact_labels(
     model: mujoco.MjModel, data: mujoco.MjData, id_info: IdInfo
 ):
-    for con in data.contact:
-        if model.geom(con.geom1).bodyid == id_info.ball_bid:
-            yield geom_id_to_label(con.geom2, id_info)
-        elif model.geom(con.geom2).bodyid == id_info.ball_bid:
-            yield geom_id_to_label(con.geom1, id_info)
+    # Iterating data.contact itself takes 0.1 ms: mujoco ends it with a C++ exception.
+    for geom1, geom2 in data.contact.geom.tolist():
+        if model.geom_bodyid[geom1] == id_info.ball_bid:
+            yield geom_id_to_label(geom2, id_info)
+        elif model.geom_bodyid[geom2] == id_info.ball_bid:
+            yield geom_id_to_label(geom1, id_info)
 
 
 def geom_id_to_label(body_id: int, id_info: IdInfo):
@@ -571,6 +550,10 @@ def evaluate_pingpong_trajectory(contact_trajectory: list[set]):
     own_contact_count = 0
     own_contact_phase_done = False
     for s in contact_trajectory:
+        if not s:  # most steps: the ball flies, which ends the contacts so far
+            has_bounced_from_paddle |= has_hit_paddle
+            own_contact_phase_done |= has_bounced_from_table
+            continue
         if PingpongContactLabels.PADDLE not in s and has_hit_paddle:
             has_bounced_from_paddle = True
         if PingpongContactLabels.PADDLE in s and has_bounced_from_paddle:

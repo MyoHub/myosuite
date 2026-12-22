@@ -58,6 +58,10 @@ Changes since **v3.1.0** (2026-11-11).
   mink 1.3 or newer is now required on every Python version, because its MuJoCo 3.10 floor no longer conflicts with
   mjlab; below Python 3.14 the lock moves from mink 1.1.0 to 1.3.0. Intel macOS support ends with this release.
   MuJoCo 3.11 publishes macOS wheels for Apple Silicon.
+* **Table Tennis, Bimanual, ChaseTag and Soccer steps take less time on the CPU**, with bit-identical results: 20 %
+  less for Table Tennis P1, 25 % for Bimanual, 13 % and 10 % for ChaseTag P1 and P2, and 5 % for Soccer P2 (median,
+  random actions, one core). Iterating `data.contact` costs 0.1 ms however few contacts there are, because `mujoco`
+  ends the loop with a C++ exception; the contact labels now read `data.contact.geom`.
 
 ### Fixed
 

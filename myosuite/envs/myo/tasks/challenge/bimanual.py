@@ -23,7 +23,6 @@ from myosuite.envs.myo.tasks.challenge.challenge_common import (
     mean_effort,
     solved_step_count,
 )
-from myosuite.terms.base_action import sigmoid_muscle_activation
 from myosuite.utils import seed_envs
 from myosuite.utils.mujoco_geom_utils import refresh_geom_derived_fields
 from myosuite.physics.quat_math import mat2euler
@@ -406,27 +405,6 @@ class BimanualEnv(MuscleActionMixin, MyoGymnasiumEnv, EzPickle):
             return 1
         return 0
 
-    def _process_controls(self, action: np.ndarray) -> np.ndarray:
-        ctrl = np.asarray(action, dtype=np.float64).copy()
-        ctrl = np.clip(ctrl, self.action_space.low, self.action_space.high)
-        if self.normalize_act:
-            robotic_act_ind = self.model.actuator_dyntype != mujoco.mjtDyn.mjDYN_MUSCLE
-            ctrl[robotic_act_ind] = (
-                np.mean(self.model.actuator_ctrlrange[robotic_act_ind], axis=-1)
-                + ctrl[robotic_act_ind]
-                * (
-                    self.model.actuator_ctrlrange[robotic_act_ind, 1]
-                    - self.model.actuator_ctrlrange[robotic_act_ind, 0]
-                )
-                / 2.0
-            )
-            if self.model.na > 0:
-                ctrl[self._muscle_act_ind] = sigmoid_muscle_activation(
-                    ctrl[self._muscle_act_ind], np
-                )
-        ctrl = self._run_ctrl_stages(ctrl)
-        return ctrl
-
     def _place_pillars(self) -> None:
         """Move the start/goal pillars to this episode's sampled positions."""
         for mocap_id, attr in self._pillar_mocap:
@@ -677,11 +655,12 @@ class IdInfo:
 
 
 def get_touching_objects(model, data, id_info: IdInfo):
-    for con in data.contact:
-        if model.geom(con.geom1).bodyid == id_info.manip_body_id:
-            yield body_id_to_label(model.geom(con.geom2).bodyid, id_info)
-        elif model.geom(con.geom2).bodyid == id_info.manip_body_id:
-            yield body_id_to_label(model.geom(con.geom1).bodyid, id_info)
+    # Iterating data.contact itself takes 0.1 ms: mujoco ends it with a C++ exception.
+    for body1, body2 in model.geom_bodyid[data.contact.geom].tolist():
+        if body1 == id_info.manip_body_id:
+            yield body_id_to_label(body2, id_info)
+        elif body2 == id_info.manip_body_id:
+            yield body_id_to_label(body1, id_info)
 
 
 def body_id_to_label(body_id, id_info: IdInfo):

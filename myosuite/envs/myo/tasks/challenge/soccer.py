@@ -22,7 +22,7 @@ from myosuite.envs.myo.tasks.challenge.challenge_common import (
     MuscleActionMixin,
     joint_limit_forces,
 )
-from myosuite.physics.quat_math import euler2quat, quat2euler
+from myosuite.physics.quat_math import euler2quat, quat2yaw
 from myosuite.terms.base_action import sigmoid_muscle_activation
 from myosuite.utils.colored_noise import ColoredNoiseProcess
 
@@ -71,7 +71,7 @@ class GoalKeeper:
 
     def get_goalkeeper_pose(self) -> np.ndarray:
         """Return goalkeeper pose as [x, y, angle]."""
-        angle = quat2euler(self.mj_data.mocap_quat[0, :])[-1]
+        angle = quat2yaw(self.mj_data.mocap_quat[0, :])
         return np.concatenate([self.mj_data.mocap_pos[0, :2], [angle]])
 
     def set_goalkeeper_pose(self, pose: list) -> None:
@@ -328,6 +328,9 @@ class SoccerEnv(MuscleActionMixin, MyoGymnasiumEnv, EzPickle):
         self._overext_dofadr = self.model.jnt_dofadr[
             [self.model.joint(j).id for j in self.JNT_OVEREXT]
         ]
+        myo_joints = [self.model.joint(j).id for j in self.MYO_JOINTS]
+        self._myo_qposadr = self.model.jnt_qposadr[myo_joints]
+        self._myo_dofadr = self.model.jnt_dofadr[myo_joints]
 
         # Toe geom naming flipped from "r_bofoot"/"l_bofoot" (legacy) to
         # "bofoot_r"/"bofoot_l" in the current myo_sim leg model.
@@ -561,10 +564,10 @@ class SoccerEnv(MuscleActionMixin, MyoGymnasiumEnv, EzPickle):
     # ── Observation helpers ───────────────────────────────────────────────────
 
     def _get_joint_qpos(self) -> np.ndarray:
-        return np.array([self.data.joint(j).qpos[0].copy() for j in self.MYO_JOINTS])
+        return self.data.qpos[self._myo_qposadr]
 
     def _get_joint_qvel(self) -> np.ndarray:
-        return np.array([self.data.joint(j).qvel[0].copy() for j in self.MYO_JOINTS])
+        return self.data.qvel[self._myo_dofadr]
 
     def _get_grf(self) -> np.ndarray:
         return np.array(
