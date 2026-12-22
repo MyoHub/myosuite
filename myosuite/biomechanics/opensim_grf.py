@@ -33,7 +33,9 @@ def normalize_opensim_motion(
         ``(cleaned_motion, signs)`` with coordinate names stripped of
         ``/jointset/.../value`` paths, ``/speed`` columns removed, other columns kept as they are, and
         knee-flexion sign map empty for Rajagopal ``walker_knee`` paths or
-        :data:`GAIT2392_SIGNS` otherwise.
+        :data:`GAIT2392_SIGNS` otherwise. Plain labels do not show which knee was used:
+        for a Rajagopal file with plain labels, or a motion that was normalized before,
+        use ``signs={}`` instead of the returned map.
     """
     keep_cols: list[int] = []
     clean_labels: list[str] = []
@@ -113,8 +115,9 @@ def opensim_grf_to_qfrc(
 
     Raises:
         ValueError: If *qpos* has the wrong shape, *time* leaves the recorded range,
-            an ``ExternalForce`` uses a non-ground frame, no force matches a model
-            body, a declared force or torque lacks a column, or a loaded sample
+            an ``ExternalForce`` uses a non-ground frame or a body the model does not
+            have, no force is left to apply, a declared force or torque lacks a column
+            or has nonfinite samples, or a loaded sample
             (force norm above 1e-6 N) has a nonfinite application point or lacks a
             column of its declared ``point_identifier``. A missing point is
             ignored at zero force.
@@ -156,8 +159,13 @@ def opensim_grf_to_qfrc(
 
     for ef in root.findall(".//ExternalForce"):
         body_name = (ef.findtext("applied_to_body") or "").strip()
-        if body_name not in body_names or _is_disabled(ef):
+        if _is_disabled(ef):
             continue
+        if not body_name or body_name not in body_names:
+            raise ValueError(
+                f"ExternalForce {ef.attrib.get('name', '')!r} is applied to body "
+                f"{body_name!r}, which the model does not have"
+            )
         f_expr = (ef.findtext("force_expressed_in_body") or "ground").strip()
         p_expr = (ef.findtext("point_expressed_in_body") or "ground").strip()
         if f_expr != "ground" or p_expr != "ground":
@@ -174,6 +182,11 @@ def opensim_grf_to_qfrc(
         tau_raw = (
             _xyz_columns(grf_motion, ef, "torque_identifier") if has_torque else zeros
         )
+        if not (np.isfinite(f_raw).all() and np.isfinite(tau_raw).all()):
+            raise ValueError(
+                f"ExternalForce {ef.attrib.get('name', body_name)!r} has nonfinite "
+                "force or torque samples"
+            )
         active = np.linalg.norm(f_raw, axis=1, keepdims=True) > 1e-6
         has_point = _declares(ef, "point_identifier") and np.any(active)
         p_raw = _xyz_columns(grf_motion, ef, "point_identifier") if has_point else None
@@ -199,9 +212,7 @@ def opensim_grf_to_qfrc(
         loads.append((body_names[body_name], f_interp, tau0_interp, p_raw is None))
 
     if not loads:
-        raise ValueError(
-            "no ExternalForce entries matched model bodies and GRF columns"
-        )
+        raise ValueError("the file has no enabled ExternalForce with a force or torque")
 
     data = mujoco.MjData(model)
     origin = np.zeros(3)

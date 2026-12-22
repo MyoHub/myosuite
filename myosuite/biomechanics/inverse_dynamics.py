@@ -19,7 +19,8 @@ generalized forces the model needs to follow them::
 
 On a floating-base model the free-joint rows of ``tau`` are the residual wrench
 that external loads (ground reactions) must supply; pass known loads, such as
-force-plate wrenches mapped with ``mujoco.mj_applyFT``, as ``external_qfrc``.
+force plates mapped with
+:func:`myosuite.biomechanics.opensim_grf.opensim_grf_to_qfrc`, as ``external_qfrc``.
 """
 
 from __future__ import annotations

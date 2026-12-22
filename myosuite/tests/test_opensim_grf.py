@@ -164,7 +164,7 @@ def test_opensim_grf_rejects_non_ground_frame_and_unmatched_loads() -> None:
       <force_identifier>f_v</force_identifier>
     </ExternalForce></objects></ExternalLoads>
     """
-    with pytest.raises(ValueError, match="no ExternalForce entries matched"):
+    with pytest.raises(ValueError, match="unknown_body"):
         opensim_grf_to_qfrc(model, qpos, time, grf, unmatched_xml)
 
 
@@ -269,8 +269,23 @@ def test_opensim_grf_torque_without_force() -> None:
 )
 def test_opensim_grf_disabled_force_is_skipped(tag: str) -> None:
     loads = _HINGE_LOADS.replace("</ExternalForce>", f"{tag}</ExternalForce>")
-    with pytest.raises(ValueError, match="no ExternalForce entries matched"):
+    with pytest.raises(ValueError, match="no enabled ExternalForce"):
         _hinge_qfrc(1.0, 100.0, loads=loads)
+
+
+def test_opensim_grf_one_unknown_body_raises() -> None:
+    second = _HINGE_LOADS.split("<objects>")[1].split("</objects>")[0]
+    for name in ("other_foot", ""):
+        loads = _HINGE_LOADS.replace(
+            "</objects>", second.replace("foot", name) + "</objects>"
+        )
+        with pytest.raises(ValueError, match="which the model does not have"):
+            _hinge_qfrc(1.0, 100.0, loads=loads)
+
+
+def test_opensim_grf_nonfinite_force_raises() -> None:
+    with pytest.raises(ValueError, match="nonfinite force or torque"):
+        _hinge_qfrc(1.0, np.nan)
 
 
 def test_opensim_grf_time_outside_the_recording_raises() -> None:
