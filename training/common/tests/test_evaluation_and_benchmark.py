@@ -90,6 +90,30 @@ def test_results_table_aggregates_seeds(tmp_path: Path) -> None:
 
 @pytest.mark.tier1
 @pytest.mark.parametrize(
+    ("field", "recorded"),
+    [("method", "ppo"), ("env_id", "otherEnv-v0"), ("backend", "mjlab"), ("seed", 7)],
+)
+def test_results_table_refuses_mislabeled_run(
+    tmp_path: Path, field: str, recorded: object
+) -> None:
+    """A summary recorded for another run must not be reported under its folder."""
+    run = tmp_path / "cpu" / ELBOW / "sac_s1"
+    run.mkdir(parents=True)
+    summary = {
+        "method": "sac",
+        "backend": "cpu",
+        "env_id": ELBOW,
+        "seed": 1,
+        "env_steps": 1000,
+        field: recorded,
+    }
+    (run / "summary.json").write_text(json.dumps(summary))
+    with pytest.raises(ValueError, match=rf"sac_s1.summary\.json.*{field}"):
+        results_table(tmp_path)
+
+
+@pytest.mark.tier1
+@pytest.mark.parametrize(
     ("other", "field"),
     [("td3_s2", "env_steps"), ("ppo_s1", "env_steps")],
 )
