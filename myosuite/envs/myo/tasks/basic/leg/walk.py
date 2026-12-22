@@ -24,7 +24,7 @@ from myosuite.core.body_scaling import scale_spec
 from myosuite.core.model_builder import ModelBuilder
 from myosuite.envs.muscle_stages import CtrlStageHost
 from myosuite.envs.gymnasium_env import CpuEnvAccessor, MyoGymnasiumEnv
-from myosuite.terms.base_reward import (
+from myosuite.core.terms.base_reward import (
     locomotion_solved,
     locomotion_streak,
     locomotion_sustained,

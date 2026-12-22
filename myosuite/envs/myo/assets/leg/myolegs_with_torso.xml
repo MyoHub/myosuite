@@ -42,7 +42,7 @@
                  local+x to world -x; now both land on -y). Do NOT fix this
                  by changing the keyframe root quat instead, since the
                  done-termination checks in LegWalkEnvV0._get_rot_condition
-                 and the backend-agnostic myosuite.terms.base_reward.walk_env_reward
+                 and the backend-agnostic myosuite.core.terms.base_reward.walk_env_reward
                  both read qpos[3:7] directly and assume it already equals
                  world -y (see myoosl_runtrack.xml for what happens when a
                  sign gets flipped: same fix, opposite constants). -->
