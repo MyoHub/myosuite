@@ -78,20 +78,22 @@ def test_frame_calibration_and_presets_on_hand_and_arm() -> None:
     )
 
 
+@pytest.mark.parametrize("fragment", ["hand", "arm"])
 @pytest.mark.parametrize("mode", ["position", "vector", "dexpilot"])
-def test_dex_hand_retargeter_recovers_flexed_grasp(mode: str) -> None:
-    model, _ = ModelBuilder().attach_fragment("hand").build()
+def test_dex_hand_retargeter_recovers_flexed_grasp(mode: str, fragment: str) -> None:
+    model, _ = ModelBuilder().attach_fragment(fragment).build()
+    joints = preset_for_model(model).finger_joints
     q_goal = model.qpos0.copy()
-    for jname, val in (
-        ("cmc_flexion_r", 0.35),
-        ("mp_flexion_r", 0.30),
-        ("mcp2_flexion_r", 0.75),
-        ("pm2_flexion_r", 0.70),
-        ("mcp3_flexion_r", 0.65),
-        ("pm3_flexion_r", 0.60),
+    for prefix, val in (
+        ("cmc_flexion", 0.35),
+        ("mp_flexion", 0.30),
+        ("mcp2_flexion", 0.75),
+        ("pm2_flexion", 0.70),
+        ("mcp3_flexion", 0.65),
+        ("pm3_flexion", 0.60),
     ):
-        jid = mujoco.mj_name2id(model, mujoco.mjtObj.mjOBJ_JOINT, jname)
-        q_goal[model.jnt_qposadr[jid]] = val
+        joint = next(name for name in joints if name.startswith(prefix))
+        q_goal[model.joint(joint).qposadr] = val
 
     kp, tips_goal = _synthetic_mano_keypoints_from_hand(model, q_goal)
     _, tips_init = _synthetic_mano_keypoints_from_hand(model, model.qpos0)
@@ -105,6 +107,27 @@ def test_dex_hand_retargeter_recovers_flexed_grasp(mode: str) -> None:
     assert err_after < err_before * 0.25
     for qadr, (lo, hi) in zip(retargeter.qpos_adrs, retargeter.bounds, strict=True):
         assert lo - 1e-6 <= q_sol[qadr] <= hi + 1e-6
+
+
+def test_jacobian_passes_through_chained_couplings() -> None:
+    _, spec = ModelBuilder().attach_fragment("hand").build()
+    # The middle finger flexes as one: md3 follows pm3, which follows mcp3.
+    for dependent, master in (("md3", "pm3"), ("pm3", "mcp3")):
+        spec.add_equality(
+            type=mujoco.mjtEq.mjEQ_JOINT,
+            objtype=mujoco.mjtObj.mjOBJ_JOINT,
+            name1=f"{dependent}_flexion_r",
+            name2=f"{master}_flexion_r",
+            data=[0.1, 0.8, 0.2, 0.05, 0.02] + [0.0] * 6,
+        )
+    ret = DexHandRetargeter(spec.compile(), mode="position", include_wrist=True)
+    assert len(ret.couplings.dep_qpos) == 2
+    base, x, h = ret.model.qpos0, ret._last_x + 0.3, 1e-6
+    _, jac = ret._anchors_and_jacs(x, base)
+    for k, step in enumerate(h * np.eye(len(x))):
+        ahead, _ = ret._anchors_and_jacs(x + step, base)
+        behind, _ = ret._anchors_and_jacs(x - step, base)
+        np.testing.assert_allclose(jac[:, :, k], (ahead - behind) / (2 * h), atol=1e-8)
 
 
 def test_dexpilot_pinch_hysteresis_and_reset() -> None:
