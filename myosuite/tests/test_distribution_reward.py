@@ -29,6 +29,16 @@ MEAN = np.array([0.3, -1.0])
 COV = np.array([[0.5, 0.2], [0.2, 0.8]])
 
 
+def _backend(name: str) -> tuple[Any, dict[str, Any]]:
+    """The array module and its arrays' device keyword, for numpy or a torch device."""
+    if name == "numpy":
+        return np, {}
+    torch = pytest.importorskip("torch")
+    if name == "cuda" and not torch.cuda.is_available():
+        pytest.skip("no CUDA device")
+    return torch, {"device": name}
+
+
 def _bimodal(n: int, seed: int = 0) -> np.ndarray:
     rng = np.random.default_rng(seed)
     return np.concatenate(
@@ -128,6 +138,8 @@ def test_invalid_mixtures_are_refused() -> None:
         GaussianMixtureSpec(np.array([1.0]), np.zeros((1, 1)), -np.ones((1, 1, 1)))
     with pytest.raises(ValueError, match="symmetric"):
         GaussianMixtureSpec.from_gaussian([0.0, 0.0], [[1.0, 0.5], [0.0, 1.0]])
+    with pytest.raises(ValueError, match="must be finite"):
+        GaussianMixtureSpec.from_gaussian([np.nan], [[1.0]])
     yaw = GaussianMixtureSpec.from_gaussian([0.0], [[1.0]], feature_names=("yaw rate",))
     pitch = GaussianMixtureSpec.from_gaussian(
         [0.0], [[1.0]], feature_names=("pitch rate",)
@@ -241,18 +253,13 @@ def test_a_non_finite_frame_is_paid_nothing_and_does_not_poison_the_estimator() 
 
 
 @pytest.mark.parametrize("backend", ["numpy", "cpu", "cuda"])
-@pytest.mark.parametrize("rejected", [[np.nan, 8.0], [np.nan, 0.0]])
+@pytest.mark.parametrize("rejected", [[np.nan, 8.0], [np.nan, 0.0], [1e25, 8.0]])
 def test_a_step_without_a_finite_frame_teaches_a_zero_frame(
     backend: str, rejected: list[float]
 ) -> None:
-    """The finite coordinate of a rejected frame does not change the next frame's reward."""
-    xp: Any = np
-    kwargs: dict[str, Any] = {"dtype": np.float32}
-    if backend != "numpy":
-        xp = pytest.importorskip("torch")
-        if backend == "cuda" and not xp.cuda.is_available():
-            pytest.skip("no CUDA device")
-        kwargs = {"dtype": xp.float32, "device": backend}
+    """The finite coordinate of a rejected frame does not change the next frame's reward. A value whose square
+    overflows float32 is rejected like NaN."""
+    xp, kwargs = _backend(backend)
     estimator = RunningGaussian(2, decay=1.0, min_samples=1)
     cfg = DistributionMatchingCfg(
         feature=lambda a, s: a.x,
@@ -261,7 +268,7 @@ def test_a_step_without_a_finite_frame_teaches_a_zero_frame(
     )
     for frame, reward in ((rejected, 0.0), ([0.0, 0.0], -10.0)):
         accessor = SimpleNamespace(
-            x=xp.asarray([frame], **kwargs), array_module=lambda: xp
+            x=xp.asarray([frame], dtype=xp.float32, **kwargs), array_module=lambda: xp
         )
         out = distribution_matching_reward(accessor, {}, distribution=cfg)
         assert float(out["dense"][0]) == reward
@@ -471,13 +478,7 @@ def test_a_feature_of_another_shape_is_refused_before_it_is_learnt(x: list) -> N
 def test_one_frame_with_a_one_element_mask(backend: str, counts: bool) -> None:
     """One frame and a mask of shape ``(1,)``: the reward stays a scalar, and a false mask pays 0 and teaches
     nothing."""
-    xp: Any = np
-    kwargs: dict[str, Any] = {}
-    if backend != "numpy":
-        xp = pytest.importorskip("torch")
-        if backend == "cuda" and not xp.cuda.is_available():
-            pytest.skip("no CUDA device")
-        kwargs = {"device": backend}
+    xp, kwargs = _backend(backend)
     estimator = RunningGaussian(2, min_samples=1)
     cfg = DistributionMatchingCfg(
         feature=lambda a, s: a.x,
@@ -496,6 +497,152 @@ def test_one_frame_with_a_one_element_mask(backend: str, counts: bool) -> None:
     expected = -np.log(2 * np.pi) - 2.5 if counts else 0.0
     assert float(out["dense"]) == pytest.approx(expected)
     assert estimator.seen == int(counts)
+
+
+@pytest.mark.parametrize("backend", ["numpy", "cpu", "cuda"])
+def test_one_frame_with_a_one_element_context(backend: str) -> None:
+    """One frame and a context of shape ``(1,)``: the reward stays a scalar, and that context's estimator learns."""
+    xp, kwargs = _backend(backend)
+    estimators = [RunningGaussian(1, min_samples=1) for _ in range(2)]
+    cfg = DistributionMatchingCfg(
+        feature=lambda a, s: a.x,
+        target=GaussianMixtureSpec.stack(
+            [GaussianMixtureSpec.from_gaussian([m], [[1.0]]) for m in (0.0, 5.0)]
+        ),
+        estimator=estimators,
+        context_key="z",
+    )
+    accessor = SimpleNamespace(x=xp.asarray([5.0], **kwargs), array_module=lambda: xp)
+    out = distribution_matching_reward(
+        accessor, {"z": xp.asarray([1], **kwargs)}, distribution=cfg
+    )
+    assert tuple(out["dense"].shape) == ()
+    assert float(out["dense"]) == pytest.approx(stats.norm.logpdf(0.0))
+    assert [e.seen for e in estimators] == [0, 1]
+
+
+@pytest.mark.parametrize("backend", ["numpy", "cpu", "cuda"])
+def test_a_boolean_context_counts_as_zero_or_one(backend: str) -> None:
+    """A boolean index selects rows, so both frames were scored under the one context that was true."""
+    xp, kwargs = _backend(backend)
+    target = GaussianMixtureSpec.stack(
+        [GaussianMixtureSpec.from_gaussian([m], [[1.0]]) for m in (0.0, 5.0)]
+    )
+    x = xp.asarray([[5.0], [0.0]], **kwargs)
+    log_p = mixture_log_density(xp, x, target, xp.asarray([True, False], **kwargs))
+    assert log_p.tolist() == pytest.approx([stats.norm.logpdf(0.0)] * 2)
+
+
+@pytest.mark.parametrize("key", ["context_key", "mask_key"])
+def test_a_column_of_contexts_or_masks_is_refused(key: str) -> None:
+    """``(N, 1)``, the shape of an mjlab command, gave an ``(N, N)`` reward."""
+    target = GaussianMixtureSpec.from_gaussian([0.0, 0.0], np.eye(2))
+    if key == "context_key":
+        target = GaussianMixtureSpec.stack([target, target])
+    cfg = DistributionMatchingCfg(
+        feature=lambda a, s: a.x, target=target, **{key: "column"}
+    )
+    with pytest.raises(ValueError, match=r"must be \(\) or \(2,\)"):
+        distribution_matching_reward(
+            _Accessor(np.zeros((2, 2))),
+            {"column": np.array([[0], [1]])},
+            distribution=cfg,
+        )
+
+
+@pytest.mark.parametrize("backend", ["numpy", "cpu", "cuda"])
+def test_a_mask_of_zeros_and_ones_counts_like_a_boolean_one(backend: str) -> None:
+    """On numpy an integer mask selected rows 0 and 1, so the estimator learnt the masked-out frame."""
+    xp, kwargs = _backend(backend)
+    estimator = RunningGaussian(1, decay=1.0, min_samples=1)
+    cfg = DistributionMatchingCfg(
+        feature=lambda a, s: a.x,
+        target=GaussianMixtureSpec.from_gaussian([0.0], [[1.0]]),
+        estimator=estimator,
+        mask_key="m",
+    )
+    accessor = SimpleNamespace(
+        x=xp.asarray([[1.0], [100.0], [3.0]], **kwargs), array_module=lambda: xp
+    )
+    out = distribution_matching_reward(
+        accessor, {"m": xp.asarray([1, 0, 1], **kwargs)}, distribution=cfg
+    )
+    assert float(out["dense"][1]) == 0.0
+    assert estimator.seen == 2 and float(estimator.mean[0]) == pytest.approx(2.0)
+
+
+@pytest.mark.parametrize("device", ["cpu", "cuda"])
+@pytest.mark.parametrize(
+    ("variance", "make", "huge"),
+    [
+        (1e-6, lambda: RunningGaussian(1, decay=1.0, min_samples=1), 1e18),
+        (1.0, lambda: KernelDensity(1), 1e15),
+    ],
+    ids=["log_p", "log_q"],
+)
+def test_a_frame_whose_log_density_overflows_is_not_learnt(
+    device: str, variance: float, make: Any, huge: float
+) -> None:
+    """A finite float32 value with a finite square, but an infinite log density: under a narrow target it was paid
+    NaN, under a narrow estimate the bound."""
+    torch, kwargs = _backend(device)
+    cfg = DistributionMatchingCfg(
+        feature=lambda a, s: a.x,
+        target=GaussianMixtureSpec.from_gaussian([0.0], [[variance]]),
+        estimator=make(),
+    )
+    outs = [
+        distribution_matching_reward(
+            SimpleNamespace(
+                x=torch.tensor([[0.0], [value]], **kwargs), array_module=lambda: torch
+            ),
+            {},
+            distribution=cfg,
+        )
+        for value in (0.0, huge, 0.0)
+    ]
+    assert float(outs[1]["dense"][1]) == 0.0
+    # the estimate of the zero frames is as before the rejected one
+    assert float(outs[2]["log_q"][0]) == pytest.approx(float(outs[1]["log_q"][0]))
+
+
+@pytest.mark.parametrize("entry", ["cfg", "density_ratio"])
+@pytest.mark.parametrize(
+    ("wrong", "message"),
+    [
+        ({"estimator": RunningGaussian(2)}, "2 features for a target of 1"),
+        ({"estimator": KernelDensity(2)}, "2 features for a target of 1"),
+        ({"clip": 0.0}, "clip must be positive"),
+        ({"clip": np.nan}, "clip must be positive"),
+    ],
+)
+def test_settings_that_do_not_fit_the_target_are_refused(
+    entry: str, wrong: dict[str, Any], message: str
+) -> None:
+    """An estimator of two features learnt a batch of one feature as pairs and scored it without an error."""
+    target = GaussianMixtureSpec.from_gaussian([0.0], [[1.0]])
+    with pytest.raises(ValueError, match=message):
+        if entry == "cfg":
+            DistributionMatchingCfg(feature=lambda a, s: a.x, target=target, **wrong)
+        else:
+            density_ratio(np, np.zeros((4, 1)), target, **wrong)
+
+
+def test_an_integer_tensor_is_refused() -> None:
+    """The target's arrays take the tensor's dtype, which truncated a precision of 0.5 to 0."""
+    torch = pytest.importorskip("torch")
+    target = GaussianMixtureSpec.from_gaussian([0.0], [[4.0]])
+    with pytest.raises(ValueError, match="floating point"):
+        mixture_log_density(torch, torch.tensor([[0], [1]]), target)
+
+
+def test_a_mixture_copies_the_callers_arrays() -> None:
+    """One buffer filled for each mixture in turn gave them all its last mean."""
+    mean, specs = np.zeros(1), []
+    for value in (1.0, 2.0):
+        mean[:] = value
+        specs.append(GaussianMixtureSpec.from_gaussian(mean, [[1.0]]))
+    assert [s.means.item() for s in specs] == [1.0, 2.0]
 
 
 def test_save_adds_the_suffix_that_load_reads(tmp_path: Any) -> None:

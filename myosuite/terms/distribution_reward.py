@@ -84,9 +84,10 @@ class GaussianMixtureSpec:
     )
 
     def __post_init__(self) -> None:
-        weights = np.asarray(self.weights, dtype=np.float64)
-        means = np.asarray(self.means, dtype=np.float64)
-        prec = np.asarray(self.precision_cholesky, dtype=np.float64)
+        # copies: a caller's later in-place change must not reach the mixture
+        weights = np.array(self.weights, dtype=np.float64)
+        means = np.array(self.means, dtype=np.float64)
+        prec = np.array(self.precision_cholesky, dtype=np.float64)
         d = means.shape[-1]
         if (
             means.shape != (*weights.shape, d)
@@ -97,6 +98,8 @@ class GaussianMixtureSpec:
                 f"shapes do not form a mixture: weights {weights.shape}, "
                 f"means {means.shape}, precision {prec.shape}"
             )
+        if not (np.isfinite(means).all() and np.isfinite(prec).all()):
+            raise ValueError("means and precision_cholesky must be finite")
         if (
             not np.allclose(prec, np.triu(prec))
             or not (np.diagonal(prec, axis1=-2, axis2=-1) > 0).all()
@@ -383,6 +386,22 @@ class GaussianMixtureSpec:
         return self._cache[key]
 
 
+def _per_frame(xp: Any, value: Any, x: Any, name: str) -> Any:
+    """*value* (a context, a mask or ``None``) checked against the features *x*: one
+    value for all frames, or ``(N,)`` for a batch. One frame's ``(1,)`` becomes a
+    scalar."""
+    shape, frames = tuple(getattr(value, "shape", ())), tuple(x.shape[:-1])
+    if shape == (1,) and not frames:
+        return xp.reshape(value, ())
+    if shape not in ((), frames):
+        # (N, 1) would broadcast to (N, N)
+        raise ValueError(
+            f"the {name} must be () or {frames} for features {tuple(x.shape)}, "
+            f"got {shape}"
+        )
+    return value
+
+
 def mixture_log_density(
     xp: Any, x: Any, spec: GaussianMixtureSpec, context: Any = None
 ) -> Any:
@@ -392,23 +411,29 @@ def mixture_log_density(
         xp: The array module (``accessor.array_module()``).
         x: Features, ``(d,)`` or ``(N, d)``.
         spec: The mixture.
-        context: For a per-context spec, the context index: an int, or ``(N,)`` integers
-            in the backend of *x*.
+        context: For a per-context spec, the context index from 0: an int, or ``(N,)``
+            integers in the backend of *x*.
 
     Returns:
         Log densities, ``()`` or ``(N,)``.
 
     Raises:
-        ValueError: *x* is not ``(d,)`` or ``(N, d)`` with the spec's ``d``.
+        ValueError: *x* is not ``(d,)`` or ``(N, d)`` with the spec's ``d``, or is an
+            integer tensor, or *context* does not give one index per frame.
     """
     if x.ndim not in (1, 2) or x.shape[-1] != spec.dim:
         raise ValueError(
             f"features must be (d,) or (N, d) with d = {spec.dim}, got {tuple(x.shape)}"
         )
+    if not getattr(x.dtype, "is_floating_point", True):
+        # torch: the target's arrays take the dtype of x, which would truncate them
+        raise ValueError(f"features must be floating point, got {x.dtype}")
     prec, offsets, log_norm = spec.backend_arrays(xp, x)
     if spec.n_contexts is not None:
         if context is None:
             raise ValueError("a per-context spec needs the context")
+        # * 1: a boolean context would index as a mask
+        context = _per_frame(xp, context, x, "context") * 1
         prec, offsets, log_norm = prec[context], offsets[context], log_norm[context]
     elif context is not None:
         raise ValueError("context given for a spec without contexts")
@@ -419,13 +444,24 @@ def mixture_log_density(
 Estimators = DensityEstimator | Sequence[DensityEstimator]
 
 
+def _check_clip(clip: float) -> None:
+    if not clip > 0:  # also refuses NaN
+        raise ValueError(f"clip must be positive, got {clip}")
+
+
 def _check_estimators(
     target: GaussianMixtureSpec, estimator: Estimators | None
 ) -> None:
     """One estimator for a single target, one distinct instance per context for a
-    per-context target (see the module docstring)."""
+    per-context target (see the module docstring), each of the target's dimension."""
     if estimator is None:
         return
+    for est in estimator if isinstance(estimator, Sequence) else (estimator,):
+        dim = getattr(est, "dim", target.dim)  # the protocol does not ask for it
+        if dim != target.dim:
+            raise ValueError(
+                f"an estimator of {dim} features for a target of {target.dim}"
+            )
     if not isinstance(estimator, Sequence):
         if target.n_contexts is not None:
             raise ValueError(
@@ -485,8 +521,14 @@ def density_ratio(
     Returns:
         ``dense`` (the clipped difference), ``log_p`` and ``log_q``, each ``()`` or
         ``(N,)``.
+
+    Raises:
+        ValueError: The estimators do not fit the target, *clip* is not positive, or
+            :func:`mixture_log_density` refuses *x* or *context*.
     """
     _check_estimators(target, estimator)
+    _check_clip(clip)
+    context = _per_frame(xp, context, x, "context")
     log_p = mixture_log_density(xp, x, target, context)
     log_q = (
         xp.zeros_like(log_p) if estimator is None else _log_q(xp, x, estimator, context)
@@ -514,7 +556,7 @@ class DistributionMatchingCfg:
             ``None`` pays ``log p*`` alone, which favours the most likely movement over
             the spread.
         context_key: Key of ``task_state`` holding the context index of a per-context
-            target.
+            target: ``(N,)`` integers, ``()`` or ``(1,)`` for one frame.
         clip: Bound of the reward's magnitude, in nats of the log ratio of the whole
             feature vector (see the module docstring).
         mask_key: Key of ``task_state`` holding a boolean ``(N,)`` of the frames that
@@ -534,6 +576,7 @@ class DistributionMatchingCfg:
 
     def __post_init__(self) -> None:
         _check_estimators(self.target, self.estimator)
+        _check_clip(self.clip)
         if (self.target.n_contexts is None) != (self.context_key is None):
             raise ValueError(
                 "context_key is needed for a per-context target, and only for one"
@@ -554,13 +597,14 @@ def distribution_matching_reward(
     not frozen the term therefore has a side effect, the only one among the terms: call
     it once per step (:func:`density_ratio` scores without learning).
 
-    A frame whose feature is not finite (a diverged env, which mjlab scores before it
-    resets it) is paid 0 and not learnt. One estimator without a mask learns a batch
-    whole, so it learns a copy of a finite frame of the step in that frame's place, or a
-    zero frame when no frame is finite. This keeps a batch free of device syncs, and the
-    bias is negligible with many envs. Estimators per context select their context's
-    rows, which syncs the device once per context per call. One frame, ``(d,)``, is
-    learnt only if it counts, which syncs the device once per call.
+    A frame whose feature is not finite, or so large that its square or a log density
+    overflows (a diverged env, which mjlab scores before it resets it), is paid 0 and
+    not learnt. One estimator without a mask learns a batch whole, so it learns a copy
+    of a finite frame of the step in that frame's place, or a zero frame when no frame
+    is finite. This keeps a batch free of device syncs, and the bias is negligible with
+    many envs. Estimators per context select their context's rows, which syncs the
+    device once per context per call. One frame, ``(d,)``, syncs the device too: to
+    learn it only if it counts, and to read a context held as a tensor.
 
     Args:
         accessor: The env's state.
@@ -578,6 +622,7 @@ def distribution_matching_reward(
     context: Any = (
         task_state[distribution.context_key] if distribution.context_key else None
     )
+    context = _per_frame(xp, context, x, "context")
     out = density_ratio(
         xp,
         x,
@@ -587,10 +632,13 @@ def distribution_matching_reward(
         clip=distribution.clip,
     )
     mask = task_state[distribution.mask_key] if distribution.mask_key else None
-    if mask is not None and x.ndim == 1:
-        mask = xp.reshape(mask, ())  # one frame's mask: the reward stays a scalar
-    finite = xp.isfinite(x).all(-1)  # a diverged env's frame is neither paid nor learnt
-    counted = finite if mask is None else mask & finite
+    mask = _per_frame(xp, mask, x, "mask")
+    # a diverged env's frame is neither paid nor learnt; its square would overflow the
+    # estimator's scatter before the feature itself does
+    with np.errstate(over="ignore"):
+        finite = xp.isfinite(x * x).all(-1)
+    finite = finite & xp.isfinite(out["log_p"]) & xp.isfinite(out["log_q"])
+    counted = finite if mask is None else (mask != 0) & finite
     out["dense"] = xp.where(counted, out["dense"], xp.zeros_like(out["dense"]))
     estimator = distribution.estimator
     if estimator is None:
