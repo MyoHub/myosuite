@@ -123,6 +123,10 @@ def describe_action_transform(transform: Any) -> dict[str, Any]:
             getattr(fn, "__module__", None),
             getattr(fn, "__qualname__", ""),
         )
+        if inspect.ismethod(fn):
+            # A class method can depend on the class it is called on, not only on the one defining it.
+            module = fn.__self__.__module__
+            qualname = f"{fn.__self__.__qualname__}.{fn.__name__}"
         if not module or "<" in qualname:
             raise ValueError(
                 f"{fn!r} cannot be recorded in a contract: use a module-level "

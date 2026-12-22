@@ -508,6 +508,29 @@ def test_contract_rejects_instance_bound_transforms() -> None:
         describe_action_transform(_Adapt(1.0).scale)
 
 
+class _Half:
+    factor = 0.5
+
+    @classmethod
+    def scale(cls, action, xp):
+        return xp.clip(cls.factor * action, 0.0, 1.0)
+
+
+class _Full(_Half):
+    factor = 1.0
+
+
+def test_contract_records_the_class_a_class_method_is_bound_to() -> None:
+    from myosuite.utils.checkpoint_manifest import describe_action_transform
+
+    assert describe_action_transform(_Half.scale) == {
+        "transform": f"{__name__}:_Half.scale"
+    }
+    assert describe_action_transform(_Full.scale) == {
+        "transform": f"{__name__}:_Full.scale"
+    }
+
+
 def test_muscle_saturation_bounds_see_through_partials() -> None:
     from myosuite.biomechanics.effort import muscle_saturation_bounds
     from myosuite.terms.base_action import sigmoid_muscle_activation
