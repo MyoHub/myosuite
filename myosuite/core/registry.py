@@ -24,6 +24,7 @@ from gymnasium.envs.registration import WrapperSpec, registry as _gym_registry
 
 from myosuite.core.config import EnvConfig, TaskConfig, check_control_step
 from myosuite.core.multi_agent_config import MultiAgentTaskConfig
+from myosuite.envs.muscle_stages import reject_personalisation_kwargs
 from myosuite.envs.wrappers import normalize_features
 
 if TYPE_CHECKING:
@@ -426,7 +427,11 @@ def make_env(
     backend = backend or config.backend
     if backend == "cpu":
         return _make_cpu(config, overrides)
-    elif backend == "mjx":
+    # CPU envs check this in ``MyoGymnasiumEnv.__new__``.
+    reject_personalisation_kwargs(
+        config.env_id, {**config.task_kwargs, **config.backend_options, **overrides}
+    )
+    if backend == "mjx":
         return _make_mjx(config, overrides)
     elif backend == "mjlab":
         return _make_mjlab(config, overrides)

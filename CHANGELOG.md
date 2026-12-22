@@ -35,6 +35,8 @@ Changes since **v3.1.0** (2026-11-11).
 
 ### Changed
 
+* **`make_env` refuses a subject's `scales` and `total_mass` on every backend ([#1002]).** Envs whose constructor accepts
+  any keyword used to ignore them and build the nominal body.
 * **Python 3.11 default across CI, docs and install guides ([#808]).** Workflows (`python-app.yml`, `docs.yml`,
   `pipy_release.yml`), Read the Docs and `uv` setup examples now pin to Python 3.11 instead of 3.10. Package metadata
   keeps `requires-python = ">=3.10"` (tested on Linux CI) until the MuJoCo 4 transition, and the full CI matrix adds
@@ -422,6 +424,7 @@ Changes since **v3.1.0** (2026-11-11).
 [#810]: https://github.com/MyoHub/myosuite/pull/810
 [#923]: https://github.com/MyoHub/myosuite/pull/923
 [#928]: https://github.com/MyoHub/myosuite/pull/928
+[#1002]: https://github.com/MyoHub/myosuite/pull/1002
 ## [3.1.0] - 2026-11-11
 
 Changes since **v3.0.0** (2026-10-07). `git log v3.0.0..v3.1.0` has the full commit list.

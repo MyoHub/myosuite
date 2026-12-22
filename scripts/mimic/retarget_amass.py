@@ -205,7 +205,10 @@ def _markdown(summary: dict[str, Any]) -> str:
         "|---|---|---|---|",
     ]
     for k, v in s["stats"].items():
-        lines.append(f"| {k} | {v['median']:.4g} | {v['p95']:.4g} | {v['max']:.4g} |")
+        cells = [
+            "-" if v[q] is None else f"{v[q]:.4g}" for q in ("median", "p95", "max")
+        ]
+        lines.append(f"| {k} | " + " | ".join(cells) + " |")
     lines += [
         "",
         "Thresholds: " + ", ".join(f"{k}={v}" for k, v in s["thresholds"].items()),
