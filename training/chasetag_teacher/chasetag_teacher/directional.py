@@ -40,9 +40,49 @@ from torch import nn
 
 from myosuite.envs.myo.tasks.mimic.policy import ActorCritic
 
-DIR_OBS_DIM, ACT_DIM, FBVS_OBS_DIM = 528, 354, 546
-HEADING_SLICE = slice(520, 522)
+from ._directional_names import ACTUATOR_NAMES, JOINT_NAMES
+
+_ROOT_QPOS_DIM, _ROOT_QVEL_DIM = 7, 6
+_JOINT_DIM = len(JOINT_NAMES) - 1
+_NQ, _NV = _ROOT_QPOS_DIM + _JOINT_DIM, _ROOT_QVEL_DIM + _JOINT_DIM
+ACT_DIM = len(ACTUATOR_NAMES)
+_HEADING_START = 2 * _JOINT_DIM + ACT_DIM + 2  # After the root's xy velocity.
+HEADING_SLICE = slice(_HEADING_START, _HEADING_START + 2)
 """The commanded heading in the directional observation."""
+DIR_OBS_DIM = HEADING_SLICE.stop + 6  # Roll, pitch, angular velocity and z velocity.
+
+
+@dataclass(frozen=True)
+class _FBVsLayout:
+    qpos: slice
+    qvel: slice
+    act: slice
+    own_xy: slice
+    relative_xy: slice
+    runner: slice
+
+
+def _fbvs_layout() -> _FBVsLayout:
+    qpos = slice(0, _NQ)
+    qvel = slice(qpos.stop, qpos.stop + _NV)
+    act = slice(qvel.stop, qvel.stop + ACT_DIM)
+    own = act.stop
+    relative = own + 3 + 3  # Own pelvis position and velocity.
+    chaser = relative + 3 + 3 + 1  # Relative position, velocity and distance.
+    runner = chaser + 1  # The role vector is [chaser, runner].
+    return _FBVsLayout(
+        qpos,
+        qvel,
+        act,
+        slice(own, own + 2),
+        slice(relative, relative + 2),
+        slice(runner, runner + 1),
+    )
+
+
+_FBVS = _fbvs_layout()
+FBVS_OBS_DIM = _FBVS.runner.stop
+
 COMPASS = {
     "E": 0,
     "NE": 45,
@@ -86,13 +126,26 @@ def directional_obs_torch(qpos: torch.Tensor, qvel: torch.Tensor, act: torch.Ten
     Returns:
         (B, 528) observations.
     """
+    if not torch.jit.is_tracing():
+        for name, tensor, width in (
+            ("qpos", qpos, _NQ),
+            ("qvel", qvel, _NV),
+            ("act", act, ACT_DIM),
+            ("heading", heading, 2),
+        ):
+            if tensor.ndim != 2 or tensor.shape != (qpos.shape[0], width):
+                raise ValueError(
+                    f"{name} must have shape (B, {width}) with the same batch size as qpos, got {tensor.shape}"
+                )
     yaw, roll, pitch = _quat_yaw_roll_pitch(qpos[:, 3:7])
     c, s = torch.cos(yaw), torch.sin(yaw)
     vx, vy = qvel[:, 0], qvel[:, 1]
     hx, hy = heading[:, 0], heading[:, 1]
     tail = torch.stack((c * vx + s * vy, -s * vx + c * vy, c * hx + s * hy, -s * hx + c * hy, roll, pitch,
                         qvel[:, 3], qvel[:, 4], qvel[:, 5], qvel[:, 2]), -1)  # fmt: skip
-    return torch.cat((qpos[:, 7:89], qvel[:, 6:88], act, tail), -1)
+    return torch.cat(
+        (qpos[:, _ROOT_QPOS_DIM:_NQ], qvel[:, _ROOT_QVEL_DIM:_NV], act, tail), -1
+    )
 
 
 def directional_obs(
@@ -156,9 +209,17 @@ class ChaseTagHeadingAdapter(nn.Module):
     """
 
     def forward(self, obs: torch.Tensor) -> torch.Tensor:
-        heading = role_heading_torch(obs[:, 531:533], obs[:, 537:539], obs[:, 545:546])
+        if not torch.jit.is_tracing() and (
+            obs.ndim != 2 or obs.shape[1] != FBVS_OBS_DIM
+        ):
+            raise ValueError(
+                f"FBVs observation must have shape (B, {FBVS_OBS_DIM}), got {obs.shape}"
+            )
+        heading = role_heading_torch(
+            obs[:, _FBVS.own_xy], obs[:, _FBVS.relative_xy], obs[:, _FBVS.runner]
+        )
         return directional_obs_torch(
-            obs[:, 0:89], obs[:, 89:177], obs[:, 177:531], heading
+            obs[:, _FBVS.qpos], obs[:, _FBVS.qvel], obs[:, _FBVS.act], heading
         )
 
 
@@ -216,6 +277,34 @@ class DirectionalScene:
 
         self.mj = mujoco
         self.model = compiled_scene("myofullbody")
+        dims = (self.model.nq, self.model.nv, self.model.na, self.model.nu)
+        expected = (_NQ, _NV, ACT_DIM, ACT_DIM)
+        if dims != expected:
+            raise ValueError(
+                f"Directional walker requires (nq, nv, na, nu) = {expected}, got {dims}"
+            )
+        if (
+            self.model.njnt != len(JOINT_NAMES)
+            or self.model.jnt_type[0] != mujoco.mjtJoint.mjJNT_FREE
+        ):
+            raise ValueError(
+                f"Directional walker requires one free root followed by {_JOINT_DIM} scalar joints"
+            )
+        for kind, lookup, names in (
+            ("joint", self.model.joint, JOINT_NAMES),
+            ("actuator", self.model.actuator, ACTUATOR_NAMES),
+        ):
+            for index, expected_name in enumerate(names):
+                actual_name = lookup(index).name
+                if actual_name != expected_name:
+                    raise ValueError(
+                        f"Directional walker requires the checkpoint's {kind} order. "
+                        f"Expected {expected_name!r} at index {index}, got {actual_name!r}"
+                    )
+        if not np.array_equal(self.model.actuator_actadr, np.arange(ACT_DIM)):
+            raise ValueError(
+                "Directional walker requires one activation per muscle in actuator order"
+            )
         self.data = mujoco.MjData(self.model)
         self._couplings = JointCouplings.from_model(self.model)
         self.frame_skip = frame_skip
@@ -235,7 +324,7 @@ class DirectionalScene:
         out = np.zeros(4)
         self.mj.mju_mulQuat(out, rot, q0[3:7])
         q0[3:7] = out
-        q0[7:] += rng.normal(0.0, joint_noise, self.nq - 7)
+        q0[_ROOT_QPOS_DIM:] += rng.normal(0.0, joint_noise, self.nq - _ROOT_QPOS_DIM)
         d.qpos[:] = q0
         project_joint_couplings(self._couplings, d.qpos, d.qvel)
         self.mj.mj_forward(m, d)

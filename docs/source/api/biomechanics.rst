@@ -1,28 +1,22 @@
 Biomechanics
 ============
 
-Musculoskeletal kinematics, retargeting, inverse dynamics, muscle redundancy solvers, and physiological movement metrics in :mod:`myosuite.biomechanics`.
+Musculoskeletal kinematics, retargeting, inverse dynamics, muscle redundancy solvers, and muscle effort metrics in :mod:`myosuite.biomechanics`.
 
-Inverse kinematics & landmark observability
--------------------------------------------
+Inverse kinematics
+------------------
 
 .. automodule:: myosuite.biomechanics.inverse_kinematics
    :members:
 
-.. automodule:: myosuite.biomechanics.observability
-   :members:
-
-OpenSim motions & force-plate loads
------------------------------------
+OpenSim motions
+---------------
 
 .. automodule:: myosuite.biomechanics.opensim_motion
    :members:
 
-.. automodule:: myosuite.biomechanics.opensim_grf
-   :members:
-
-Body, video & hand retargeting
-------------------------------
+Body retargeting
+----------------
 
 .. automodule:: myosuite.biomechanics.retarget
    :members:
@@ -30,22 +24,7 @@ Body, video & hand retargeting
 .. automodule:: myosuite.biomechanics.smplh
    :members:
 
-.. automodule:: myosuite.biomechanics.gvhmr
-   :members:
-
 .. automodule:: myosuite.biomechanics.retarget_smplh
-   :members:
-
-.. automodule:: myosuite.biomechanics.retarget_instanthmr
-   :members:
-
-.. automodule:: myosuite.biomechanics.mano
-   :members:
-
-.. automodule:: myosuite.biomechanics.hand_retarget
-   :members:
-
-.. automodule:: myosuite.biomechanics.hoi_retarget
    :members:
 
 Inverse dynamics & muscle redundancy
@@ -74,36 +53,8 @@ the nominal diagnostics are on ``bands.nominal``.
 .. automodule:: myosuite.biomechanics.uncertainty
    :members:
 
-External loads
---------------
-
-Measured body/site wrenches and held-mass gravity loads mapped to generalized forces.
-
-.. automodule:: myosuite.biomechanics.external_loads
-   :members:
-
-Camera
-------
-
-Calibrated metric camera reconstruction with depth lifting, triangulation and rejection diagnostics.
-
-.. automodule:: myosuite.biomechanics.camera
-   :members:
-
-Muscle effort, EMG & movement quality
--------------------------------------
+Muscle effort
+-------------
 
 .. automodule:: myosuite.biomechanics.effort
-   :members:
-
-.. automodule:: myosuite.biomechanics.emg
-   :members:
-
-.. automodule:: myosuite.biomechanics.kinematic_metrics
-   :members:
-
-Muscle mesh reconstruction
---------------------------
-
-.. automodule:: myosuite.viz.muscle_meshes
    :members:
