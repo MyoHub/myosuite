@@ -318,6 +318,11 @@ class VecEnvAdapter:
         return parts[0] if len(parts) == 1 else torch.cat(parts, dim=-1)
 
     @property
+    def task_kwargs(self) -> dict[str, Any]:
+        """Task arguments the environments were built with; evaluation needs the same."""
+        return dict(self._task_kwargs)
+
+    @property
     def step_dt(self) -> float | None:
         """Control period of the ``mjlab`` environment (``None`` on the CPU backend)."""
         if self._mjlab_env is None:
