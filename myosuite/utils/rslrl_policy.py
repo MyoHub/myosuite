@@ -181,6 +181,11 @@ def extract_actor_state_dict(
         )
     if any(k.startswith("memory_a.") for k in raw):
         raise ValueError(f"{checkpoint} has a recurrent actor, which is not supported.")
+    if state.get("obs_norm_state_dict"):
+        raise ValueError(
+            f"{checkpoint} stores its observation normalizer in 'obs_norm_state_dict', "
+            "as RSL-RL 2.x does, which is not supported."
+        )
 
     out: dict[str, torch.Tensor] = {}
     for k, v in raw.items():
@@ -331,6 +336,16 @@ def load_rslrl_policy(
     agent_params = _agent_params(checkpoint)
     actor_cfg = agent_params.get("actor") or agent_params.get("policy") or {}
 
+    other = [
+        k
+        for k in actor_state
+        if not k.startswith(("mlp.", "obs_normalizer.", "distribution."))
+    ]
+    if other:
+        raise ValueError(
+            f"{checkpoint} has actor weights besides an MLP, such as a recurrent or "
+            f"image network, which is not supported: {sorted(other)[:3]}"
+        )
     mlp_state = {
         k.removeprefix("mlp."): v
         for k, v in actor_state.items()

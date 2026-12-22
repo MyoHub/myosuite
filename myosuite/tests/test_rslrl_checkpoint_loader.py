@@ -156,6 +156,23 @@ def test_v3_mlp_checkpoint_loads_and_matches_forward(
         load_rslrl_policy(ckpt, act_dim)
 
 
+def test_weights_the_loader_cannot_use_are_refused(tmp_path: Path) -> None:
+    ckpt = tmp_path / "model_1.pt"
+    layer = {"0.weight": torch.ones(3, 4), "0.bias": torch.zeros(3)}
+    v2 = {
+        "model_state_dict": {f"actor.{k}": v for k, v in layer.items()},
+        "obs_norm_state_dict": {"_mean": torch.zeros(1, 4)},
+    }
+    v5 = {f"mlp.{k}": v for k, v in layer.items()} | {"rnn.weight": torch.ones(1)}
+    for state, match in (
+        (v2, "obs_norm_state_dict"),
+        ({"actor_state_dict": v5}, "rnn"),
+    ):
+        torch.save(state, ckpt)
+        with pytest.raises(ValueError, match=match):
+            load_rslrl_policy(ckpt, 3)
+
+
 def test_registered_actor_trunk_builder_loads_and_exports_onnx(tmp_path: Path) -> None:
     torch.manual_seed(11)
     obs_dim, hidden_dim, act_dim = 10, 20, 4
