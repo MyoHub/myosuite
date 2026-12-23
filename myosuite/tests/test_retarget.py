@@ -87,7 +87,7 @@ def test_round_trip_on_the_model(model, walk) -> None:
     assert met["landmark_rmse_mm"] < 2.0
 
 
-def test_calibration_sets_only_hinge_and_slide_joints() -> None:
+def test_maps_give_one_value_to_hinge_and_slide_joints_only() -> None:
     model = mujoco.MjModel.from_xml_string("""
     <mujoco><worldbody><body><freejoint name="root"/><geom size="0.1"/>
       <body name="arm"><joint name="shoulder" type="ball"/><geom size="0.1"/>
@@ -111,6 +111,9 @@ def test_calibration_sets_only_hinge_and_slide_joints() -> None:
     for joint in ("shoulder", "root"):
         with pytest.raises(ValueError, match=f"'{joint}' is not a hinge/slide joint"):
             calibrate(joint)
+        prior = rt.LandmarkMap("test", "0", (), posture=((joint, 0.0, 0.01),))
+        with pytest.raises(ValueError, match="independent hinge/slide joints"):
+            rt.LandmarkIK(model, prior)
 
 
 def test_independent_joint_limits() -> None:

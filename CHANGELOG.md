@@ -38,8 +38,8 @@ Changes since **v3.1.0** (2026-11-11).
   `--seed` (`RslRlPolicy.seed`), so the run is reproducible; torch's global RNG is left alone.
 * `scripts/train_sb3.py` without `--normalize` removes the `<out>_vecnormalize.pkl` of the run it overwrites. The
   loader applied those statistics to the new policy.
-* Landmark calibration raises `ValueError` if a map gives a ball or free joint a single value. A ball joint silently
-  kept its rest orientation ([#1034]).
+* Landmark maps raise `ValueError` if their calibration or a posture prior gives a ball or free joint a single value.
+  A calibrated ball joint silently kept its rest orientation, and a prior of 0 turned it by 180 degrees ([#1034]).
 
 ### Changed
 
