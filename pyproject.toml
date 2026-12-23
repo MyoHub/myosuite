@@ -37,6 +37,8 @@ dependencies = [
     "pandas",
     "osqp",
     "piqp>=0.8",
+    # Also installed by mink. Before 0.10, solves after the first one could be wrong.
+    "daqp>=0.10",
     # 3.11 fixes a crash when reading tendon wrap targets on copied specs
     # (google-deepmind/mujoco#3406); every recipe spec is a copy.
     "mujoco>=3.11,<4",

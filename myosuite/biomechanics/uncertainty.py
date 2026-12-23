@@ -74,7 +74,7 @@ class UncertaintyConfig:
         quantiles: Quantiles reported for every quantity.
         seed: Seed of the random generator.
         allow_inaccurate: Accept a ``"solved inaccurate"`` status as well as
-            ``"solved"`` (PIQP reports none). Other failures and nonfinite
+            ``"solved"`` (PIQP and DAQP report none). Other failures and nonfinite
             results always raise.
     """
 
@@ -100,10 +100,10 @@ class UncertaintyBands:
         reserve: ``(len(q), T, nv)`` reserve and residual quantiles.
         joint_torque: ``(len(q), T, nv)`` inverse-dynamics quantiles.
         contact_force: ``(len(q), T, nbody, 3)`` contact force quantiles [N].
-        sample_status: ``(samples, T)`` PIQP statuses, before quantiles.
-        sample_iterations: ``(samples, T)`` PIQP iteration counts.
-        sample_primal_residual: ``(samples, T)`` PIQP primal residuals of the QP.
-        sample_dual_residual: ``(samples, T)`` PIQP dual residuals of the QP.
+        sample_status: ``(samples, T)`` solver statuses, before quantiles.
+        sample_iterations: ``(samples, T)`` solver iteration counts.
+        sample_primal_residual: ``(samples, T)`` primal residuals of the QP.
+        sample_dual_residual: ``(samples, T)`` dual residuals of the QP.
     """
 
     nominal: StaticOptimizationResult

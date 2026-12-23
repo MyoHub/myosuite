@@ -27,13 +27,17 @@ from myosuite.biomechanics.static_optimization import (
 )
 
 pytestmark = pytest.mark.tier1
+_SOLVERS = ("piqp", "daqp")
 
 
+@pytest.mark.parametrize("solver", _SOLVERS)
 @pytest.mark.parametrize("contacts", [False, True])
 @pytest.mark.parametrize(
     "env_id", ["myoHandPoseRandom-v0", "myoLegWalk-v0", "myoFullBodyWaypoint-v0"]
 )
-def test_frames_meet_the_optimality_conditions(env_id: str, contacts: bool) -> None:
+def test_frames_meet_the_optimality_conditions(
+    env_id: str, contacts: bool, solver: str
+) -> None:
     """The conditions that make a frame the unique optimum, from MuJoCo's own forces."""
     env = make_env(env_id)
     model = env.unwrapped.model
@@ -43,9 +47,11 @@ def test_frames_meet_the_optimality_conditions(env_id: str, contacts: bool) -> N
     qpos = (model.key_qpos[0] if model.nkey else model.qpos0).copy()
     qpos[model.jnt_qposadr[model.jnt_type == mujoco.mjtJoint.mjJNT_HINGE]] += 0.05
     project_joint_couplings(couplings, qpos)
-    optimizer = StaticOptimizer(
+    # A config resolved for the default solver also suits the other one.
+    config = StaticOptimizer(
         model, StaticOptimizationConfig(contact_forces=contacts)
-    )
+    ).config
+    optimizer = StaticOptimizer(model, replace(config, solver=solver))
     reserve_force = np.asarray(optimizer.config.reserve_optimal_force)
     penalised = np.ones(model.nv, dtype=bool)
     if not contacts:
@@ -70,7 +76,9 @@ def test_frames_meet_the_optimality_conditions(env_id: str, contacts: bool) -> N
         multiplier = np.zeros(model.nv)
         multiplier[penalised] = (2 * frame.reserve / reserve_force**2)[penalised]
         np.testing.assert_allclose(
-            frame.activation, np.clip(unit @ multiplier / 2, 0.0, 1.0), atol=atol
+            frame.activation,
+            np.clip(unit @ multiplier / 2, 0.0, 1.0),
+            atol=atol if solver == "piqp" else 1e-8,
         )
         # Free coupling forces: the multipliers do no work along the couplings.
         slope = np.zeros((len(couplings.dep_dof), model.nv))
@@ -117,6 +125,116 @@ def test_native_solver_diagnostics_are_returned(
         assert clip.iterations.shape == clip.primal_residual.shape == (2,)
     finally:
         env.close()
+
+
+def test_daqp_agrees_with_piqp_and_starts_from_the_last_frame(arm_motion) -> None:
+    model, rec = arm_motion
+    clip, config = (rec["qpos"], rec["qvel"], rec["qacc"]), StaticOptimizationConfig()
+    reference = static_optimization(model, *clip, config=config)
+    config = replace(config, solver="daqp")
+    result = static_optimization(model, *clip, config=config)
+    assert (result.status == "solved").all()
+    for name in ("activation", "reserve", "constraint_force"):
+        np.testing.assert_allclose(
+            getattr(result, name), getattr(reference, name), atol=1e-4, err_msg=name
+        )
+    assert result.primal_residual.max() < 1e-9 and result.dual_residual.max() < 1e-9
+    alone = [StaticOptimizer(model, config).solve(*s).iterations for s in zip(*clip)]
+    assert result.iterations.sum() < 0.5 * np.sum(alone)
+
+
+def test_daqp_frames_do_not_depend_on_earlier_ones() -> None:
+    env = make_env("myoLegWalk-v0")
+    model = env.unwrapped.model
+    env.close()
+    config = StaticOptimizationConfig(solver="daqp", contact_forces=True)
+    kept, rng, pushes = StaticOptimizer(model, config), np.random.default_rng(0), []
+    for lift in (0.0, 0.3, 0.0, 0.0):  # the number of contacts changes
+        qpos = model.key_qpos[0].copy()
+        qpos[2] += lift
+        state = qpos, rng.normal(0, 0.3, model.nv), rng.normal(0, 5.0, model.nv)
+        frame, new = kept.solve(*state), StaticOptimizer(model, config).solve(*state)
+        assert frame.status == new.status == "solved"
+        np.testing.assert_allclose(frame.activation, new.activation, atol=1e-8)
+        np.testing.assert_allclose(frame.contact_force, new.contact_force, atol=1e-5)
+        pushes.append(np.abs(frame.contact_force).max() > 0)
+    assert pushes == [True, False, True, True]
+
+
+def test_daqp_accepts_redundant_couplings() -> None:
+    model = mujoco.MjModel.from_xml_string("""
+        <mujoco><worldbody><body>
+          <joint name="a"/><geom size="0.1" pos="0.2 0 0"/>
+          <body pos="0.4 0 0"><joint name="b"/><geom size="0.1" pos="0.2 0 0"/></body>
+        </body></worldbody>
+        <equality>
+          <joint joint1="a" joint2="b"/><joint joint1="a" joint2="b"/>
+        </equality>
+        <actuator><motor joint="a" ctrlrange="-1 1" ctrllimited="true"/></actuator>
+        </mujoco>""")
+    state = np.zeros(2), np.zeros(2), np.array([0.3, -0.2])
+    piqp_frame, daqp_frame = (
+        StaticOptimizer(model, StaticOptimizationConfig(solver=solver)).solve(*state)
+        for solver in _SOLVERS
+    )
+    assert daqp_frame.status == "solved" and daqp_frame.activation[0] != 0.0
+    for name in ("activation", "reserve", "constraint_force"):
+        np.testing.assert_allclose(
+            getattr(daqp_frame, name), getattr(piqp_frame, name), atol=1e-6
+        )
+
+
+@pytest.mark.parametrize("solver", _SOLVERS)
+def test_a_missing_frame_is_flagged_alone(arm_motion, solver: str) -> None:
+    model, rec = arm_motion
+    qpos, *rest = (rec[k][:4].copy() for k in ("qpos", "qvel", "qacc"))
+    config = StaticOptimizationConfig(solver=solver, on_failure="nan")
+    whole = static_optimization(model, qpos, *rest, config=config)
+    qpos[1] = np.nan
+    gap = static_optimization(model, qpos, *rest, config=config)
+    assert (gap.status == "solved").tolist() == [True, False, True, True]
+    assert np.isnan(gap.activation[1]).all()
+    np.testing.assert_allclose(
+        gap.activation[[0, 2, 3]], whole.activation[[0, 2, 3]], atol=1e-8
+    )
+
+
+def test_daqp_flags_frames_without_a_valid_solution() -> None:
+    env = make_env("myoElbowPose1D6MRandom-v0")
+    model = env.unwrapped.model
+    env.close()
+    config = StaticOptimizationConfig(
+        solver="daqp", reserve_optimal_force=0.0, on_failure="nan"
+    )
+    optimizer = StaticOptimizer(model, config)
+    state = np.array([1.0]), np.zeros(1), np.zeros(1)
+    held = optimizer.solve(*state)
+    assert held.status == "solved" and held.reserve == 0.0
+    unsolvable = {
+        "primal infeasible": {"external_qfrc": np.array([1e6])},
+        "numerical error": {"max_activation": np.full(model.nu, np.nan)},
+    }
+    for status, change in unsolvable.items():
+        frame = optimizer.solve(*state, **change)
+        assert frame.status == status and np.isnan(frame.activation).all()
+        after = optimizer.solve(*state)  # and leaves no trace
+        np.testing.assert_allclose(after.activation, held.activation, atol=1e-10)
+    assert optimizer.solve(*state, np.array([np.nan])).status == "numerical error"
+
+    class Wrong:
+        """A solver that reports a wrong solution as optimal."""
+
+        model = optimizer._daqp
+
+        def __getattr__(self, name: str):
+            return getattr(self.model, name)
+
+        def solve(self):
+            x, *rest = self.model.solve()
+            return x + 0.01, *rest
+
+    optimizer._daqp = Wrong()
+    assert optimizer.solve(*state).status == "numerical error"
 
 
 def _qfrc_actuator(model: mujoco.MjModel, qpos, qvel, activation) -> np.ndarray:
@@ -481,20 +599,22 @@ def test_public_optimizer_keeps_caller_model_unchanged() -> None:
         env.close()
 
 
-def test_unsolved_frames_warn_once_per_clip(arm_motion) -> None:
-    """Frames PIQP stops on (here at ``max_iter``) are flagged, not returned silently.
+@pytest.mark.parametrize("solver", _SOLVERS)
+def test_unsolved_frames_warn_once_per_clip(arm_motion, solver: str) -> None:
+    """Frames that stop early (here at ``max_iter``) are flagged, not returned silently.
 
     Before, a 1-iteration solve returned every frame as an ordinary result and
     warned nothing, with activations up to 0.7 off the solved clip.
     """
     model, rec = arm_motion
     clip = (model, rec["qpos"][:5], rec["qvel"][:5], rec["qacc"][:5])
+    config = StaticOptimizationConfig(solver=solver)
     with warnings.catch_warnings(record=True) as record:
         warnings.simplefilter("always")
-        static_optimization(*clip)
+        static_optimization(*clip, config=config)
         solved = [w for w in record if "did not solve" in str(w.message)]
         assert not solved
-        out = static_optimization(*clip, config=StaticOptimizationConfig(max_iter=1))
+        out = static_optimization(*clip, config=replace(config, max_iter=1))
     failed = out.status != "solved"
     flagged = [w for w in record if "did not solve" in str(w.message)]
     assert failed.any()
@@ -503,14 +623,16 @@ def test_unsolved_frames_warn_once_per_clip(arm_motion) -> None:
     assert f"did not solve {failed.sum()} of 5 frames" in str(flagged[0].message)
 
 
-def test_unsolved_frames_raise_or_become_nan(arm_motion) -> None:
+@pytest.mark.parametrize("solver", _SOLVERS)
+def test_unsolved_frames_raise_or_become_nan(arm_motion, solver: str) -> None:
     """``on_failure="raise"`` names the frame; ``"nan"`` blanks only its solution."""
     model, rec = arm_motion
     clip = (model, rec["qpos"][:5], rec["qvel"][:5], rec["qacc"][:5])
-    config = StaticOptimizationConfig(max_iter=1, on_failure="raise")
-    with pytest.raises(RuntimeError, match=r"frame \d+ of 5: PIQP did not solve"):
+    config = StaticOptimizationConfig(solver=solver, max_iter=1, on_failure="raise")
+    message = f"{solver.upper()} did not solve"
+    with pytest.raises(RuntimeError, match=rf"frame \d+ of 5: {message}"):
         static_optimization(*clip, config=config)
-    with pytest.raises(RuntimeError, match="PIQP did not solve"):
+    with pytest.raises(RuntimeError, match=message):
         StaticOptimizer(model, config).solve(
             rec["qpos"][0], rec["qvel"][0], rec["qacc"][0]
         )
@@ -524,3 +646,5 @@ def test_unsolved_frames_raise_or_become_nan(arm_motion) -> None:
     assert np.isfinite(out.joint_torque).all()
     with pytest.raises(ValueError, match="on_failure"):
         StaticOptimizer(model, replace(config, on_failure="ignore"))
+    with pytest.raises(ValueError, match="solver must be one of"):
+        StaticOptimizer(model, replace(config, solver="osqp"))

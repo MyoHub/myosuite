@@ -40,8 +40,8 @@ jump as a foot lands or lifts off. Residuals are then penalised too, so contacts
 carry what they can and residuals flag what they cannot (pulling, too little
 friction, a missed contact).
 
-:class:`StaticOptimizer` solves one frame at a time (with PIQP), so the same code
-serves offline clips and a live stream::
+:class:`StaticOptimizer` solves one frame at a time (with PIQP or DAQP), so the same
+code serves offline clips and a live stream::
 
     so = StaticOptimizer(model)
     frame = so.solve(qpos, qvel, qacc)  # one state
@@ -57,8 +57,10 @@ import copy
 import warnings
 from collections import Counter
 from dataclasses import dataclass, fields, replace
+from types import SimpleNamespace
 from typing import Any, Literal, get_args
 
+import daqp
 import mujoco
 import numpy as np
 import piqp
@@ -78,19 +80,28 @@ _STATUS = {
     piqp.PIQP_PRIMAL_INFEASIBLE: "primal infeasible",
     piqp.PIQP_DUAL_INFEASIBLE: "dual infeasible",
 }
+# The same names for DAQP's exit flags.
+_DAQP_STATUS = {
+    1: "solved",
+    -1: "primal infeasible",
+    -4: "maximum iterations reached",
+}
+# Default iteration limits. One DAQP iteration changes a single bound.
+_MAX_ITER = {"piqp": 250, "daqp": 10_000}
 _CONTACT_ROWS = (
     mujoco.mjtConstraint.mjCNSTR_CONTACT_FRICTIONLESS,
     mujoco.mjtConstraint.mjCNSTR_CONTACT_PYRAMIDAL,
 )
 OnFailure = Literal["warn", "raise", "nan"]
+Solver = Literal["piqp", "daqp"]
 
 
 class StaticOptimizationWarning(UserWarning):
-    """PIQP did not solve some frames of a static optimization."""
+    """The solver did not solve some frames of a static optimization."""
 
 
 class StaticOptimizationError(RuntimeError):
-    """PIQP did not solve a frame of a static optimization (``on_failure="raise"``)."""
+    """The solver did not solve a frame (``on_failure="raise"``)."""
 
 
 @dataclass(frozen=True)
@@ -108,8 +119,10 @@ class StaticOptimizationConfig:
             isometric forces or actuator forces at full control ``F``); dofs no
             actuator spans get 1 N m (or N).
         min_activation: Lower bound of muscle activations.
-        tolerance: PIQP's absolute and relative tolerance.
-        max_iter: PIQP's iteration limit per frame.
+        tolerance: PIQP's absolute and relative tolerance, or DAQP's tolerance on the
+            constraints.
+        max_iter: Iteration limit per frame; ``None`` is 250 for PIQP and 10000 for
+            DAQP, which changes one bound per iteration.
         contact_forces: Estimate contact forces with world-fixed bodies.
         contact_distance: Gap up to which a contact can push [m]. It must cover
             the error of the clip's foot heights: 1 cm suits clips solved on this
@@ -124,25 +137,31 @@ class StaticOptimizationConfig:
         residual_optimal_force: Optimal force of the free-joint residuals when
             contacts are estimated [N or N m]; ``None`` is a tenth of the body
             weight. Without contacts residuals are not penalised.
-        on_failure: What to do with a frame PIQP did not solve (any status but
+        on_failure: What to do with a frame the solver did not solve (any status but
             ``"solved"``, e.g. ``"maximum iterations reached"``): ``"warn"``
             keeps its unconverged solution and warns
             (:func:`static_optimization` once per clip, with the failed frame
             count), ``"raise"`` raises :class:`StaticOptimizationError`, and
             ``"nan"`` returns NaN activations and forces for it (``joint_torque``,
             ``status`` and solver diagnostics stay).
+        solver: ``"piqp"`` (interior point) or ``"daqp"`` (active set). Both solve the
+            same problem. DAQP finds the exact optimum and starts from the last frame's
+            solution. It is faster on arm, hand and leg models and on smooth motions.
+            On the torso and the full body, PIQP is faster for unrelated or heavily
+            loaded frames, and its time per frame varies less.
     """
 
     reserve_optimal_force: float | tuple[float, ...] | None = None
     reserve_fraction: float = 0.005
     min_activation: float = 0.0
     tolerance: float = 1e-12
-    max_iter: int = 250
+    max_iter: int | None = None
     contact_forces: bool = False
     contact_distance: float = 0.01
     contact_optimal_force: float | None = None
     residual_optimal_force: float | None = None
     on_failure: OnFailure = "warn"
+    solver: Solver = "piqp"
 
 
 @dataclass(frozen=True)
@@ -159,10 +178,10 @@ class StaticOptimizationResult:
             and contacts.
         joint_torque: ``(..., nv)`` inverse dynamics ``tau``, the sum of the actuator,
             reserve and constraint generalized forces.
-        status: ``(...)`` PIQP status, ``"solved"`` when converged.
-        iterations: ``(...)`` PIQP iteration count.
-        primal_residual: ``(...)`` PIQP primal residual of the QP.
-        dual_residual: ``(...)`` PIQP dual residual of the QP.
+        status: ``(...)`` solver status, ``"solved"`` when converged.
+        iterations: ``(...)`` solver iteration count.
+        primal_residual: ``(...)`` primal residual of the QP.
+        dual_residual: ``(...)`` dual residual of the QP.
         contact_force: ``(..., nbody, 3)`` world-frame contact force on each body
             (zero without ``contact_forces``); body 0 holds the reaction on the world.
         contact_qfrc: ``(..., nv)`` generalized force of those contact forces, the
@@ -205,7 +224,7 @@ class StaticOptimizer:
         Raises:
             ValueError: If an actuator's force is clamped (``forcelimited``,
                 joint ``actuatorfrcrange``) or has more than one activation, or
-                ``on_failure`` is not one of ``"warn"``, ``"raise"``, ``"nan"``.
+                ``on_failure`` or ``solver`` is not one of its options.
         """
         self._initialize(copy.deepcopy(model), config)
 
@@ -227,6 +246,12 @@ class StaticOptimizer:
             raise ValueError(
                 f"on_failure must be one of {get_args(OnFailure)}: {cfg.on_failure!r}"
             )
+        if cfg.solver not in get_args(Solver):
+            raise ValueError(
+                f"solver must be one of {get_args(Solver)}: {cfg.solver!r}"
+            )
+        self._daqp = daqp.Model()
+        self._daqp_shape: tuple[int, ...] | None = None
         unsupported = [
             m.actuator(i).name
             for i in range(m.nu)
@@ -342,6 +367,12 @@ class StaticOptimizer:
         mujoco.mj_fwdActuation(m, d)
         return d.actuator_force.copy()
 
+    @property
+    def _max_iter(self) -> int:
+        """The iteration limit of the chosen solver."""
+        limit = self.config.max_iter
+        return _MAX_ITER[self.config.solver] if limit is None else limit
+
     def _solve_qp(
         self,
         balance: np.ndarray,
@@ -353,13 +384,15 @@ class StaticOptimizer:
         """Minimise ``sum(weight * x**2)`` s.t. ``balance @ x = load``, ``lower <= x <= upper``.
 
         Returns:
-            ``(x, status, info)`` with PIQP's diagnostics ``info``.
+            ``(x, status, info)`` with the solver's diagnostics ``info``.
         """
+        if self.config.solver == "daqp":
+            return self._solve_daqp(balance, load, lower, upper, weight)
         solver = piqp.SparseSolver()
         settings, tolerance = solver.settings, self.config.tolerance
         settings.eps_abs = settings.eps_rel = tolerance
         settings.eps_duality_gap_abs = settings.eps_duality_gap_rel = tolerance
-        settings.max_iter = self.config.max_iter
+        settings.max_iter = self._max_iter
         solver.setup(
             sparse.diags(2.0 * weight, format="csc"),
             np.zeros(len(weight)),
@@ -370,6 +403,62 @@ class StaticOptimizer:
         )
         status = _STATUS.get(solver.solve(), "numerical error")
         return solver.result.x, status, solver.result.info
+
+    def _solve_daqp(
+        self,
+        balance: np.ndarray,
+        load: np.ndarray,
+        lower: np.ndarray,
+        upper: np.ndarray,
+        weight: np.ndarray,
+    ) -> tuple[np.ndarray, str, Any]:
+        """:meth:`_solve_qp` with DAQP, started from the last frame's active set.
+
+        DAQP needs a well-conditioned cost. Coupling forces and unpenalised residuals
+        have (almost) none, so they are projected out and follow from the balance.
+        """
+        x = np.full(len(weight), np.nan)
+        info = SimpleNamespace(iter=0, primal_res=np.inf, dual_res=np.inf)
+        if not (np.isfinite(balance).all() and np.isfinite(load).all()):
+            return x, "numerical error", info
+        free = weight < 1.0
+        u, s, vt = np.linalg.svd(balance[:, free])
+        rank = int((s > 1e-10 * s.max(initial=0.0)).sum())
+        kept = balance[:, ~free]
+        A, b, n = u[:, rank:].T @ kept, u[:, rank:].T @ load, kept.shape[1]
+        problem = {
+            "A": np.ascontiguousarray(A),
+            "bupper": np.r_[upper[~free], b],
+            "blower": np.r_[lower[~free], b],
+        }
+        self._daqp.settings = {
+            "primal_tol": self.config.tolerance,
+            "iter_limit": self._max_iter,
+        }
+        if A.shape == self._daqp_shape:
+            self._daqp.update(**problem)
+        else:
+            equation = np.r_[np.zeros(n), np.full(len(b), 5)].astype(np.int32)
+            self._daqp.setup(2.0 * np.eye(n), np.zeros(n), **problem, sense=equation)
+            self._daqp_shape = A.shape
+        x[~free], _, flag, result = self._daqp.solve()
+        rest = load - kept @ x[~free]
+        x[free] = vt[:rank].T @ (u[:, :rank].T @ rest / s[:rank])
+
+        multiplier = result["lam"]
+        info.iter = result["iterations"]
+        info.primal_res = np.r_[
+            np.abs(balance @ x - load), x - upper, lower - x, 0.0
+        ].max()
+        info.dual_res = np.abs(
+            2.0 * x[~free] + multiplier[:n] + A.T @ multiplier[n:]
+        ).max(initial=0.0)
+        status = _DAQP_STATUS.get(flag, "numerical error")
+        # DAQP can report a nonfinite result as optimal, so check the balance itself.
+        accepted = max(1e-6, 1e3 * self.config.tolerance) * (1.0 + np.abs(load).max())
+        if status == "solved" and not info.primal_res <= accepted:
+            status = "numerical error"
+        return x, status, info
 
     def solve(
         self,
@@ -398,11 +487,11 @@ class StaticOptimizer:
             The solution of this frame.
 
         Raises:
-            StaticOptimizationError: If PIQP did not solve it and
+            StaticOptimizationError: If the solver did not solve it and
                 ``on_failure="raise"``.
 
         Warns:
-            StaticOptimizationWarning: If PIQP did not solve it and
+            StaticOptimizationWarning: If the solver did not solve it and
                 ``on_failure="warn"``.
         """
         lo, hi = self._lo, self._hi
@@ -491,15 +580,16 @@ class StaticOptimizer:
     def _apply_failure_policy(
         self, result: StaticOptimizationResult
     ) -> StaticOptimizationResult:
-        """*result* as ``config.on_failure`` says, if PIQP did not solve its frame."""
-        status = str(result.status)
+        """*result* as ``config.on_failure`` says, if its frame was not solved."""
+        status, solver = str(result.status), self.config.solver.upper()
         if status == "solved":
             return result
         if self.config.on_failure == "raise":
-            raise StaticOptimizationError(f"PIQP did not solve the frame: {status}")
+            raise StaticOptimizationError(f"{solver} did not solve the frame: {status}")
         if self.config.on_failure == "warn":
             warnings.warn(
-                f"PIQP did not solve the frame ({status}); its activations are not optimal",
+                f"{solver} did not solve the frame ({status}); its activations are not "
+                "optimal",
                 StaticOptimizationWarning,
                 stacklevel=3,
             )
@@ -575,12 +665,12 @@ def static_optimization(
         The per-frame solutions stacked along a leading axis.
 
     Raises:
-        StaticOptimizationError: At the first frame PIQP did not solve, with
+        StaticOptimizationError: At the first frame the solver did not solve, with
             ``on_failure="raise"``.
 
     Warns:
-        StaticOptimizationWarning: Once, with the number of frames PIQP did not
-            solve and their statuses, with ``on_failure="warn"``.
+        StaticOptimizationWarning: Once, with the number of unsolved frames and
+            their statuses, with ``on_failure="warn"``.
     """
     return _solve_clip(
         StaticOptimizer(model, config), qpos, qvel, qacc, external_qfrc, stacklevel=3
@@ -617,7 +707,8 @@ def _solve_clip(
     failed = result.status != "solved"
     if failed.any() and so.config.on_failure == "warn":
         warnings.warn(
-            f"PIQP did not solve {int(failed.sum())} of {len(failed)} frames "
+            f"{so.config.solver.upper()} did not solve {int(failed.sum())} of "
+            f"{len(failed)} frames "
             f"({dict(Counter(result.status[failed].tolist()))}); their activations "
             "are not optimal (StaticOptimizationConfig: max_iter, tolerance, on_failure)",
             StaticOptimizationWarning,
