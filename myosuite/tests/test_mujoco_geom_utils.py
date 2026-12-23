@@ -212,3 +212,127 @@ def test_explicit_inertia_scales_without_cumulative_drift(full_inertia: bool) ->
             np.testing.assert_allclose(
                 getattr(model, name), getattr(ref, name), atol=1e-12, err_msg=name
             )
+
+
+@pytest.mark.parametrize("span", [0, 1, 10])
+def test_statistics_include_joint_offsets_and_plane_span(span: int) -> None:
+    xml = f"""
+    <mujoco>
+      <worldbody>
+        <geom type="plane" size="0 {span} 0.1" pos="0 0 -2"/>
+        <body name="link">
+          <joint pos="0.5 0 0"/>
+          <joint pos="0.1 0 0" axis="0 1 0"/>
+          <geom name="ball" size="0.02"/>
+          <geom size="0.01" pos="0 0.04 0"/>
+        </body>
+        <body name="empty"/>
+      </worldbody>
+    </mujoco>
+    """
+    spec = mujoco.MjSpec.from_string(xml)
+    model = spec.compile()
+    model.geom("ball").size[0] = 0.05
+    refresh_geom_derived_fields(model, spec, [model.body("link").id])
+
+    spec.geom("ball").size[0] = 0.05
+    expected = spec.compile()
+    for name in ("meansize", "extent", "center"):
+        np.testing.assert_allclose(
+            getattr(model.stat, name),
+            getattr(expected.stat, name),
+            rtol=1e-12,
+            atol=1e-12,
+        )
+
+
+def test_refresh_honours_minimum_extent() -> None:
+    spec = mujoco.MjSpec.from_string("""
+        <mujoco><worldbody>
+          <geom type="plane" size="0 0 0.1" pos="0 0 -0.1"/>
+          <geom type="plane" size="0 0 0.1" pos="0 0 0.1"/>
+          <body name="link">
+            <joint pos="0.125 0 0"/>
+            <geom name="ball" size="0.02"/>
+          </body>
+        </worldbody></mujoco>
+    """)
+    model = spec.compile()
+    model.geom("ball").size[0] = 0.05
+    refresh_geom_derived_fields(model, spec, [model.body("link").id])
+    spec.geom("ball").size[0] = 0.05
+    assert model.stat.extent == pytest.approx(spec.compile().stat.extent, abs=1e-12)
+
+
+@pytest.mark.parametrize(
+    "scene",
+    [
+        '<geom type="plane" size="0 0 0.1" pos="0 0 -0.1"/>'
+        '<geom type="plane" size="0 0 0.1" pos="0 0 0.1"/>',
+        '<geom type="hfield" hfield="ground" pos="0 0 -1"/>',
+        '<camera pos="0 0 8"/><light pos="0 5 0"/>',
+    ],
+)
+def test_refresh_accounts_for_parent_joint_bounds(scene: str) -> None:
+    spec = mujoco.MjSpec.from_string(f"""
+        <mujoco>
+          <asset><hfield name="ground" nrow="2" ncol="2" size="2 1 0.1 0.1"/></asset>
+          <worldbody>
+            {scene}
+            <body name="base"><freejoint/><geom name="ball" size="0.02" mass="1"/>
+              <body><joint pos="0.12 0 0"/><geom size="0.08"/></body>
+            </body>
+          </worldbody>
+        </mujoco>
+    """)
+    model = spec.compile()
+    model.geom("ball").size[0] = 0.08
+    refresh_geom_derived_fields(model, spec, [model.body("base").id])
+    spec.geom("ball").size[0] = 0.08
+    ref = spec.compile()
+    for name in ("extent", "center", "meansize"):
+        np.testing.assert_allclose(
+            getattr(model.stat, name), getattr(ref.stat, name), rtol=1e-12, atol=1e-12
+        )
+
+
+def test_refresh_uses_reference_pose_for_statistics() -> None:
+    spec = mujoco.MjSpec.from_string("""
+        <mujoco><worldbody>
+          <site pos="-0.25 0 0"/><site pos="1.25 0 0"/>
+          <body name="link">
+            <joint type="slide" axis="1 0 0" springref="1"/>
+            <geom name="ball" size="0.02" mass="1"/>
+          </body>
+        </worldbody></mujoco>
+    """)
+    model = spec.compile()
+    model.geom("ball").size[0] = 0.1
+    refresh_geom_derived_fields(model, spec, [model.body("link").id])
+    spec.geom("ball").size[0] = 0.1
+    ref = spec.compile()
+    for name in ("meansize", "extent", "center", "meaninertia"):
+        np.testing.assert_allclose(
+            getattr(model.stat, name), getattr(ref.stat, name), rtol=1e-12, atol=1e-12
+        )
+
+
+def test_refresh_respects_coincident_frames() -> None:
+    spec = mujoco.MjSpec.from_string("""
+        <mujoco><worldbody>
+          <body name="link">
+            <freejoint/>
+            <inertial pos="0 0 0" mass="1" diaginertia="0.1 0.1 0.1"/>
+            <geom name="ball" pos="5e-7 0 0" size="0.02"/>
+          </body>
+        </worldbody></mujoco>
+    """)
+    model = spec.compile()
+    model.geom("ball").size[0] = 0.1
+    refresh_geom_derived_fields(model, spec, [model.body("link").id])
+    spec.geom("ball").size[0] = 0.1
+    ref = spec.compile()
+    for name in ("meansize", "extent"):
+        assert getattr(model.stat, name) == pytest.approx(
+            getattr(ref.stat, name), rel=1e-12, abs=1e-12
+        )

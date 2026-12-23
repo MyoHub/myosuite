@@ -164,6 +164,13 @@ def test_native_fallback_specs_are_kept_per_disable_fingers() -> None:
         assert second.compile().nu == third.compile().nu == n_actuators
         with_fingers = getattr(module, build)(config_dict.create(disable_fingers=False))
         assert with_fingers.compile().nu > n_actuators
+        joint_names = {joint.name for joint in first.joints}
+        for side in ("r", "l"):
+            finger = f"mcp2_flexion_{side}"
+            assert with_fingers.joint(finger) is not None
+            assert finger not in joint_names
+            assert {f"flexion_{side}", f"pro_sup_{side}"} <= joint_names
+        assert not any(a.name.startswith("FDS2") for a in first.actuators)
 
 
 def test_bimanual_spec_cache_follows_the_scene_variable(monkeypatch) -> None:

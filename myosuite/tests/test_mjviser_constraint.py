@@ -22,11 +22,8 @@ pytestmark = pytest.mark.tier1
 def test_mjviser_capped_before_mujoco_core_4_while_mujoco_under_4() -> None:
     """While core pins mujoco<4, mjviser must exclude >=0.0.17 (requires mujoco-core>=4.0.1)."""
     config = tomllib.loads((Path(__file__).parents[2] / "pyproject.toml").read_text())
-    deps = {
-        req.name: req
-        for raw in config["project"]["dependencies"]
-        if (req := Requirement(raw)).marker is None
-    }
+    reqs = (Requirement(raw) for raw in config["project"]["dependencies"])
+    deps = {req.name: req for req in reqs if req.marker is None}
     mujoco_spec = deps["mujoco"].specifier
     mjviser_spec = deps["mjviser"].specifier
     if not mujoco_spec.contains("4.0.1"):

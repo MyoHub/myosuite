@@ -94,6 +94,48 @@ def test_write_checkpoint_manifests_reads_utf8_table() -> None:
     assert len(matches) > 0
 
 
+def test_retarget_amass_report_without_values() -> None:
+    """A metric no clip has (e.g. no foot contact) has ``None`` statistics."""
+    mod = _load_module("_test_retarget_amass_report", "scripts/mimic/retarget_amass.py")
+    summary = {
+        "model": "m",
+        "model_version": "1",
+        "landmark_map": "l",
+        "landmark_map_version": 1,
+        "clips": 1,
+        "frames": 1,
+        "fit_ms_per_frame": 1.0,
+        "wall_s": 1.0,
+        "workers": 1,
+        "errors": [],
+        "flagged": [],
+        "thresholds": {},
+        "stats": {
+            "sliding_mps": {"median": None, "p95": None, "max": None},
+            "fit_mm": {"median": 1.0, "p95": 2.0, "max": 3.0},
+        },
+    }
+    report = mod._markdown(summary)
+    assert "| sliding_mps | - | - | - |" in report
+    assert "| fit_mm | 1 | 2 | 3 |" in report
+
+
+@pytest.mark.parametrize("name", ["missing", "empty", "clip.npz", "empty.txt"])
+def test_retarget_amass_refuses_an_input_without_clips(
+    name: str, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A mistyped path must not end as a successful run with 0 clips."""
+    mod = _load_module("_test_retarget_amass_input", "scripts/mimic/retarget_amass.py")
+    (tmp_path / "empty").mkdir()
+    (tmp_path / "clip.npz").touch()
+    (tmp_path / "empty.txt").touch()
+    args = ["--body-models", str(tmp_path), "--report-dir", str(tmp_path)]
+    with pytest.raises(SystemExit) as err:
+        mod.main([str(tmp_path / name), *args])
+    assert err.value.code == 2
+    assert name in capsys.readouterr().err
+
+
 def test_retarget_amass_cross_platform_workers_and_posix_labels(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
