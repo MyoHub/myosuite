@@ -22,7 +22,10 @@ from typing import TYPE_CHECKING, Any
 import gymnasium as gym
 import numpy as np
 
-from myosuite.envs.muscle_stages import reject_removed_kwargs
+from myosuite.envs.muscle_stages import (
+    reject_personalisation_kwargs,
+    reject_removed_kwargs,
+)
 from myosuite.utils.path_utils import evaluate_success as _evaluate_success
 from myosuite.utils.policy_utils import examine_policy as _examine_policy
 
@@ -169,6 +172,14 @@ class CpuEnvAccessor:
     def site_xpos(self, site_ids: Any) -> np.ndarray:
         return self._data.site_xpos[site_ids].copy()
 
+    def site_xmat(self, site_ids: Any) -> np.ndarray:
+        xmat = self._data.site_xmat[site_ids]
+        return xmat.reshape(*xmat.shape[:-1], 3, 3).copy()
+
+    def site_ang_vel(self, site_ids: Any) -> np.ndarray:
+        # the rotational part of the body's cvel, as mjlab's site_ang_vel_w
+        return self._data.cvel[self._model.site_bodyid[site_ids], :3].copy()
+
     def site_id(self, name: str) -> int:
         import mujoco
 
@@ -296,20 +307,10 @@ class MyoGymnasiumEnv(gym.Env):
     render_camera: str | None = None
     """Name of the model camera ``render()`` shows by default (``None``: the free camera)."""
 
-    supports_scales: bool = False
-    """Whether the env builds its model for a subject from ``scales``/``total_mass``
-    (:func:`myosuite.core.body_scaling.scale_model`); its mjlab twin must too."""
-
     def __new__(cls, *args: Any, **kwargs: Any) -> MyoGymnasiumEnv:
-        """Reject constructor kwargs the env would ignore (replaced or unsupported)."""
+        """Reject constructor kwargs that would be ignored: replaced by wrappers, or a subject's body."""
         reject_removed_kwargs(cls, kwargs)
-        if not cls.supports_scales and any(
-            kwargs.get(name) is not None for name in ("scales", "total_mass")
-        ):
-            raise NotImplementedError(
-                f"{cls.__name__} does not build its model for a subject; it takes "
-                "no scales or total_mass."
-            )
+        reject_personalisation_kwargs(cls, kwargs)
         return super().__new__(cls)
 
     def __init__(
@@ -537,7 +538,7 @@ class MyoGymnasiumEnv(gym.Env):
         Returns:
             Concatenated 1-D numpy array.
         """
-        return np.concatenate([np.atleast_1d(v).ravel() for v in obs_dict.values()])
+        return np.concatenate([np.asarray(v) for v in obs_dict.values()], axis=None)
 
     def _select_obs_keys(self, obs_dict: dict[str, Any]) -> dict[str, Any]:
         """Return the ``self.obs_keys`` entries of ``obs_dict``, in that order.
@@ -565,7 +566,7 @@ class MyoGymnasiumEnv(gym.Env):
             Concatenated 1-D numpy array, in ``obs_keys`` order.
         """
         selected = self._select_obs_keys(obs_dict).values()
-        return np.concatenate([np.atleast_1d(v).ravel() for v in selected])
+        return np.concatenate([np.asarray(v) for v in selected], axis=None)
 
     @staticmethod
     def _unbounded_obs_space(obs_dim: int) -> gym.spaces.Box:

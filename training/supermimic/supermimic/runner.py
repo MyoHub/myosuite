@@ -951,7 +951,9 @@ class SuperMimicRunner:
         if c.gc_freeze:
             gc.collect()
             gc.freeze()
-        t_start, t_log, step_acc = time.time() - self.wall_offset, time.time(), 0.0
+        t_log = time.monotonic()
+        t_start = t_log - self.wall_offset
+        step_acc = 0.0
         agg = {
             "wm": [],
             "wm8": [],
@@ -980,9 +982,10 @@ class SuperMimicRunner:
             self.it = it + 1
             if self.it % c.log_interval == 0:
                 mean = lambda x: _nanmean([float(v) for v in x])  # noqa: E731  (collect_graph: NaN = no episode ended)
-                ips = c.log_interval / (time.time() - t_log)
-                t_log = time.time()
-                wall_h = (time.time() - t_start) / 3600
+                now = time.monotonic()
+                ips = c.log_interval / (now - t_log)
+                t_log = now
+                wall_h = (now - t_start) / 3600
                 term_frac = float(
                     sum(float(v) for v in stats["term"])
                     / max(sum(float(v) for v in stats["done"]), 1)
@@ -1031,7 +1034,8 @@ class SuperMimicRunner:
                       f"ep_len {row['ep_len']:.1f} ep_ret {row['ep_ret_norm']:.3f} term {term_frac:.2f} | {ips:.2f} it/s {row['gpu_mem_gb']:.1f} GB", flush=True)  # fmt: skip
                 stats = {k: [] for k in stats}
                 agg = {k: [] for k in agg}
-            stop = c.max_hours > 0 and time.time() - t_start >= c.max_hours * 3600
+            elapsed = time.monotonic() - t_start
+            stop = c.max_hours > 0 and elapsed >= c.max_hours * 3600
             if self.log_dir and (
                 self.it % c.save_interval == 0
                 or it + 1 == start_it + num_learning_iterations
@@ -1039,10 +1043,10 @@ class SuperMimicRunner:
             ):
                 if self.collector is not None:
                     self.collector.push_norms()  # overlap: the latest statistics into the saved networks
-                self.wall_offset = time.time() - t_start
+                self.wall_offset = elapsed
                 self.save(os.path.join(self.log_dir, f"model_{self.it:06d}.pt"))
             if stop:
-                print(f"max_hours: {(time.time() - t_start) / 3600:.3f} h of training reached at it {self.it} "
+                print(f"max_hours: {elapsed / 3600:.3f} h of training reached at it {self.it} "
                       f"(budget {c.max_hours} h): stopping", flush=True)  # fmt: skip
                 break
 
