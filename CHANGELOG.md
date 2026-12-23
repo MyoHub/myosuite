@@ -54,6 +54,10 @@ Changes since **v3.1.0** (2026-11-11).
   `pipy_release.yml`), Read the Docs and `uv` setup examples now pin to Python 3.11 instead of 3.10. Package metadata
   keeps `requires-python = ">=3.10"` (tested on Linux CI) until the MuJoCo 4 transition, and the full CI matrix adds
   Python 3.15 on Linux for the ONNX-free native CPU path.
+* **`myo-sim` 0.3.0 (was 0.2.5).** Body masses and muscle parameters are unchanged, and the CPU envs give the same
+  observations up to rounding, so published checkpoints and parity baselines stay valid. Default classes of left arms and
+  hands now end in `_l`; code that selects left-side elements by class needs the new names. MuJoCo stays below 4. See
+  *Compatibility notes for 3.2.0* in `docs/baseline_checkpoints.md`.
 * **MuJoCo 3.11 or newer is required ([#928]).** Before 3.11, reading a tendon wrap's `target` or `sidesite` on a copied
   `MjSpec` crashed the interpreter (google-deepmind/mujoco#3406), and every recipe spec is a copy by the time its
   `edit_fn` runs. The `mjlab` extra requires mjlab 1.6, since 1.4 and 1.5 pin MuJoCo 3.8 and 3.10. `uv.lock` moves

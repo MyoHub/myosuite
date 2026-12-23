@@ -3033,7 +3033,7 @@ wheels = [
 
 [[package]]
 name = "myo-sim"
-version = "0.2.5"
+version = "0.3.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "mujoco", version = "3.11.0", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.14'" },
@@ -3042,9 +3042,9 @@ dependencies = [
     { name = "numpy", version = "2.4.6", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version == '3.11.*'" },
     { name = "numpy", version = "2.5.5", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.12'" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/88/f4/ef6a46d87dd4b482c630065ff240eb4a296cb7d81daa5420893d6d8089b4/myo_sim-0.2.5.tar.gz", hash = "sha256:30b3d8c84ec346c05d163d34e3a3583101341e3b533faced35da52ffc68de725", size = 15727340, upload-time = "2026-11-11T01:18:22.583Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/3b/f6/b3b6664e2e500bb5a662ae4020817e28dc9e65e6c84ef7e7e435aaf10af1/myo_sim-0.3.0.tar.gz", hash = "sha256:403dd3a358bab25485f7bf07579b13033cc6a21a1bc555b3e742b48fa6b0f7b2", size = 15850404, upload-time = "2026-12-23T19:08:51.503Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/02/bb/a9d62810443b95e7cfb31c88ea99728800166e04db6b9f918552190ca691/myo_sim-0.2.5-py3-none-any.whl", hash = "sha256:9bd9634350e020cc744cd0d0faa12fe68b24ea466922071dad6d443be4639a6a", size = 15744701, upload-time = "2026-11-11T01:18:19.656Z" },
+    { url = "https://files.pythonhosted.org/packages/2a/d9/72d517418d31fd217dd61e54570a6120b9f20bc046c4dccd586b747abd92/myo_sim-0.3.0-py3-none-any.whl", hash = "sha256:5838fbf1926c5bae7784934cd3c8609e5d6b65f2e688a9fb01a1573927372bc8", size = 15816267, upload-time = "2026-12-23T19:08:49.027Z" },
 ]
 
 [[package]]
@@ -3236,7 +3236,7 @@ requires-dist = [
     { name = "mujoco-mjx", marker = "extra == 'mjx'", specifier = ">=3.11,<4" },
     { name = "mujoco-warp", marker = "python_full_version >= '3.10' and python_full_version < '3.14' and extra == 'mjlab'", specifier = ">=3.11.0,<4" },
     { name = "musclemimic-models", marker = "extra == 'musclemimic'", specifier = "==1.0.6" },
-    { name = "myo-sim", specifier = "==0.2.5" },
+    { name = "myo-sim", specifier = "==0.3.0" },
     { name = "myosuite", extras = ["mjx"], marker = "extra == 'mjx-cuda'" },
     { name = "myosuite", extras = ["musclemimic"], marker = "extra == 'dev'" },
     { name = "myosuite", extras = ["rl"], marker = "extra == 'dev'" },
