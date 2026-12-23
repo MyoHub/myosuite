@@ -22,6 +22,8 @@ Changes since **v3.1.0** (2026-11-11).
   turns the force plates of an OpenSim `ExternalLoads` file into `qfrc` along a motion, and `normalize_opensim_motion`
   reads the state paths that OpenSim 4 writes into `.sto` files. A loaded plate without a complete, finite point of
   application raises a `ValueError`.
+* **`scripts/train_sb3.py --vec-env subproc` runs each CPU env in its own process ([#1012]).** The default stays
+  `dummy`.
 
 ### Fixed
 
@@ -437,6 +439,7 @@ Changes since **v3.1.0** (2026-11-11).
 [#1000]: https://github.com/MyoHub/myosuite/pull/1000
 [#1002]: https://github.com/MyoHub/myosuite/pull/1002
 [#1009]: https://github.com/MyoHub/myosuite/pull/1009
+[#1012]: https://github.com/MyoHub/myosuite/pull/1012
 ## [3.1.0] - 2026-11-11
 
 Changes since **v3.0.0** (2026-10-07). `git log v3.0.0..v3.1.0` has the full commit list.
