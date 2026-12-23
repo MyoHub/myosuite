@@ -18,11 +18,21 @@ Changes since **v3.1.0** (2026-11-11).
 * **Computed muscle control** (`myosuite.biomechanics.computed_muscle_control`): `computed_muscle_control(model, qpos, qvel, qacc, dt)` (or `ComputedMuscleControl.reset` and `.step` per control step) finds the excitations that make a forward simulation track a motion (Thelen, Anderson & Delp 2003) with `StaticOptimizer` and its per-frame `min_activation`. Every step bounds each actuator by the activations its dynamics can reach, takes velocity-dependent forces (force-velocity, joint damping) at the velocity that delivers the desired acceleration over MuJoCo's Euler steps, inverts MuJoCo's own activation dynamics exactly (any `dyntype`, `tausmooth` included) and applies the reserves and residuals, as OpenSim does. For standing and walking the simulation has no contacts and the estimated ground reactions (`contact_forces=True`) are applied, as OpenSim applies measured ones. A 37-degree motion that the 2-dof elbow's muscles produced in simulation is tracked within 0.03 deg at 500 Hz control and 0.25 deg at 100 Hz; myoArm reaches at 100 Hz within 2.4 deg (RMS 0.19 deg); MyoLeg stands on its estimated ground reactions within 0.1 mm; retargeted KIT walks on MyoFullBody (354 muscles, 100 Hz, about 25 ms per step) within 1.5 mm at the root and 0.27 deg RMS at the joints (6-8 deg max), with the residuals that static optimization of the same clips already needs ([#644]).
 
 * **Tutorial 1.3 runs a trained policy in the browser with [mjswan](https://github.com/ttktjmt/mjswan):** it exports the `myoLegDirectionalForward-v0` baseline to ONNX from a pinned Hugging Face revision, checks ONNX/PyTorch action parity on CPU rollouts, maps the plain muscle-excitation action term to mjswan, builds a static MuJoCo WASM + ONNX Runtime Web site and records a deployment manifest with file hashes ([#736]).
+* **Measured ground forces as generalized forces ([#1009]).** `myosuite.biomechanics.opensim_grf.opensim_grf_to_qfrc`
+  turns the force plates of an OpenSim `ExternalLoads` file into `qfrc` along a motion, and `normalize_opensim_motion`
+  reads the state paths that OpenSim 4 writes into `.sto` files. A loaded plate without a complete, finite point of
+  application raises a `ValueError`.
 * **`scripts/train_sb3.py --vec-env subproc` runs each CPU env in its own process ([#1012]).** The default stays
   `dummy`.
 
 ### Fixed
 
+* **`myoMimic-v0`: `reset(seed=...)` fully determines the episode again.** The env adapts its start
+  distribution across episodes (return-based start bins, 30 % of the starts before recent failures), so a
+  used env's seeded reset started elsewhere than a fresh env's. A seeded reset now forgets those statistics
+  and starts like a fresh instance; unseeded resets keep adapting. Training loops that pass a seed only on
+  the first reset (Gymnasium and SB3 vector envs) are unchanged; evaluations that reuse one env with
+  `reset(seed=...)` now draw their starts as a fresh env would ([#1000]).
 * `myoMimic-v0` clips from `$MYOSUITE_MIMIC_DATASET` fall back like the local cache: without a
   `<model>/<myo_sim version>` folder, the dataset's first `<model>/*` folder whose clips carry the installed body's
   kinematic fingerprint is downloaded (`download_retargeted_clips(..., fingerprint, probe)`), so a myo_sim release
@@ -426,7 +436,9 @@ Changes since **v3.1.0** (2026-11-11).
 [#810]: https://github.com/MyoHub/myosuite/pull/810
 [#923]: https://github.com/MyoHub/myosuite/pull/923
 [#928]: https://github.com/MyoHub/myosuite/pull/928
+[#1000]: https://github.com/MyoHub/myosuite/pull/1000
 [#1002]: https://github.com/MyoHub/myosuite/pull/1002
+[#1009]: https://github.com/MyoHub/myosuite/pull/1009
 [#1012]: https://github.com/MyoHub/myosuite/pull/1012
 ## [3.1.0] - 2026-11-11
 
