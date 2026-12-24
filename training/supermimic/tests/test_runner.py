@@ -284,6 +284,35 @@ def test_muscle_geometry_only_when_observed(setup: Any, monkeypatch: Any) -> Non
     assert calls == ([("imagination", 2)] if observed else [])
 
 
+def test_training_clock_survives_wall_clock_rollback(
+    clips: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from types import SimpleNamespace
+
+    from supermimic import runner as runner_module
+
+    env, runner = _make(str(clips / "clip0.npz"), max_hours=3 / 3600)
+    runner.log_dir = str(tmp_path)
+    runner.wall_offset = 1.0
+    clock = SimpleNamespace(
+        strftime=runner_module.time.strftime,
+        time=lambda: 100.0 - runner.it,
+        monotonic=lambda: 100.0 + runner.it,
+    )
+    monkeypatch.setattr(runner_module, "time", clock)
+    try:
+        runner.learn(num_learning_iterations=3)
+    finally:
+        env.close()
+
+    with (tmp_path / "train_log.csv").open() as fh:
+        rows = list(csv.DictReader(fh))
+    assert [float(r["it_per_s"]) for r in rows] == [1.0, 1.0]
+    assert [float(r["wall_h"]) for r in rows] == pytest.approx([2 / 3600, 3 / 3600])
+    checkpoint = torch.load(tmp_path / "model_000002.pt", weights_only=True)
+    assert checkpoint["wall_time"] == 3.0
+
+
 def test_runner_with_the_recipe_learns_and_round_trips(
     clips: Path, tmp_path: Path
 ) -> None:
@@ -617,10 +646,29 @@ def test_a_checkpoint_with_another_task_contract_is_rejected(
         terms[0],
     )  # back to the env's order: only the version differs now
     ck["contract"]["model_version"] = "0.0.0"
+    torch.save(ck, tmp_path / "patch.pt")
+    runner.load(
+        str(tmp_path / "patch.pt")
+    )  # same compiled body (digest): another myo_sim version is fine
+    ck["contract"]["model_physical_sha256"] = "0" * 64
     torch.save(ck, tmp_path / "version.pt")
-    with pytest.raises(ValueError, match="model_version") as err:
+    with pytest.raises(
+        ValueError, match="model_version"
+    ) as err:  # another body: the exact version decides
         runner.load(str(tmp_path / "version.pt"))
-    assert "obs" not in str(err.value)
+    assert "obs" not in str(err.value) and "model_physical_sha256" not in str(err.value)
+    ck["contract"]["model_version"] = runner.task_contract()["model_version"]
+    torch.save(ck, tmp_path / "sameversion.pt")
+    runner.load(
+        str(tmp_path / "sameversion.pt")
+    )  # another digest, same version: loads as before
+    ck["contract"]["model_version"] = "0.0.0"
+    del ck["contract"][
+        "model_physical_sha256"
+    ]  # saved before the digest: the exact version decides too
+    torch.save(ck, tmp_path / "nodigest.pt")
+    with pytest.raises(ValueError, match="model_version"):
+        runner.load(str(tmp_path / "nodigest.pt"))
     runner.cfg.accept_contract_mismatch = True
     runner.load(str(tmp_path / "swapped.pt"))
     runner.cfg.accept_contract_mismatch = False
