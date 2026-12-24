@@ -12,21 +12,20 @@ import mujoco
 import numpy as np
 import pytest
 
-myo_sim = pytest.importorskip("myo_sim")
-pytest.importorskip("myo_sim.scaling")
+import myo_sim
 
-from myosuite.core.body_scaling import scale_model  # noqa: E402
-from myosuite.tests.support.optional_deps import (  # noqa: E402
+from myosuite.core.body_scaling import scale_model
+from myosuite.tests.support.optional_deps import (
     build_fullbody_spec,
 )
-from myosuite.viz.skin import (  # noqa: E402
+from myosuite.viz.skin import (
     Skin,
     SkinPose,
     load_skin,
     load_skn,
     save_skn,
 )
-from myosuite.viz.skin_glb import read_skin_glb, write_skin_glb  # noqa: E402
+from myosuite.viz.skin_glb import read_skin_glb, write_skin_glb
 
 pytestmark = pytest.mark.tier1
 

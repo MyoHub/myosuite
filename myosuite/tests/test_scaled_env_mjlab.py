@@ -9,7 +9,6 @@ from __future__ import annotations
 import numpy as np
 import pytest
 
-pytest.importorskip("myo_sim.scaling")
 pytest.importorskip("mjlab")
 torch = pytest.importorskip("torch")
 

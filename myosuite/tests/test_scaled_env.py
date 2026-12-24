@@ -13,23 +13,22 @@ import mujoco
 import numpy as np
 import pytest
 
-pytest.importorskip("myo_sim.scaling")
 
-from myosuite import make_env  # noqa: E402
-from myosuite.core.body_scaling import scale_model  # noqa: E402
-from myosuite.core.config import EnvConfig  # noqa: E402
-from myosuite.core.model_builder import ModelBuilder  # noqa: E402
-from myosuite.physics.joint_coupling import (  # noqa: E402
+from myosuite import make_env
+from myosuite.core.body_scaling import scale_model
+from myosuite.core.config import EnvConfig
+from myosuite.core.model_builder import ModelBuilder
+from myosuite.physics.joint_coupling import (
     JointCouplings,
     project_joint_couplings,
 )
-from myosuite.utils import gym  # noqa: E402
-from myosuite.utils.checkpoint_manifest import (  # noqa: E402
+from myosuite.utils import gym
+from myosuite.utils.checkpoint_manifest import (
     check_contract,
     read_manifest,
     write_manifest,
 )
-from myosuite.utils.deployment_manifest import model_identity  # noqa: E402
+from myosuite.utils.deployment_manifest import model_identity
 
 pytestmark = pytest.mark.tier1
 

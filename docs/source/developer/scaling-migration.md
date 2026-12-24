@@ -9,8 +9,6 @@ The library API returns a copy. Both the CPU walk and its mjlab twin assign that
 return value before compiling. The nominal source specification stays unchanged;
 discarding the return value would silently discard subject scaling.
 
-Subject scaling requires a `myo_sim` release that ships `myo_sim.scaling` (0.3 or newer, [myo_sim#149](https://github.com/MyoHub/myo_sim/pull/149); with an older one, asking for scaling raises an import error that names the version). Nominal environments do not import the optional scaling module.
-
 `scale_spec`, `scale_model`, `inherited_scales` and the checkpoint digest resolve
 through `myosuite.core.body_scaling`; `retarget` lives in `myosuite.core.retargeting`.
 

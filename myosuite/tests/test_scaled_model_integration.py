@@ -18,19 +18,18 @@ import mujoco
 import numpy as np
 import pytest
 
-myo_sim = pytest.importorskip("myo_sim")
-pytest.importorskip("myo_sim.scaling", reason="Requires myo_sim 0.3")
+import myo_sim
 
-from myosuite.core.body_scaling import scale_model, scale_spec  # noqa: E402
-from myosuite.core.model_builder import ModelBuilder  # noqa: E402
-from myosuite.core.trajectory_io import (  # noqa: E402
+from myosuite.core.body_scaling import scale_model, scale_spec
+from myosuite.core.model_builder import ModelBuilder
+from myosuite.core.trajectory_io import (
     MotionClip,
     expand_motion_clip_to_model,
 )
-from myosuite.tests.support.optional_deps import (  # noqa: E402
+from myosuite.tests.support.optional_deps import (
     build_fullbody_spec,
 )
-from myosuite.utils import gym  # noqa: E402
+from myosuite.utils import gym
 
 pytestmark = pytest.mark.tier1
 

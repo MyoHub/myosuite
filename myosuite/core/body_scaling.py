@@ -6,28 +6,15 @@
 
 from __future__ import annotations
 
-import importlib
 import os
 from collections.abc import Mapping
-from types import ModuleType
 from typing import Any
 
 import mujoco
 import numpy as np
+from myo_sim import scaling
 
 Scales = Mapping[str, Any] | str | os.PathLike[str]
-
-
-def _library(module: str = "scaling") -> ModuleType:
-    try:
-        return importlib.import_module(f"myo_sim.{module}")
-    except ModuleNotFoundError as exc:
-        if exc.name != f"myo_sim.{module}":
-            raise
-        raise ImportError(
-            "Subject scaling requires myo_sim's scaling API, new in myo_sim 0.3. "
-            "Install myo_sim 0.3 or newer."
-        ) from exc
 
 
 def scale_spec(
@@ -46,7 +33,7 @@ def scale_spec(
     Returns:
         The independent specification returned by ``myo_sim.scale_spec``.
     """
-    return _library().scale_spec(
+    return scaling.scale_spec(
         spec, {} if scales is None else scales, total_mass=total_mass
     )
 
@@ -72,7 +59,7 @@ def scale_model(
 
 def inherited_scales(spec: mujoco.MjSpec, scales: Mapping[str, Any]) -> dict[str, Any]:
     """Propagate listed ancestor factors down the subject body trees via ``myo_sim``."""
-    return _library().inherited_scales(spec, scales)
+    return scaling.inherited_scales(spec, scales)
 
 
 def _plain_scales(scales: Scales) -> dict[str, Any] | str:
