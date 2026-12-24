@@ -228,26 +228,28 @@ machine shared with other jobs, so their training times are indicative. MPJPE is
 error on clips 0 to 9. RAM is read before the final evaluation for TD3 and after it for PPO, so compare
 it only roughly.
 
-| Backend | Task | Method | Return | Solved at the end (%) | MPJPE (mm) | Training (s) | RAM (GB) | torch GPU memory (GB) |
-| :--- | :--- | :--- | ---: | ---: | ---: | ---: | ---: | ---: |
-| CPU | `myoElbowPose1D6MRandom-v0` | TD3 | 776.3 ± 1.2 | 100 ± 0 | – | 844 ± 54 | 1.5 | – |
-| CPU | `myoElbowPose1D6MRandom-v0` | PPO | 770.6 ± 1.6 | 100 ± 0 | – | 78 ± 3 | 1.2 | – |
-| CPU | `myoChallengeRelocateP1-v0` | TD3 | -275.4 ± 17.4 | 0 ± 0 | – | 2498 ± 16 | 1.6 | – |
-| CPU | `myoChallengeRelocateP1-v0` | PPO | -4164.9 ± 243.9 | 0 ± 0 | – | 178 ± 5 | 1.3 | – |
-| CPU | `myoFullBodyDirectional-v0` | TD3 | -8.46 ± 24.89 | 0 ± 0 | – | 1927 ± 11 | 2.3 | – |
-| CPU | `myoFullBodyDirectional-v0` | PPO | 18.99 ± 1.73 | 0 ± 0 | – | 181 ± 3 | 1.5 | – |
-| CPU | `myoMimic-v0` | TD3 | 5.88 ± 0.99 | 0 ± 0 | 154 ± 3 | 2992 ± 21 | 3.4 | – |
-| CPU | `myoMimic-v0` | PPO | 4.09 ± 0.31 | 0 ± 0 | 180 ± 30 | 368 ± 5 | 2.9 | – |
-| GPU | `myoElbowPose1D6MRandom-v0` | TD3 | 773.2 ± 1.4 | 100 ± 0 | – | 13 ± 0 | 3.6 | 0.3 |
-| GPU | `myoElbowPose1D6MRandom-v0` | PPO | 769.0 ± 2.0 | 100 ± 0 | – | 22 ± 0 | 3.5 | 0.1 |
-| GPU | `myoMimic-v0` | TD3 | 8.68 ± 0.68 | 0 ± 0 | 128 ± 10 | 440 ± 1 | 5.2 | 7.2 |
-| GPU | `myoMimic-v0` | PPO | 4.82 ± 0.08 | 0 ± 0 | 160 ± 11 | 404 ± 1 | 4.8 | 0.9 |
+| Backend | Task | Method | Return | Solved at the end (%) | Episode steps | MPJPE (mm) | Training (s) | RAM (GB) | torch GPU memory (GB) |
+| :--- | :--- | :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| CPU | `myoElbowPose1D6MRandom-v0` | TD3 | 776.3 ± 1.2 | 100 ± 0 | 100.0 ± 0.0 | – | 844 ± 54 | 1.5 | – |
+| CPU | `myoElbowPose1D6MRandom-v0` | PPO | 770.6 ± 1.6 | 100 ± 0 | 100.0 ± 0.0 | – | 78 ± 3 | 1.2 | – |
+| CPU | `myoChallengeRelocateP1-v0` | TD3 | -275.4 ± 17.4 | 0 ± 0 | 9.3 ± 0.6 | – | 2498 ± 16 | 1.6 | – |
+| CPU | `myoChallengeRelocateP1-v0` | PPO | -4164.9 ± 243.9 | 0 ± 0 | 150.0 ± 0.0 | – | 178 ± 5 | 1.3 | – |
+| CPU | `myoFullBodyDirectional-v0` | TD3 | -8.46 ± 24.89 | 0 ± 0 | 109.4 ± 2.8 | – | 1927 ± 11 | 2.3 | – |
+| CPU | `myoFullBodyDirectional-v0` | PPO | 18.99 ± 1.73 | 0 ± 0 | 49.2 ± 1.5 | – | 181 ± 3 | 1.5 | – |
+| CPU | `myoMimic-v0` | TD3 | 5.88 ± 0.99 | 0 ± 0 | 54.9 ± 7.2 | 154 ± 3 | 2992 ± 21 | 3.4 | – |
+| CPU | `myoMimic-v0` | PPO | 4.09 ± 0.31 | 0 ± 0 | 42.3 ± 3.8 | 180 ± 30 | 368 ± 5 | 2.9 | – |
+| GPU | `myoElbowPose1D6MRandom-v0` | TD3 | 773.2 ± 1.4 | 100 ± 0 | 100.0 ± 0.0 | – | 13 ± 0 | 3.6 | 0.3 |
+| GPU | `myoElbowPose1D6MRandom-v0` | PPO | 769.0 ± 2.0 | 100 ± 0 | 100.0 ± 0.0 | – | 22 ± 0 | 3.5 | 0.1 |
+| GPU | `myoMimic-v0` | TD3 | 8.68 ± 0.68 | 0 ± 0 | 67.6 ± 5.0 | 128 ± 10 | 440 ± 1 | 5.2 | 7.2 |
+| GPU | `myoMimic-v0` | PPO | 4.82 ± 0.08 | 0 ± 0 | 43.2 ± 2.5 | 160 ± 11 | 404 ± 1 | 4.8 | 0.9 |
 
 - **Nothing is solved except Elbow.** The budgets are far from convergence on the other
-  three tasks. On `myoChallengeRelocateP1-v0` the return of TD3 is much less negative
-  than that of PPO, but neither method places the object.
+  three tasks.
+- **`myoChallengeRelocateP1-v0` is no win for TD3**, although its return is less negative. Every step
+  costs reward, and the episode ends when the palm is more than 0.5 m from the object. TD3 ends it
+  after 9 of 150 steps; PPO uses all 150. Per step both collect about the same (-29.5 and -27.8).
 - **`myoFullBodyDirectional-v0`:** TD3 has a negative mean return and a large spread between
-  seeds (-8 ± 25). PPO is stable at 19.
+  seeds (-8 ± 25), but longer episodes (109 steps instead of 49). PPO is stable at 19.
 - **`myoMimic-v0` on the CPU:** TD3 has the higher return (5.9 instead of 4.1); the position errors
   overlap (154 ± 3 and 180 ± 30 mm).
 
