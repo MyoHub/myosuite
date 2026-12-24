@@ -132,7 +132,9 @@ all six models pass, and the ``Full body`` errors fall to 1.69e-6 and 0.0073 N.
      - 0.0380
 
 The branch is based on Newton main and uses ``mujoco-core`` and ``mujoco-warp`` 4.2.0, so the
-two CUDA columns differ in more than the centre of mass. ``Leg`` first exceeds the force
+two CUDA columns differ in more than the centre of mass. The parent commit of the correction
+(``ec0c3c9a``), run with the same packages, fails on ``Full body`` with 2.99e-4 and 2.71 N, so
+the correction itself removes that error. ``Leg`` first exceeds the force
 bound at steps 43 and 44, at the capsule--hfield contact of the foot. MuJoCo-Warp 4.1.0 and
 4.2.0 without Newton, run on the CPU device, also exceed it at step 44 from the default
 pose. With contacts disabled, 4.2.0 stays within the bounds for all 128 steps.
