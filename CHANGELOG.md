@@ -27,6 +27,9 @@ Changes since **v3.1.0** (2026-11-11).
   `dummy`.
 * **`load_rslrl_policy` reads RSL-RL 3.x checkpoints and the action noise of 4.x ones ([#1010]).** Recurrent and image
   networks are refused with a clear error.
+* **Reserve weights per dof in static optimization ([#1107]).** `StaticOptimizationConfig.reserve_weight` scales the cost of
+  each dof's reserve. A weight of 0 leaves the reserve out of the cost, for example for a joint reaction along a
+  translational dof. The default does not change results.
 
 ### Fixed
 
@@ -447,6 +450,7 @@ Changes since **v3.1.0** (2026-11-11).
 [#1009]: https://github.com/MyoHub/myosuite/pull/1009
 [#1010]: https://github.com/MyoHub/myosuite/pull/1010
 [#1012]: https://github.com/MyoHub/myosuite/pull/1012
+[#1107]: https://github.com/MyoHub/myosuite/pull/1107
 ## [3.1.0] - 2026-11-11
 
 Changes since **v3.0.0** (2026-10-07). `git log v3.0.0..v3.1.0` has the full commit list.
