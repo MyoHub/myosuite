@@ -333,6 +333,59 @@ def test_floating_base_residuals_carry_the_root_wrench() -> None:
     env.close()
 
 
+def _two_motor_arm() -> mujoco.MjModel:
+    return mujoco.MjModel.from_xml_string(
+        """
+        <mujoco><worldbody><body><joint name="a" axis="0 1 0"/>
+          <geom type="capsule" fromto="0 0 0 .3 0 0" size=".02" mass="1"/>
+          <body pos=".3 0 0"><joint name="b" axis="0 1 0"/>
+            <geom type="capsule" fromto="0 0 0 .3 0 0" size=".02" mass="1"/>
+          </body></body></worldbody>
+          <actuator><motor joint="a" gear="10"/><motor joint="b" gear="10"/></actuator>
+        </mujoco>"""
+    )
+
+
+def test_reserve_weight_per_dof_matches_the_closed_form() -> None:
+    model, zero = _two_motor_arm(), np.zeros(2)
+    config = StaticOptimizationConfig(
+        reserve_optimal_force=2.0, reserve_weight=(0.25, 0.0)
+    )
+    so = StaticOptimizer(model, config)
+    frame = so.solve(zero, zero, zero)
+    tau = frame.joint_torque
+    # min u^2 + w (r / f)^2 s.t. 10 u + r = tau  ->  u = 10 tau / (100 + f^2 / w).
+    np.testing.assert_allclose(frame.activation[0], 10 * tau[0] / 116, rtol=1e-5)
+    # Without a cost the reserve carries the whole load of its dof.
+    np.testing.assert_allclose(frame.activation[1], 0.0, atol=1e-6)
+    np.testing.assert_allclose(frame.reserve[1], tau[1], rtol=1e-5)
+    # The resolved settings keep both options and reproduce the solution.
+    assert so.config.reserve_optimal_force == (2.0, 2.0)
+    assert so.config.reserve_weight == (0.25, 0.0)
+    again = StaticOptimizer(model, so.config).solve(zero, zero, zero)
+    np.testing.assert_array_equal(again.activation, frame.activation)
+
+
+def test_reserve_weight_does_not_change_free_joint_residuals() -> None:
+    env = make_env("myoLegWalk-v0")
+    model = env.unwrapped.model
+    for contact_forces, expected in ((False, 0.0), (True, 1.0)):
+        so = StaticOptimizer(
+            model,
+            StaticOptimizationConfig(contact_forces=contact_forces, reserve_weight=0.5),
+        )
+        assert so.config.reserve_weight == (expected,) * 6 + (0.5,) * (model.nv - 6)
+    env.close()
+
+
+@pytest.mark.parametrize("weight", [-1.0, np.nan, (1.0, np.inf)])
+def test_rejects_invalid_reserve_weights(weight) -> None:
+    with pytest.raises(ValueError, match="reserve_weight"):
+        StaticOptimizer(
+            _two_motor_arm(), StaticOptimizationConfig(reserve_weight=weight)
+        )
+
+
 def test_streaming_equals_batch_and_is_deterministic(arm_motion) -> None:
     model, rec = arm_motion
     batch = static_optimization(
