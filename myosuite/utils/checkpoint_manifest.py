@@ -122,11 +122,21 @@ def subject_record(
     }
 
 
-def _model_digest(env: Any) -> str:
-    """Hash of the env's compiled model without file paths."""
+def _model_digest(env: Any) -> dict[str, str]:
+    """Hash of the env's compiled model without file paths, and what it depends on."""
     from myosuite.utils.deployment_manifest import model_identity  # noqa: PLC0415
 
-    return model_identity(env.unwrapped.model)["physical_sha256"]
+    identity = model_identity(env.unwrapped.model)
+    return {
+        "model_digest": identity["physical_sha256"],
+        "digest_algorithm": identity["algorithm"],
+        "mujoco_version": identity["mujoco_version"],
+    }
+
+
+def _comparable(a: Mapping[str, Any], b: Mapping[str, Any]) -> bool:
+    """Whether two digests come from the same algorithm and MuJoCo version."""
+    return all(a.get(k) == b.get(k) for k in ("digest_algorithm", "mujoco_version"))
 
 
 def _same_scales(a: Any, b: Any) -> bool:
@@ -140,7 +150,7 @@ def _env_digest(
     env_id: str,
     scales: Mapping[str, Any] | str | os.PathLike[str] | None = None,
     total_mass: float | None = None,
-) -> str:
+) -> dict[str, str]:
     """:func:`_model_digest` of a newly built env (the mjlab twin has the same model)."""
     from myosuite import make_env  # noqa: PLC0415
 
@@ -234,7 +244,7 @@ def write_manifest(
                 raise ValueError(
                     f"The env was built with {name}={built.get(name)!r}, not {value!r}."
                 )
-        subject = {**built, "model_digest": _model_digest(env)} if built else None
+        subject = {**built, **_model_digest(env)} if built else None
     else:
         subject = subject_record(scales, total_mass)
     if deployment is None and (env is not None or contract is None):
@@ -249,7 +259,7 @@ def write_manifest(
             env = make_env(env_id, **kwargs)
         try:
             if subject is not None:
-                subject["model_digest"] = _model_digest(env)
+                subject.update(_model_digest(env))
             if contract is None:
                 contract = contract_from_env(env)
             deployment = env_deployment_manifest(
@@ -294,7 +304,7 @@ def write_manifest(
         manifest[MANIFEST_FIELD] = models_version
     if subject is not None:
         if "model_digest" not in subject:
-            subject["model_digest"] = _env_digest(env_id, scales, total_mass)
+            subject.update(_env_digest(env_id, scales, total_mass))
         manifest["subject"] = subject
     path = checkpoint_dir / MANIFEST_NAME
     path.write_text(json.dumps(manifest, indent=2) + "\n")
@@ -323,8 +333,9 @@ def check_contract(
         checkpoint_dir: Folder with the checkpoint and its manifest.
         scales: The ``scales`` of the env the checkpoint is used on, if a subject.
         total_mass: The ``total_mass`` of that env, if any.
-        env: The CPU env itself, instead of ``scales`` and ``total_mass``. Needed when it
-            has ``features`` that edit the model, which *env_id* alone does not show.
+        env: The CPU env itself, instead of ``scales`` and ``total_mass``. Needed for a
+            subject env with ``features`` that edit the model, which *env_id* alone does
+            not show.
         strict: Raise instead of warning when the subjects differ.
 
     Returns:
@@ -352,11 +363,27 @@ def check_contract(
             if env is None
             else _model_digest(env)
         )
-        # Scales of one, or none listed, give the nominal body: compare the models.
-        expected = _env_digest(env_id) if trained is None else trained["model_digest"]
-        if digest != expected:
+        if trained is not None:
+            expected = trained
+        else:
+            # Scales of one give the nominal body, so compare with the trained model.
+            recorded = ((manifest or {}).get("deployment") or {}).get("model") or {}
+            expected = {
+                "model_digest": recorded.get("physical_sha256"),
+                "digest_algorithm": recorded.get("algorithm"),
+                "mujoco_version": recorded.get("mujoco_version"),
+            }
+            if not _comparable(expected, digest):
+                expected = _env_digest(env_id)
+        same = digest["model_digest"] == expected["model_digest"]
+        if not same and trained and subject and not _comparable(trained, digest):
+            # Another MuJoCo version changes the digest: compare what was asked for.
+            same = trained["total_mass"] == subject["total_mass"] and _same_scales(
+                trained["scales"], subject["scales"]
+            )
+        if not same:
             if subject is not None:
-                subject = {**subject, "model_digest": digest}
+                subject = {**subject, **digest}
             message = (
                 f"The checkpoint for {env_id} was trained on {_body(trained)}, but the "
                 f"env is built for {_body(subject)}: the bodies differ, so the policy "

@@ -1,4 +1,4 @@
-"""Migration contracts for the canonical model-library scaler."""
+"""Scaling returns an independent copy of the model."""
 
 from __future__ import annotations
 

@@ -2,7 +2,7 @@
 
 Geometry, OpenSim scale files and physical parameter edits belong to `myo_sim`.
 MyoSuite keeps task integration, IK, marker retargeting and participant calibration.
-`myosuite.core.body_scaling.scale_model` remains a compatibility facade and compiles
+`myosuite.core.body_scaling.scale_model` compiles
 the specification returned by `myo_sim.scaling.scale_spec`.
 
 The library API returns a copy. Both the CPU walk and its mjlab twin assign that
@@ -23,5 +23,5 @@ The model-layer XML writer repair landed in
 [myo_sim#185](https://github.com/MyoHub/myo_sim/pull/185), and the scaling rules,
 unit tests and pinned OpenSim `ModelScaler` comparisons live in `myo_sim`
 ([myo_sim#149](https://github.com/MyoHub/myo_sim/pull/149)). MyoSuite retains
-the compatibility facade, `make_env(..., scales=..., total_mass=...)` across CPU
+the thin `body_scaling` API, `make_env(..., scales=..., total_mass=...)` across CPU
 and mjlab, skin binding, checkpoint manifest provenance and task integration tests.

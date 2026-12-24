@@ -548,7 +548,7 @@ def _make_mjlab(config: EnvConfig, overrides: dict[str, Any]) -> Any:
     # something else imported the backend first.
     import myosuite.envs.myo.backends.mjlab  # noqa: F401, PLC0415
 
-    # The subject (scales, total_mass) is a task kwarg every twin takes: it rebuilds
+    # The subject (scales, total_mass) is a task kwarg of twins whose CPU env supports scales: it rebuilds
     # the twin from the CPU registration, as it does on the CPU. Other task kwargs
     # pass through only where the registration sets ``mjlab_task_kwargs``.
     options = {**config.backend_options, **overrides}

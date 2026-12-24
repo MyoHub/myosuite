@@ -6,6 +6,7 @@
 
 from __future__ import annotations
 
+import json
 import warnings
 from pathlib import Path
 
@@ -254,6 +255,29 @@ def test_a_given_env_is_checked_with_its_features(tmp_path: Path) -> None:
     with make_env(ENV_ID, scales=SCALES) as env:
         with pytest.raises(ValueError, match="bodies differ"):
             check_contract(ENV_ID, tmp_path, env=env, strict=True)
+
+
+def test_a_feature_of_the_nominal_checkpoint_counts(tmp_path: Path) -> None:
+    ones = {"scales": {"femur_r": 1.0}}
+    with make_env(EnvConfig(ENV_ID, features=(SarcopeniaWrapper,))) as env:
+        write_manifest(tmp_path, ENV_ID, env=env)
+    config = EnvConfig(ENV_ID, features=(SarcopeniaWrapper,), task_kwargs=ones)
+    with make_env(config) as env:
+        assert check_contract(ENV_ID, tmp_path, env=env, strict=True)
+    with make_env(ENV_ID, **ones) as env:
+        with pytest.raises(ValueError, match="bodies differ"):
+            check_contract(ENV_ID, tmp_path, env=env, strict=True)
+
+
+def test_another_mujoco_version_compares_the_scales(tmp_path: Path) -> None:
+    write_manifest(tmp_path, ENV_ID, scales=SCALES)
+    path = tmp_path / "manifest.json"
+    manifest = read_manifest(tmp_path)
+    manifest["subject"].update(model_digest="0" * 64, mujoco_version="3.0.0")
+    path.write_text(json.dumps(manifest))
+    assert check_contract(ENV_ID, tmp_path, scales=SCALES, strict=True)
+    with pytest.raises(ValueError, match="bodies differ"):
+        check_contract(ENV_ID, tmp_path, scales={"femur_r": 1.03}, strict=True)
 
 
 def test_scales_of_one_are_the_nominal_body(tmp_path: Path) -> None:

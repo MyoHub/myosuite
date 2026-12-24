@@ -2,7 +2,7 @@
 #
 # This source code is licensed under the Apache 2 license found in the
 # LICENSE file in the root directory of this source tree.
-"""Compatibility facade for myo_sim's copied-spec subject scaling."""
+"""Subject scaling with the rules of ``myo_sim.scaling``."""
 
 from __future__ import annotations
 
