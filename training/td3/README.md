@@ -195,8 +195,8 @@ the registered `myo_ppo_runner_cfg` through `scripts/train_mjlab.py` (GPU).
 GPU comparison covers `myoElbowPose1D6MRandom-v0` and `myoMimic-v0`.
 
 **In one sentence:** with the same number of environment steps, TD3 tracks motions better
-than PPO (GPU `myoMimic-v0`: return 7.96 instead of 5.18, position error 124 instead of
-167 mm), does equally well on Elbow and clearly worse on `myoFullBodyDirectional-v0`, and
+than PPO (GPU `myoMimic-v0`: return 8.68 instead of 4.82, position error 128 instead of
+160 mm), does equally well on Elbow and clearly worse on `myoFullBodyDirectional-v0`, and
 on the CPU it takes 10 to 16 times as long.
 
 | Backend | Task | Envs (TD3 / PPO) | Env steps | Eval episodes |
@@ -206,7 +206,7 @@ on the CPU it takes 10 to 16 times as long.
 | CPU | `myoFullBodyDirectional-v0` | 4 / 1 | 98,304 | 12 |
 | CPU | `myoMimic-v0` | 4 / 1 | 98,304 | 10 (+ clips 0-9) |
 | GPU | `myoElbowPose1D6MRandom-v0` | 512 / 512 | 983,040 | 20 |
-| GPU | `myoMimic-v0` | 256 / 256 | 1,966,080 | 10 (+ clips 0-9) |
+| GPU | `myoMimic-v0` | 256 / 256 | 1,966,080 | 14 (+ clips 0-9) |
 
 TD3 uses its defaults; on the GPU it adds `--batch-size 8192 --buffer-size 2048`. PPO
 uses SB3's defaults (CPU) and the registered `myo_ppo_runner_cfg` (GPU). Memory columns
@@ -219,9 +219,10 @@ harness rejects budgets that would be rounded.
 
 ### Results
 
-Mean ± std over seeds 1, 2 and 3, after the full budget. Code `2c84547f`, 1 December 2026;
-one Ryzen 9 9950X with an RTX 5090; Python 3.13, torch 2.13, MuJoCo and mujoco-warp 3.11,
-mjlab 1.6.0, SB3 2.7.1, myo_sim 0.2.5. Four CPU runs shared the machine, GPU runs had it
+Mean ± std (population) over seeds 1, 2 and 3, after the full budget. GPU rows: code `3a878425`,
+24 December 2026, myo_sim 0.3.0, with `--overlap` (the default on CUDA). CPU rows: code `2c84547f`,
+1 December 2026, myo_sim 0.2.5. One Ryzen 9 9950X with an RTX 5090; Python 3.13, torch 2.13,
+MuJoCo and mujoco-warp 3.11, mjlab 1.6.0, SB3 2.7.1. Four CPU runs shared the machine, GPU runs had it
 alone. MPJPE is the mean position error on clips 0 to 9.
 
 | Backend | Task | Method | Return | Solved at the end (%) | MPJPE (mm) | Training (s) | RAM (GB) | torch GPU memory (GB) |
@@ -234,10 +235,10 @@ alone. MPJPE is the mean position error on clips 0 to 9.
 | CPU | `myoFullBodyDirectional-v0` | PPO | 18.99 ± 1.73 | 0 ± 0 | – | 174 ± 19 | 1.5 | – |
 | CPU | `myoMimic-v0` | TD3 | 5.28 ± 0.08 | 0 ± 0 | 154 ± 8 | 3137 ± 142 | 3.5 | – |
 | CPU | `myoMimic-v0` | PPO | 4.20 ± 0.78 | 0 ± 0 | 166 ± 57 | 329 ± 44 | 2.9 | – |
-| GPU | `myoElbowPose1D6MRandom-v0` | TD3 | 773.5 ± 0.9 | 100 ± 0 | – | 21 ± 0 | 3.8 | 0.3 |
-| GPU | `myoElbowPose1D6MRandom-v0` | PPO | 770.6 ± 1.7 | 100 ± 0 | – | 21 ± 0 | 3.7 | 0.1 |
-| GPU | `myoMimic-v0` | TD3 | 7.96 ± 1.04 | 0 ± 0 | 124 ± 6 | 453 ± 0 | 5.2 | 7.2 |
-| GPU | `myoMimic-v0` | PPO | 5.18 ± 0.11 | 0 ± 0 | 167 ± 11 | 382 ± 0 | 4.8 | 0.9 |
+| GPU | `myoElbowPose1D6MRandom-v0` | TD3 | 773.2 ± 1.1 | 100 ± 0 | – | 13 ± 0 | 3.6 | 0.3 |
+| GPU | `myoElbowPose1D6MRandom-v0` | PPO | 769.0 ± 1.6 | 100 ± 0 | – | 22 ± 0 | 3.5 | 0.1 |
+| GPU | `myoMimic-v0` | TD3 | 8.68 ± 0.56 | 0 ± 0 | 128 ± 8 | 440 ± 1 | 5.2 | 7.2 |
+| GPU | `myoMimic-v0` | PPO | 4.82 ± 0.06 | 0 ± 0 | 160 ± 9 | 404 ± 1 | 4.8 | 0.9 |
 
 - **Nothing is solved except Elbow.** The budgets are far from convergence on the other
   three tasks. On `myoChallengeRelocateP1-v0` the return of TD3 is much less negative
@@ -258,13 +259,12 @@ training time in seconds.
 | CPU | `myoFullBodyDirectional-v0` | PPO | 17.3 ± 0.6 (44 s) | 19.0 ± 1.2 (87 s) | 19.1 ± 1.7 (130 s) | 19.0 ± 1.7 (174 s) |
 | CPU | `myoMimic-v0` | TD3 | 4.4 ± 0.4 (807 s) | 5.2 ± 0.4 (1605 s) | 5.6 ± 0.1 (2385 s) | 5.3 ± 0.1 (3137 s) |
 | CPU | `myoMimic-v0` | PPO | 2.8 ± 0.3 (87 s) | 3.6 ± 0.9 (169 s) | 4.3 ± 0.7 (250 s) | 4.2 ± 0.8 (329 s) |
-| GPU | `myoElbowPose1D6MRandom-v0` | TD3 | 771.0 ± 0.8 (5 s) | 770.4 ± 5.3 (10 s) | 773.0 ± 0.8 (15 s) | 773.5 ± 0.9 (21 s) |
-| GPU | `myoElbowPose1D6MRandom-v0` | PPO | 769.5 ± 2.4 (5 s) | 770.4 ± 2.8 (11 s) | 770.2 ± 2.5 (16 s) | 770.6 ± 1.7 (21 s) |
-| GPU | `myoMimic-v0` | TD3 | 5.0 ± 0.4 (114 s) | 6.7 ± 0.8 (227 s) | 7.1 ± 1.1 (340 s) | 8.0 ± 1.0 (453 s) |
-| GPU | `myoMimic-v0` | PPO | 3.6 ± 0.4 (96 s) | 4.6 ± 0.7 (190 s) | 5.1 ± 0.2 (286 s) | 5.2 ± 0.1 (382 s) |
+| GPU | `myoElbowPose1D6MRandom-v0` | TD3 | 772.8 ± 0.2 (3 s) | 772.8 ± 0.6 (7 s) | 773.1 ± 1.1 (10 s) | 773.2 ± 1.1 (13 s) |
+| GPU | `myoElbowPose1D6MRandom-v0` | PPO | 769.2 ± 1.7 (6 s) | 770.1 ± 2.2 (11 s) | 769.8 ± 2.3 (17 s) | 769.0 ± 1.6 (22 s) |
+| GPU | `myoMimic-v0` | TD3 | 5.4 ± 0.7 (111 s) | 7.5 ± 0.5 (221 s) | 8.2 ± 0.5 (330 s) | 8.7 ± 0.6 (440 s) |
+| GPU | `myoMimic-v0` | PPO | 4.4 ± 0.3 (101 s) | 5.1 ± 0.0 (201 s) | 5.0 ± 0.2 (303 s) | 4.8 ± 0.1 (404 s) |
 
-Reproduce one arm, for example (the GPU rows were measured before `--overlap` became the default;
-add `--no-overlap` to TD3's GPU commands to reproduce them exactly):
+Reproduce one arm, for example:
 
 ```bash
 python training/td3/scripts/benchmark_ppo.py --method td3 --backend cpu \
@@ -273,6 +273,10 @@ python training/td3/scripts/benchmark_ppo.py --method td3 --backend cpu \
 python training/td3/scripts/benchmark_ppo.py --method ppo --backend cpu \
     --env-id myoElbowPose1D6MRandom-v0 --env-steps 196608 \
     --eval-every-steps 49152 --eval-episodes 20 --seed 1 --out-dir logs/td3_bench
+python training/td3/scripts/benchmark_ppo.py --method td3 --backend mjlab \
+    --env-id myoMimic-v0 --num-envs 256 --env-steps 1966080 --eval-every-steps 491520 \
+    --eval-episodes 14 --batch-size 8192 --buffer-size 2048 --num-updates 2 \
+    --seed 1 --out-dir logs/td3_bench
 myosuite-training-bench table logs/td3_bench
 ```
 
