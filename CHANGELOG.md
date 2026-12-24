@@ -24,6 +24,8 @@ Changes since **v3.1.0** (2026-11-11).
   application raises a `ValueError`.
 * **`scripts/train_sb3.py --vec-env subproc` runs each CPU env in its own process ([#1012]).** The default stays
   `dummy`.
+* **`load_rslrl_policy` reads RSL-RL 3.x checkpoints and the action noise of 4.x ones ([#1010]).** Recurrent and image
+  networks are refused with a clear error.
 
 ### Fixed
 
@@ -441,6 +443,7 @@ Changes since **v3.1.0** (2026-11-11).
 [#1000]: https://github.com/MyoHub/myosuite/pull/1000
 [#1002]: https://github.com/MyoHub/myosuite/pull/1002
 [#1009]: https://github.com/MyoHub/myosuite/pull/1009
+[#1010]: https://github.com/MyoHub/myosuite/pull/1010
 [#1012]: https://github.com/MyoHub/myosuite/pull/1012
 ## [3.1.0] - 2026-11-11
 
