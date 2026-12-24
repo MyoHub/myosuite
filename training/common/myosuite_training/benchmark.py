@@ -106,18 +106,18 @@ def _ensure_cuda_visible() -> None:
         os.environ["CUDA_VISIBLE_DEVICES"] = "0"
 
 
-def _claim_summary(run_dir: Path) -> None:
-    """Remove an earlier PPO ``summary.json``, so a crashed rerun leaves no stale result.
+def claim_summary(run_dir: Path, method: str) -> None:
+    """Remove the ``summary.json`` of an earlier run, so a crashed rerun leaves no stale result.
 
     Raises:
         FileExistsError: If ``run_dir`` holds another method's summary.
     """
     path = run_dir / "summary.json"
     if path.is_file():
-        method = json.loads(path.read_text(encoding="utf-8")).get("method")
-        if method != "ppo":
+        recorded = json.loads(path.read_text(encoding="utf-8")).get("method")
+        if recorded != method:
             raise FileExistsError(
-                f"{path} belongs to method {method!r}; use a separate folder."
+                f"{path} belongs to method {recorded!r}; use a separate folder."
             )
         path.unlink()
 
@@ -162,7 +162,7 @@ def _run_ppo_cpu(
     from stable_baselines3.common.utils import set_random_seed
 
     train_sb3 = load_repo_script("train_sb3", myosuite_root)
-    _claim_summary(run_dir)
+    claim_summary(run_dir, "ppo")
     set_random_seed(seed)
     vec_env = train_sb3._make_vec_env(env_id, n_envs=1, seed=seed, vec_env="dummy")
     curve: list[dict[str, Any]] = []
@@ -328,7 +328,7 @@ def _run_ppo_mjlab(
             f"{run_dir} is not empty and was not written by run_ppo_baseline; "
             "use a separate folder."
         )
-    _claim_summary(run_dir)
+    claim_summary(run_dir, "ppo")
     marker.touch()
     for stale in [*run_dir.glob("model_*.pt"), *run_dir.glob("events.out.tfevents.*")]:
         stale.unlink()
