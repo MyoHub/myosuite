@@ -211,6 +211,7 @@ def test_legacy_env_ids_follow_the_installed_myo_sim_series() -> None:
         (None, "0.3.0", True),
         (None, "1.0.0", False),
         (None, "0.1.9", False),
+        (None, "0.0.0+unknown", False),
         (("1.0",), "1.0.0", True),
         (("1.0",), "0.3.0", False),
     ],
@@ -235,7 +236,12 @@ def test_env_ids_accept_only_their_registered_series(
         registry.check_myo_sim_series(env_id)
         return
     expected = " or ".join(series or ("0.2", "0.3"))
-    message = f"myo-sim {expected} models, but myo-sim {version} is installed"
+    found = (
+        "the myo-sim version could not be determined"
+        if version.endswith("+unknown")
+        else f"myo-sim {version} is installed"
+    )
+    message = f"myo-sim {expected} models, but {found}"
     with pytest.raises(ImportError, match=re.escape(message)):
         registry.check_myo_sim_series(env_id)
 

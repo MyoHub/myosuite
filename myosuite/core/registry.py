@@ -56,12 +56,15 @@ _ATTRIBUTE_FORWARDING_WRAPPER_ENTRY_POINT = (
 LEGACY_MYO_SIM_SERIES = ("0.2", "0.3")
 
 
-def installed_myo_sim_series() -> str:
-    """Release series (major.minor) of the installed myo-sim, e.g. ``"0.2"``."""
+def installed_myo_sim_series() -> str | None:
+    """Release series (major.minor) of the installed myo-sim, or None if unknown."""
     import myo_sim  # noqa: PLC0415
 
     match = re.match(r"(\d+)\.(\d+)", myo_sim.__version__)
-    return f"{match[1]}.{match[2]}" if match else myo_sim.__version__
+    # "0.0.0+unknown" is myo_sim's fallback without package metadata.
+    if match is None or myo_sim.__version__ == "0.0.0+unknown":
+        return None
+    return f"{match[1]}.{match[2]}"
 
 
 def _incompatible_myo_sim_series(env_id: str) -> tuple[str, ...] | None:
@@ -100,10 +103,16 @@ def check_myo_sim_series(env_id: str) -> None:
     import myo_sim  # noqa: PLC0415
 
     installs = " or ".join(f'"myo-sim=={series}.*"' for series in required)
+    prefix = f"{env_id} runs on the myo-sim {' or '.join(required)} models, but"
+    if installed_myo_sim_series() is None:
+        raise ImportError(
+            f"{prefix} the myo-sim version could not be determined "
+            f"({myo_sim.__version__}). Install myo-sim with its package metadata: "
+            f"pip install -e <source tree>, or pip install {installs}."
+        )
     raise ImportError(
-        f"{env_id} runs on the myo-sim {' or '.join(required)} models, but myo-sim "
-        f"{myo_sim.__version__} is installed. Use a separate Python environment "
-        f"with pip install {installs}."
+        f"{prefix} myo-sim {myo_sim.__version__} is installed. Use a separate "
+        f"Python environment with pip install {installs}."
     )
 
 
