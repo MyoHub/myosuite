@@ -28,6 +28,7 @@ from myosuite_training.overlap import OverlappedUpdates
 from myosuite_training.training_state import (
     load_training_state,
     optimizer_step,
+    resume_settings,
     save_training_state,
 )
 from myosuite_training.artifacts import (
@@ -205,27 +206,6 @@ def train_sac(cfg: SACConfig) -> dict[str, Any]:
     if not (0.0 < cfg.lr_end_factor <= 1.0):
         raise ValueError(f"Expected 0 < lr_end_factor <= 1.0, got {cfg.lr_end_factor}")
 
-    run_dir = (
-        Path(cfg.run_dir)
-        if cfg.run_dir is not None
-        else Path("logs/sac") / f"{cfg.env_id}_{cfg.backend}_s{cfg.seed}"
-    )
-    require_myosuite_apis()
-    run_dir.mkdir(parents=True, exist_ok=True)
-    # A crashed rerun must not leave the previous result for the results table.
-    claim_summary(run_dir, "sac")
-    random.seed(cfg.seed)
-    np.random.seed(cfg.seed)
-    torch.manual_seed(cfg.seed)
-
-    if cfg.export_onnx:
-        check_onnx_export_deps("pip install 'myosuite-sac[onnx]'")
-    device = resolve_device(cfg.device, cfg.backend)
-    overlapped = use_overlap(cfg, device)
-    if device.type == "cuda":
-        torch.empty(0, device=device)
-        torch.cuda.reset_peak_memory_stats(device)
-
     resolved_batch_size = (
         cfg.batch_size
         if cfg.batch_size is not None
@@ -240,6 +220,28 @@ def train_sac(cfg: SACConfig) -> dict[str, Any]:
         raise ValueError(f"Expected batch_size >= 1, got {resolved_batch_size}")
     if resolved_num_updates < 1:
         raise ValueError(f"Expected num_updates >= 1, got {resolved_num_updates}")
+
+    run_dir = (
+        Path(cfg.run_dir)
+        if cfg.run_dir is not None
+        else Path("logs/sac") / f"{cfg.env_id}_{cfg.backend}_s{cfg.seed}"
+    )
+    require_myosuite_apis()
+    run_dir.mkdir(parents=True, exist_ok=True)
+    # A crashed rerun must not leave the previous result for the results table; a refused
+    # resume must not remove it.
+    claim_summary(run_dir, "sac", remove=cfg.resume is None)
+    random.seed(cfg.seed)
+    np.random.seed(cfg.seed)
+    torch.manual_seed(cfg.seed)
+
+    if cfg.export_onnx:
+        check_onnx_export_deps("pip install 'myosuite-sac[onnx]'")
+    device = resolve_device(cfg.device, cfg.backend)
+    overlapped = use_overlap(cfg, device)
+    if device.type == "cuda":
+        torch.empty(0, device=device)
+        torch.cuda.reset_peak_memory_stats(device)
 
     batch_per_env = max(1, resolved_batch_size // cfg.num_envs)
     effective_batch_size = batch_per_env * cfg.num_envs
@@ -564,12 +566,7 @@ def train_sac(cfg: SACConfig) -> dict[str, Any]:
                 log_alpha.clamp_(min=-20.0, max=5.0)
             return actor_loss.detach(), log_alpha.exp().detach()
 
-        run_id = {
-            "method": "sac",
-            "env_id": cfg.env_id,
-            "backend": cfg.backend,
-            "num_envs": cfg.num_envs,
-        }
+        run_id = resume_settings("sac", cfg)
         components: dict[str, Any] = {
             "actor": actor,
             "qnet": qnet,
@@ -599,6 +596,7 @@ def train_sac(cfg: SACConfig) -> dict[str, Any]:
             critic_step = counters["critic_step"]
             train_wall_s = counters["train_wall_s"]
             learning_curve = counters["learning_curve"]
+            claim_summary(run_dir, "sac")
         start_updates = updates
         step_num = start_step
 
@@ -884,6 +882,14 @@ def train_sac(cfg: SACConfig) -> dict[str, Any]:
                     device=device,
                     mimic_clips=mimic_c,
                     task_kwargs=envs.task_kwargs,
+                )
+                learning_curve.append(
+                    {
+                        "global_step": step_num,
+                        "env_steps": total_env_steps,
+                        "train_wall_s": round(train_wall_s, 4),
+                        **{k: v for k, v in ev_final.items() if k != "mimic_eval"},
+                    }
                 )
             eval_solved = ev_final["final_solved_rate"]
             summary["eval_return"] = ev_final["mean_return"]

@@ -6,6 +6,7 @@
 
 from __future__ import annotations
 
+import dataclasses
 import json
 import math
 import sys
@@ -639,6 +640,15 @@ def test_resume_continues_the_run_and_the_wall_cap_stops_it(tmp_path: Path) -> N
     # 10 more steps, the first 4 of which only refill the buffer.
     assert second["updates"] == first["updates"] + 6 * 2
 
-    capped = train_sac(config(10_000, max_wall_minutes=1e-6))
+    with pytest.raises(ValueError, match="gamma: None -> 0.5"):
+        train_sac(config(40, resume=tmp_path, gamma=0.5))
+    assert (tmp_path / "summary.json").is_file()
+
+    capped = train_sac(
+        dataclasses.replace(config(10_000, max_wall_minutes=1e-6), eval_episodes=1)
+    )
     assert capped["stopped_by_wall"]
     assert capped["env_steps"] == 2
+    curve = capped["learning_curve"]
+    assert [p["global_step"] for p in curve] == [1]
+    assert curve[0]["mean_return"] == capped["eval_return"]
