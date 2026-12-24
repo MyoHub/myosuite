@@ -29,6 +29,7 @@ Changes since **v3.1.0** (2026-11-11).
 
 ### Fixed
 
+* **Newton probe with Newton 1.9 ([#563]):** the workflow and the documented setup installed `mujoco` 3 and `mujoco-core` 4 into the same `site-packages/mujoco/`, so all twelve cases failed. They now remove MyoSuite's MuJoCo before installing Newton. The trajectory probe also reads the joint labels and site map of Newton main.
 * The ChaseTag teacher's clip check and SuperMimic's task-contract check no longer reject a myo_sim patch release with an unchanged body. Clips carrying a kinematic fingerprint load when it matches, and SuperMimic checkpoints store the physical digest of the compiled body and ignore `model_version` only when it matches; checkpoints saved before keep the exact-version check. Clips that carry a fingerprint now also fail when it differs from the installed body under the same version ([#974]).
 * **`myoMimic-v0`: `reset(seed=...)` fully determines the episode again.** The env adapts its start
   distribution across episodes (return-based start bins, 30 % of the starts before recent failures), so a
