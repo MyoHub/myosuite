@@ -67,61 +67,60 @@ Per [`docs/source/developer/training-guidelines.md`](../../docs/source/developer
 
 All runs use the environments' observations, actions and rewards unchanged, 3 matched seeds (`1, 2, 3`) and the same environment-step budget per task. Every checkpoint is evaluated deterministically on fresh seeded CPU episodes (`seed + 10000 + ep`) through `myosuite_training.evaluation`, which draws `myoMimic-v0` starts uniformly; final-step and any-step solved rates are both reported (`#953`).
 
-**Summary** (rerun of 2026-12-06):
-- **Reaching and posing (`39` to `50` muscles):** SAC ends far above PPO. `myoHandReachRandom-v0`: `570.20 ± 24.25` (`45.0%` final / `85.0%` any-step solved) vs `168.15 ± 74.80` (`0.0%` / `1.7%`). `myoArmReachRandom-v0`: `575.86 ± 78.42` (`53.3%` / `65.0%`) vs `-61.10 ± 4.28` (`0.0%`). `myoHandPoseRandom-v0`: `-171.61 ± 6.15` vs `-286.89 ± 0.80` (neither solves). On all three, SAC's first checkpoint (`307,200` steps, `17` to `23` s) is already above PPO's final return.
-- **Rough-terrain walking (`80` muscles, from scratch):** SAC reaches `4,568.32 ± 1,843.19` with `52.8%` any-step but `0.0%` final success; PPO peaks at `222.39` (`614,400` steps) and ends at `50.26 ± 14.99`.
-- **TableTennis and ChaseTag (`275` / `354` muscles):** no clear difference at this budget. TableTennis: PPO `158.18 ± 43.99`, SAC `146.85 ± 5.61` (SAC is higher at the earlier checkpoints). ChaseTag: `-83.25 ± 3.48` vs `-81.84 ± 8.25`.
-- **Canonical tasks:** both solve `myoElbowPose1D6MRandom-v0` (SAC with the higher return); on `myoChallengeRelocateP1-v0` SAC's return is ten times better (`-325` vs `-3,429`), neither solves. PPO is better on `myoFullBodyDirectional-v0` (`15.28 ± 0.17` vs `8.82 ± 14.10`; `20.11` vs `-22.95` at the TD3 budget). On `myoMimic-v0` SAC has the higher return and normalized clip return but the larger position error at the short budgets (CPU `127` vs `98` mm, GPU `127` vs `81` mm); at the TD3 budgets the errors are equal within the seed spread (`167` vs `166` mm, `182` vs `175` mm). Neither tracks a clip to its end.
-- **Cost:** per environment step, SAC takes `1.4x` to `1.9x` PPO's wall time on the six multi-DoF GPU tasks, `0.9x` to `1.1x` on the canonical GPU tasks, and `7x` to `15x` on the CPU (4 SAC envs against PPO's 1).
-- **Against the first run** (MuJoCo 4.0.1, pinned CPU cores): the CPU Elbow learning curves of both methods reproduce to the digit, and most GPU rows agree within the seed spread. Three differ: ArmReach (SAC `575.86` now, `464.45` then), rough-terrain walking (SAC `4,568` with `0%` final success now, `8,479` with `66.7%` then) and TableTennis (SAC `146.85` now, `197.69` then, so no longer ahead of PPO).
+**Summary** (sections 1 and 3 on GPU: 24 December 2026; section 2 and all CPU rows: 6 December 2026):
+- **Reaching and posing (`39` to `50` muscles):** SAC ends far above PPO. `myoHandReachRandom-v0`: `644.42 ± 46.42` (`63.3%` final / `85.0%` any-step solved) vs `201.50 ± 101.75` (`0.0%` / `1.7%`). `myoArmReachRandom-v0`: `520.80 ± 68.33` (`46.7%` / `56.7%`) vs `-62.52 ± 4.35` (`0.0%`). `myoHandPoseRandom-v0`: `-165.37 ± 4.87` vs `-286.47 ± 3.91` (neither solves). On all three, SAC's first checkpoint (`307,200` steps, `16` to `23` s) is already above PPO's final return.
+- **Rough-terrain walking (`80` muscles, from scratch):** SAC reaches `4,933.75 ± 2,117.09` with `63.9%` any-step but only `2.8%` final success, with a large spread between seeds; PPO is highest at its first checkpoint (`614,400` steps) and ends at `70.13 ± 11.52`.
+- **TableTennis and ChaseTag (`275` / `354` muscles):** nothing is solved. On TableTennis PPO ends higher (`196.14 ± 28.68` vs `142.88 ± 13.48`), although SAC is higher at the three earlier checkpoints. On ChaseTag SAC is slightly higher (`-76.47 ± 8.11` vs `-85.29 ± 0.85`), about the size of its seed spread.
+- **Canonical tasks:** both solve `myoElbowPose1D6MRandom-v0` (SAC with the higher return); on `myoChallengeRelocateP1-v0` SAC's return is ten times better (`-325` vs `-3,429`), neither solves. PPO is better on `myoFullBodyDirectional-v0` (`15.28 ± 0.17` vs `8.82 ± 14.10`; `20.11` vs `-22.95` at the TD3 budget). On `myoMimic-v0` SAC has the higher return and normalized clip return but the larger position error at the short budgets (CPU `127` vs `98` mm, GPU `127` vs `81` mm); at the TD3 budgets the errors are equal (CPU `167` vs `166` mm, GPU `160` vs `160` mm). Neither tracks a clip to its end.
+- **Cost:** per environment step, SAC takes `1.3x` to `1.7x` PPO's wall time on the six multi-DoF GPU tasks, `0.7x` (Elbow) and `1.1x` (Mimic) on the canonical GPU tasks at the TD3 budgets, and `7x` to `15x` on the CPU (4 SAC envs against PPO's 1).
 
-**Hardware and software:** 1× NVIDIA GeForce RTX 5090 (32 GB), AMD Ryzen 9 9950X (16 cores / 32 threads), Linux x86\_64, Python `3.13.12`, PyTorch `2.13.0+cu129`, MuJoCo `3.11.0`, mujoco-warp `3.11.0`, `mjlab 1.6.0`, `myo_sim 0.2.5`, Stable-Baselines3 `2.7.1`; code at `b2acb023`; later commits add `--overlap` (now on by default on CUDA; these tables were measured without it) and leave the benchmarked settings unchanged. GPU runs one at a time. CPU runs four at a time with `OMP_NUM_THREADS=4` each, on a host shared with other jobs, so their wall times and throughput are only indicative. `Peak torch VRAM (MB)` is `torch.cuda.max_memory_allocated()`. `Train wall (s)` is the training loop alone, without environment and motion setup, the one-time `torch.compile` warmup and the CPU evaluation. Returns are `mean ± std` over the 3 seeds; bold marks the higher mean return.
+**Hardware and software:** 1× NVIDIA GeForce RTX 5090 (32 GB), AMD Ryzen 9 9950X (16 cores / 32 threads), Linux x86\_64, Python `3.13.12`, PyTorch `2.13.0+cu129`, MuJoCo `3.11.0`, mujoco-warp `3.11.0`, `mjlab 1.6.0`, Stable-Baselines3 `2.7.1`. Section 1 and the GPU table of section 3: code at `c8a0edce`, `myo_sim 0.3.0`, with `--overlap` (the default on CUDA). Section 2 and the CPU table of section 3: code at `b2acb023`, `myo_sim 0.2.5`, before `--overlap` existed. GPU runs one at a time. CPU runs four at a time with `OMP_NUM_THREADS=4` each, on a host shared with other jobs, so their wall times and throughput are only indicative. `Peak torch VRAM (MB)` is `torch.cuda.max_memory_allocated()`. `Train wall (s)` is the training loop alone, without environment and motion setup, the one-time `torch.compile` warmup and the CPU evaluation. Returns are `mean ± std` (population) over the 3 seeds; bold marks the higher mean return.
 
 ### 1. Multi-DoF GPU `mjlab` tasks (`512` envs, `batch_size = 4096`, `num_updates = 8`, `--compile`)
 
 | Task (`env_id`) | Muscles / budget | Method | Return | Final solved | Any-step solved | Train wall (s) | Steps/s | Peak torch VRAM (MB) | GPU hours / seed |
 | :--- | ---: | :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| `myoHandReachRandom-v0` | `39` / `1,228,800` | PPO (`rsl_rl`) | `168.15 ± 74.80` | `0.0 ± 0.0%` | `1.7 ± 2.4%` | `48.64 ± 1.02` | `25,276.7 ± 531.8` | `138` | `0.0135` |
-| `myoHandReachRandom-v0` | `39` / `1,228,800` | SAC | **`570.20 ± 24.25`** | `45.0 ± 8.2%` | `85.0 ± 10.8%` | `77.30 ± 1.67` | `15,904.2 ± 348.3` | `2,386` | `0.0215` |
-| `myoArmReachRandom-v0` | `50` / `1,228,800` | PPO (`rsl_rl`) | `-61.10 ± 4.28` | `0.0 ± 0.0%` | `0.0 ± 0.0%` | `63.15 ± 0.61` | `19,460.9 ± 189.4` | `205` | `0.0175` |
-| `myoArmReachRandom-v0` | `50` / `1,228,800` | SAC | **`575.86 ± 78.42`** | `53.3 ± 12.5%` | `65.0 ± 7.1%` | `90.45 ± 1.23` | `13,588.4 ± 183.3` | `2,139` | `0.0251` |
-| `myoHandPoseRandom-v0` | `39` / `1,228,800` | PPO (`rsl_rl`) | `-286.89 ± 0.80` | `0.0 ± 0.0%` | `0.0 ± 0.0%` | `40.12 ± 0.51` | `30,630.0 ± 383.6` | `111` | `0.0111` |
-| `myoHandPoseRandom-v0` | `39` / `1,228,800` | SAC | **`-171.61 ± 6.15`** | `0.0 ± 0.0%` | `0.0 ± 0.0%` | `67.11 ± 0.43` | `18,312.1 ± 115.9` | `2,265` | `0.0186` |
-| `myoLegRoughTerrainWalk-v0` | `80` / `2,457,600` | PPO (`rsl_rl`) | `50.26 ± 14.99` | `0.0 ± 0.0%` | `0.0 ± 0.0%` | `110.70 ± 0.21` | `22,200.5 ± 41.2` | `242` | `0.0308` |
-| `myoLegRoughTerrainWalk-v0` | `80` / `2,457,600` | SAC | **`4,568.32 ± 1,843.19`** | `0.0 ± 0.0%` | `52.8 ± 10.4%` | `201.91 ± 0.45` | `12,171.6 ± 27.1` | `7,355` | `0.0561` |
-| `myoChallengeTableTennisP0-v0` | `275` / `2,457,600` | PPO (`rsl_rl`) | **`158.18 ± 43.99`** | `0.0 ± 0.0%` | `0.0 ± 0.0%` | `135.30 ± 0.47` | `18,165.0 ± 62.6` | `348` | `0.0376` |
-| `myoChallengeTableTennisP0-v0` | `275` / `2,457,600` | SAC | `146.85 ± 5.61` | `0.0 ± 0.0%` | `0.0 ± 0.0%` | `242.04 ± 1.29` | `10,153.9 ± 54.2` | `9,205` | `0.0672` |
-| `myoChallengeChaseTagFBP2-v0` | `354` / `2,457,600` | PPO (`rsl_rl`) | `-83.25 ± 3.48` | `0.0 ± 0.0%` | `0.0 ± 0.0%` | `148.35 ± 0.08` | `16,566.4 ± 9.5` | `476` | `0.0412` |
-| `myoChallengeChaseTagFBP2-v0` | `354` / `2,457,600` | SAC | **`-81.84 ± 8.25`** | `0.0 ± 0.0%` | `0.0 ± 0.0%` | `277.36 ± 1.27` | `8,861.0 ± 40.5` | `11,767` | `0.0770` |
+| `myoHandReachRandom-v0` | `39` / `1,228,800` | PPO (`rsl_rl`) | `201.50 ± 101.75` | `0.0 ± 0.0%` | `1.7 ± 2.4%` | `50.30 ± 0.06` | `24,429.0 ± 31.3` | `138` | `0.0140` |
+| `myoHandReachRandom-v0` | `39` / `1,228,800` | SAC | **`644.42 ± 46.42`** | `63.3 ± 12.5%` | `85.0 ± 10.8%` | `73.79 ± 1.57` | `16,661.0 ± 348.4` | `2,482` | `0.0205` |
+| `myoArmReachRandom-v0` | `50` / `1,228,800` | PPO (`rsl_rl`) | `-62.52 ± 4.35` | `0.0 ± 0.0%` | `0.0 ± 0.0%` | `66.05 ± 0.06` | `18,602.9 ± 16.0` | `205` | `0.0183` |
+| `myoArmReachRandom-v0` | `50` / `1,228,800` | SAC | **`520.80 ± 68.33`** | `46.7 ± 4.7%` | `56.7 ± 4.7%` | `89.04 ± 1.40` | `13,804.2 ± 215.2` | `2,263` | `0.0247` |
+| `myoHandPoseRandom-v0` | `39` / `1,228,800` | PPO (`rsl_rl`) | `-286.47 ± 3.91` | `0.0 ± 0.0%` | `0.0 ± 0.0%` | `42.33 ± 0.00` | `29,029.1 ± 2.5` | `111` | `0.0118` |
+| `myoHandPoseRandom-v0` | `39` / `1,228,800` | SAC | **`-165.37 ± 4.87`** | `0.0 ± 0.0%` | `0.0 ± 0.0%` | `63.75 ± 0.51` | `19,277.8 ± 152.7` | `2,320` | `0.0177` |
+| `myoLegRoughTerrainWalk-v0` | `80` / `2,457,600` | PPO (`rsl_rl`) | `70.13 ± 11.52` | `0.0 ± 0.0%` | `0.0 ± 0.0%` | `117.94 ± 0.08` | `20,837.9 ± 13.9` | `242` | `0.0328` |
+| `myoLegRoughTerrainWalk-v0` | `80` / `2,457,600` | SAC | **`4,933.75 ± 2,117.09`** | `2.8 ± 3.9%` | `63.9 ± 30.7%` | `194.98 ± 3.46` | `12,608.5 ± 222.7` | `7,419` | `0.0542` |
+| `myoChallengeTableTennisP0-v0` | `275` / `2,457,600` | PPO (`rsl_rl`) | **`196.14 ± 28.68`** | `0.0 ± 0.0%` | `0.0 ± 0.0%` | `146.39 ± 0.55` | `16,788.1 ± 63.1` | `348` | `0.0407` |
+| `myoChallengeTableTennisP0-v0` | `275` / `2,457,600` | SAC | `142.88 ± 13.48` | `0.0 ± 0.0%` | `0.0 ± 0.0%` | `250.62 ± 1.25` | `9,806.3 ± 48.6` | `9,336` | `0.0696` |
+| `myoChallengeChaseTagFBP2-v0` | `354` / `2,457,600` | PPO (`rsl_rl`) | `-85.29 ± 0.85` | `0.0 ± 0.0%` | `0.0 ± 0.0%` | `157.90 ± 0.30` | `15,563.9 ± 29.9` | `476` | `0.0439` |
+| `myoChallengeChaseTagFBP2-v0` | `354` / `2,457,600` | SAC | **`-76.47 ± 8.11`** | `0.0 ± 0.0%` | `0.0 ± 0.0%` | `258.70 ± 0.58` | `9,500.0 ± 21.4` | `11,829` | `0.0719` |
 
 #### Learning curves
 
 | Task | `env_steps` | PPO wall (s) | PPO return (final / any-step solved) | SAC wall (s) | SAC return (final / any-step solved) |
 | :--- | ---: | ---: | :--- | ---: | :--- |
-| `myoHandReachRandom-v0` | `307,200` | `12.27` | `-11.11 ± 5.37` (`0.0%` / `0.0%`) | `20.21` | `411.21 ± 20.16` (`8.3%` / `15.0%`) |
-| `myoHandReachRandom-v0` | `614,400` | `24.41` | `7.10 ± 15.54` (`0.0%` / `0.0%`) | `39.58` | `395.63 ± 5.66` (`1.7%` / `18.3%`) |
-| `myoHandReachRandom-v0` | `921,600` | `36.60` | `34.91 ± 15.73` (`0.0%` / `0.0%`) | `58.51` | `501.16 ± 67.14` (`25.0%` / `56.7%`) |
-| `myoHandReachRandom-v0` | `1,228,800` | `48.64` | `168.15 ± 74.80` (`0.0%` / `1.7%`) | `77.30` | `570.20 ± 24.25` (`45.0%` / `85.0%`) |
-| `myoArmReachRandom-v0` | `307,200` | `15.81` | `-79.66 ± 4.08` (`0.0%` / `0.0%`) | `23.30` | `-28.29 ± 2.12` (`0.0%` / `0.0%`) |
-| `myoArmReachRandom-v0` | `614,400` | `31.65` | `-82.57 ± 7.66` (`0.0%` / `0.0%`) | `45.69` | `14.53 ± 24.74` (`0.0%` / `10.0%`) |
-| `myoArmReachRandom-v0` | `921,600` | `47.49` | `-85.28 ± 13.82` (`0.0%` / `0.0%`) | `68.05` | `240.53 ± 59.27` (`11.7%` / `41.7%`) |
-| `myoArmReachRandom-v0` | `1,228,800` | `63.15` | `-61.10 ± 4.28` (`0.0%` / `0.0%`) | `90.45` | `575.86 ± 78.42` (`53.3%` / `65.0%`) |
-| `myoHandPoseRandom-v0` | `307,200` | `10.22` | `-299.71 ± 3.23` (`0.0%` / `0.0%`) | `16.99` | `-229.75 ± 3.28` (`0.0%` / `0.0%`) |
-| `myoHandPoseRandom-v0` | `614,400` | `20.31` | `-295.09 ± 3.39` (`0.0%` / `0.0%`) | `33.75` | `-201.09 ± 2.57` (`0.0%` / `0.0%`) |
-| `myoHandPoseRandom-v0` | `921,600` | `30.25` | `-295.43 ± 3.67` (`0.0%` / `0.0%`) | `50.47` | `-183.93 ± 4.52` (`0.0%` / `0.0%`) |
-| `myoHandPoseRandom-v0` | `1,228,800` | `40.12` | `-286.89 ± 0.80` (`0.0%` / `0.0%`) | `67.11` | `-171.61 ± 6.15` (`0.0%` / `0.0%`) |
-| `myoLegRoughTerrainWalk-v0` | `614,400` | `28.58` | `222.39 ± 13.06` (`0.0%` / `0.0%`) | `49.94` | `512.60 ± 68.69` (`0.0%` / `0.0%`) |
-| `myoLegRoughTerrainWalk-v0` | `1,228,800` | `56.07` | `186.11 ± 18.91` (`0.0%` / `0.0%`) | `100.84` | `1,145.01 ± 215.54` (`0.0%` / `11.1%`) |
-| `myoLegRoughTerrainWalk-v0` | `1,843,200` | `83.37` | `95.60 ± 5.02` (`0.0%` / `0.0%`) | `150.73` | `1,925.25 ± 96.19` (`0.0%` / `38.9%`) |
-| `myoLegRoughTerrainWalk-v0` | `2,457,600` | `110.70` | `50.26 ± 14.99` (`0.0%` / `0.0%`) | `201.91` | `4,568.32 ± 1,843.19` (`0.0%` / `52.8%`) |
-| `myoChallengeTableTennisP0-v0` | `614,400` | `33.97` | `97.21 ± 4.32` (`0.0%` / `0.0%`) | `59.83` | `159.81 ± 16.63` (`0.0%` / `0.0%`) |
-| `myoChallengeTableTennisP0-v0` | `1,228,800` | `67.72` | `101.99 ± 4.83` (`0.0%` / `0.0%`) | `120.72` | `187.75 ± 60.33` (`0.0%` / `0.0%`) |
-| `myoChallengeTableTennisP0-v0` | `1,843,200` | `101.54` | `133.18 ± 14.26` (`0.0%` / `0.0%`) | `181.17` | `192.77 ± 62.89` (`0.0%` / `0.0%`) |
-| `myoChallengeTableTennisP0-v0` | `2,457,600` | `135.30` | `158.18 ± 43.99` (`0.0%` / `0.0%`) | `242.04` | `146.85 ± 5.61` (`0.0%` / `0.0%`) |
-| `myoChallengeChaseTagFBP2-v0` | `614,400` | `37.23` | `-82.33 ± 6.13` (`0.0%` / `0.0%`) | `69.28` | `-73.92 ± 7.81` (`0.0%` / `0.0%`) |
-| `myoChallengeChaseTagFBP2-v0` | `1,228,800` | `74.11` | `-81.52 ± 8.61` (`0.0%` / `0.0%`) | `138.41` | `-76.27 ± 5.96` (`0.0%` / `0.0%`) |
-| `myoChallengeChaseTagFBP2-v0` | `1,843,200` | `111.12` | `-77.97 ± 12.11` (`0.0%` / `0.0%`) | `207.92` | `-85.52 ± 3.01` (`0.0%` / `0.0%`) |
-| `myoChallengeChaseTagFBP2-v0` | `2,457,600` | `148.35` | `-83.25 ± 3.48` (`0.0%` / `0.0%`) | `277.36` | `-81.84 ± 8.25` (`0.0%` / `0.0%`) |
+| `myoHandReachRandom-v0` | `307,200` | `12.64` | `-11.79 ± 4.28` (`0.0%` / `0.0%`) | `19.54` | `397.78 ± 5.20` (`3.3%` / `11.7%`) |
+| `myoHandReachRandom-v0` | `614,400` | `25.25` | `9.90 ± 10.39` (`0.0%` / `0.0%`) | `37.65` | `397.15 ± 17.97` (`3.3%` / `13.3%`) |
+| `myoHandReachRandom-v0` | `921,600` | `37.76` | `76.77 ± 44.79` (`0.0%` / `0.0%`) | `55.72` | `501.17 ± 12.40` (`26.7%` / `70.0%`) |
+| `myoHandReachRandom-v0` | `1,228,800` | `50.30` | `201.50 ± 101.75` (`0.0%` / `1.7%`) | `73.79` | `644.42 ± 46.42` (`63.3%` / `85.0%`) |
+| `myoArmReachRandom-v0` | `307,200` | `16.49` | `-80.15 ± 5.09` (`0.0%` / `0.0%`) | `23.37` | `-32.27 ± 1.20` (`0.0%` / `0.0%`) |
+| `myoArmReachRandom-v0` | `614,400` | `33.25` | `-83.79 ± 11.45` (`0.0%` / `0.0%`) | `45.30` | `1.48 ± 13.82` (`0.0%` / `5.0%`) |
+| `myoArmReachRandom-v0` | `921,600` | `49.70` | `-81.68 ± 9.98` (`0.0%` / `0.0%`) | `67.17` | `269.27 ± 106.13` (`18.3%` / `40.0%`) |
+| `myoArmReachRandom-v0` | `1,228,800` | `66.05` | `-62.52 ± 4.35` (`0.0%` / `0.0%`) | `89.04` | `520.80 ± 68.33` (`46.7%` / `56.7%`) |
+| `myoHandPoseRandom-v0` | `307,200` | `10.77` | `-300.30 ± 3.23` (`0.0%` / `0.0%`) | `16.48` | `-228.58 ± 5.62` (`0.0%` / `0.0%`) |
+| `myoHandPoseRandom-v0` | `614,400` | `21.33` | `-297.99 ± 2.51` (`0.0%` / `0.0%`) | `32.27` | `-201.71 ± 3.09` (`0.0%` / `0.0%`) |
+| `myoHandPoseRandom-v0` | `921,600` | `31.81` | `-295.69 ± 6.73` (`0.0%` / `0.0%`) | `48.01` | `-184.78 ± 2.73` (`0.0%` / `0.0%`) |
+| `myoHandPoseRandom-v0` | `1,228,800` | `42.33` | `-286.47 ± 3.91` (`0.0%` / `0.0%`) | `63.75` | `-165.37 ± 4.87` (`0.0%` / `0.0%`) |
+| `myoLegRoughTerrainWalk-v0` | `614,400` | `30.39` | `202.17 ± 3.41` (`0.0%` / `0.0%`) | `49.41` | `531.08 ± 77.95` (`0.0%` / `0.0%`) |
+| `myoLegRoughTerrainWalk-v0` | `1,228,800` | `59.83` | `186.65 ± 12.57` (`0.0%` / `0.0%`) | `97.88` | `1,008.39 ± 63.24` (`0.0%` / `0.0%`) |
+| `myoLegRoughTerrainWalk-v0` | `1,843,200` | `88.90` | `118.22 ± 24.11` (`0.0%` / `0.0%`) | `146.27` | `1,634.49 ± 532.42` (`0.0%` / `30.6%`) |
+| `myoLegRoughTerrainWalk-v0` | `2,457,600` | `117.94` | `70.13 ± 11.52` (`0.0%` / `0.0%`) | `194.98` | `4,933.75 ± 2,117.09` (`2.8%` / `63.9%`) |
+| `myoChallengeTableTennisP0-v0` | `614,400` | `36.73` | `97.87 ± 3.06` (`0.0%` / `0.0%`) | `61.93` | `176.62 ± 31.66` (`0.0%` / `0.0%`) |
+| `myoChallengeTableTennisP0-v0` | `1,228,800` | `73.15` | `102.08 ± 3.35` (`0.0%` / `0.0%`) | `124.93` | `255.91 ± 44.58` (`0.0%` / `0.0%`) |
+| `myoChallengeTableTennisP0-v0` | `1,843,200` | `109.76` | `130.49 ± 14.03` (`0.0%` / `0.0%`) | `187.70` | `202.11 ± 52.31` (`0.0%` / `0.0%`) |
+| `myoChallengeTableTennisP0-v0` | `2,457,600` | `146.39` | `196.14 ± 28.68` (`0.0%` / `0.0%`) | `250.62` | `142.88 ± 13.48` (`0.0%` / `0.0%`) |
+| `myoChallengeChaseTagFBP2-v0` | `614,400` | `39.25` | `-83.44 ± 5.98` (`0.0%` / `0.0%`) | `64.71` | `-77.07 ± 7.41` (`0.0%` / `0.0%`) |
+| `myoChallengeChaseTagFBP2-v0` | `1,228,800` | `78.69` | `-80.76 ± 6.64` (`0.0%` / `0.0%`) | `129.02` | `-85.47 ± 2.12` (`0.0%` / `0.0%`) |
+| `myoChallengeChaseTagFBP2-v0` | `1,843,200` | `118.22` | `-79.28 ± 9.28` (`0.0%` / `0.0%`) | `193.76` | `-81.99 ± 8.38` (`0.0%` / `0.0%`) |
+| `myoChallengeChaseTagFBP2-v0` | `2,457,600` | `157.90` | `-85.29 ± 0.85` (`0.0%` / `0.0%`) | `258.70` | `-76.47 ± 8.11` (`0.0%` / `0.0%`) |
 
 ### 2. Canonical four tasks
 
@@ -180,7 +179,7 @@ All runs use the environments' observations, actions and rewards unchanged, 3 ma
 
 ### 3. Canonical four tasks at the TD3 benchmark's budgets
 
-The flags of section 2, with the budgets of `training/td3`'s benchmark (CPU: `196,608` steps for Elbow and Relocate, `98,304` for Directional and Mimic; GPU: `983,040` for Elbow on `512` envs, `1,966,080` for Mimic on `256` envs).
+The flags of section 2, with the budgets of `training/td3`'s benchmark (CPU: `196,608` steps for Elbow and Relocate, `98,304` for Directional and Mimic; GPU: `983,040` for Elbow on `512` envs, `1,966,080` for Mimic on `256` envs). The CPU rows are means over few evaluation episodes per seed (Elbow and Relocate 4, Directional 5, Mimic 6), the GPU rows over 20 (Elbow) and 14 (Mimic).
 
 | Task (`env_id`) | Envs / budget | Method | Return | Final solved | Any-step solved | Train wall (s) | Steps/s | Peak RSS (MB) | CPU core-hours / seed (4 threads) |
 | :--- | ---: | :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
@@ -197,17 +196,17 @@ The flags of section 2, with the budgets of `training/td3`'s benchmark (CPU: `19
 
 | Task (`env_id`) | Envs / budget | Method | Return | Final solved | Any-step solved | Train wall (s) | Steps/s | Peak torch VRAM (MB) | GPU hours / seed |
 | :--- | ---: | :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| `myoElbowPose1D6MRandom-v0` | `512` / `983,040` | PPO (`rsl_rl`) | `770.51 ± 1.22` | `100.0 ± 0.0%` | `100.0 ± 0.0%` | `21.00 ± 0.15` | `46,810.6 ± 342.4` | `91` | `0.0058` |
-| `myoElbowPose1D6MRandom-v0` | `512` / `983,040` | SAC | **`773.85 ± 1.06`** | `100.0 ± 0.0%` | `100.0 ± 0.0%` | `19.87 ± 0.59` | `49,525.4 ± 1,450.8` | `233` | `0.0055` |
-| `myoMimic-v0` | `256` / `1,966,080` | PPO (`rsl_rl`) | `5.09 ± 0.21` | `0.0 ± 0.0%` | `0.0 ± 0.0%` | `384.29 ± 2.65` | `5,116.3 ± 35.5` | `941` | `0.1067` |
-| `myoMimic-v0` | `256` / `1,966,080` | SAC | **`8.07 ± 0.24`** | `0.0 ± 0.0%` | `0.0 ± 0.0%` | `424.80 ± 7.92` | `4,629.9 ± 85.2` | `4,063` | `0.1180` |
+| `myoElbowPose1D6MRandom-v0` | `512` / `983,040` | PPO (`rsl_rl`) | `769.04 ± 1.60` | `100.0 ± 0.0%` | `100.0 ± 0.0%` | `22.16 ± 0.20` | `44,363.6 ± 403.2` | `91` | `0.0062` |
+| `myoElbowPose1D6MRandom-v0` | `512` / `983,040` | SAC | **`773.35 ± 1.30`** | `100.0 ± 0.0%` | `100.0 ± 0.0%` | `15.25 ± 1.08` | `64,783.2 ± 4,381.1` | `297` | `0.0042` |
+| `myoMimic-v0` | `256` / `1,966,080` | PPO (`rsl_rl`) | `4.82 ± 0.06` | `0.0 ± 0.0%` | `0.0 ± 0.0%` | `403.83 ± 1.05` | `4,868.6 ± 12.6` | `941` | `0.1122` |
+| `myoMimic-v0` | `256` / `1,966,080` | SAC | **`7.89 ± 0.42`** | `0.0 ± 0.0%` | `0.0 ± 0.0%` | `432.95 ± 1.45` | `4,541.2 ± 15.2` | `4,129` | `0.1203` |
 
-*`myoMimic-v0` clip tracking (`clips=range(10)`, every clip from its start):* PPO (`rsl_rl`) `norm_return = 0.107 ± 0.008`, `tracked_to_end = 0.0 ± 0.0%`, `mpjpe_mm = 174.7 ± 14.9`; SAC `norm_return = 0.239 ± 0.013`, `tracked_to_end = 0.0 ± 0.0%`, `mpjpe_mm = 181.6 ± 16.3`.
+*`myoMimic-v0` clip tracking (`clips=range(10)`, every clip from its start):* PPO (`rsl_rl`) `norm_return = 0.100 ± 0.002`, `tracked_to_end = 0.0 ± 0.0%`, `mpjpe_mm = 159.7 ± 9.4`; SAC `norm_return = 0.214 ± 0.013`, `tracked_to_end = 0.0 ± 0.0%`, `mpjpe_mm = 160.0 ± 8.3`.
 
-### Compute (sections 1 and 2, 3 seeds each)
+### Compute (3 seeds each)
 
-- **CPU** (12 runs per method, `98,304` env steps per method): SAC `15.6 min` (`938.3 s`) of training time, PPO (`sb3`, `1` env) `1.7 min` (`101.5 s`).
-- **GPU `mjlab`** (24 runs per method, `34,062,336` env steps per method on 1× RTX 5090): SAC `48.6 min` (`2,915.5 s`, `0.81` GPU-hours), PPO (`rsl_rl`) `28.1 min` (`1,685.1 s`, `0.47` GPU-hours).
+- **CPU, section 2** (12 runs per method, `98,304` env steps per method): SAC `15.6 min` (`938.3 s`) of training time, PPO (`sb3`, `1` env) `1.7 min` (`101.5 s`).
+- **GPU `mjlab`, sections 1 and 3** (24 runs per method, `42,024,960` env steps per method on 1× RTX 5090): SAC `69.0 min` (`4,137.2 s`, `1.15` GPU-hours), PPO (`rsl_rl`) `50.3 min` (`3,020.7 s`, `0.84` GPU-hours).
 
 ### Stepping while updating (`--overlap`)
 
@@ -235,7 +234,7 @@ All Elbow runs end 100 % solved. Seeded runs with and without `--overlap` are no
 
 ### Reproducing All Benchmark Rows
 
-The tables above were measured before `--overlap` became the default; add `--no-overlap` to the SAC commands to reproduce them exactly.
+The GPU rows of section 2 were measured without `--overlap`, now the default; add `--no-overlap` to their SAC commands to reproduce them.
 
 ```bash
 for seed in 1 2 3; do
@@ -256,9 +255,17 @@ for seed in 1 2 3; do
     OMP_NUM_THREADS=8 taskset -c 0-7 python training/sac/scripts/benchmark_ppo.py --method "$method" --backend cpu --env-id myoFullBodyDirectional-v0 --num-envs "$cpu_envs" --env-steps 4096 --eval-every-steps 2048 --batch-size 256 --buffer-size 2048 --num-updates 2 --eval-episodes 12 --seed "$seed"
     OMP_NUM_THREADS=8 taskset -c 0-7 python training/sac/scripts/benchmark_ppo.py --method "$method" --backend cpu --env-id myoMimic-v0 --num-envs "$cpu_envs" --env-steps 4096 --eval-every-steps 2048 --batch-size 256 --buffer-size 2048 --num-updates 2 --eval-episodes 10 --eval-mimic-clips 10 --seed "$seed"
 
-    # 3. Canonical GPU mjlab tasks
+    # 2. Canonical GPU mjlab tasks, short budgets
     python training/sac/scripts/benchmark_ppo.py --method "$method" --backend mjlab --env-id myoElbowPose1D6MRandom-v0 --num-envs 512 --env-steps 245760 --eval-every-steps 61440 --batch-size 2048 --buffer-size 2048 --num-updates 2 --compile --eval-episodes 20 --seed "$seed"
     python training/sac/scripts/benchmark_ppo.py --method "$method" --backend mjlab --env-id myoMimic-v0 --num-envs 256 --env-steps 49152 --eval-every-steps 12288 --batch-size 2048 --buffer-size 1024 --num-updates 2 --compile --eval-episodes 10 --eval-mimic-clips 10 --seed "$seed"
+
+    # 3. The TD3 benchmark's budgets, GPU then CPU
+    python training/sac/scripts/benchmark_ppo.py --method "$method" --backend mjlab --env-id myoElbowPose1D6MRandom-v0 --num-envs 512 --env-steps 983040 --eval-every-steps 245760 --batch-size 2048 --buffer-size 2048 --num-updates 2 --compile --eval-episodes 20 --seed "$seed" --out-dir logs/bench_long
+    python training/sac/scripts/benchmark_ppo.py --method "$method" --backend mjlab --env-id myoMimic-v0 --num-envs 256 --env-steps 1966080 --eval-every-steps 491520 --batch-size 2048 --buffer-size 1024 --num-updates 2 --compile --eval-episodes 14 --eval-mimic-clips 10 --seed "$seed" --out-dir logs/bench_long
+    python training/sac/scripts/benchmark_ppo.py --method "$method" --backend cpu --env-id myoElbowPose1D6MRandom-v0 --num-envs "$cpu_envs" --env-steps 196608 --eval-every-steps 49152 --batch-size 256 --buffer-size 4096 --num-updates 2 --eval-episodes 4 --seed "$seed" --out-dir logs/bench_long
+    python training/sac/scripts/benchmark_ppo.py --method "$method" --backend cpu --env-id myoChallengeRelocateP1-v0 --num-envs "$cpu_envs" --env-steps 196608 --eval-every-steps 49152 --batch-size 256 --buffer-size 2048 --num-updates 2 --eval-episodes 4 --seed "$seed" --out-dir logs/bench_long
+    python training/sac/scripts/benchmark_ppo.py --method "$method" --backend cpu --env-id myoFullBodyDirectional-v0 --num-envs "$cpu_envs" --env-steps 98304 --eval-every-steps 24576 --batch-size 256 --buffer-size 2048 --num-updates 2 --eval-episodes 5 --seed "$seed" --out-dir logs/bench_long
+    python training/sac/scripts/benchmark_ppo.py --method "$method" --backend cpu --env-id myoMimic-v0 --num-envs "$cpu_envs" --env-steps 98304 --eval-every-steps 24576 --batch-size 256 --buffer-size 2048 --num-updates 2 --eval-episodes 6 --seed "$seed" --out-dir logs/bench_long
   done
 done
 ```
