@@ -502,6 +502,8 @@ Changes since **v3.1.0** (2026-11-11).
   budget or the reported speed ([#1079]).
 * The velocity arrow in `scripts/eval_mjlab_policy.py` points in the walking direction ([#1089]).
 * `scripts/train_mjlab.py` warns when a PPO batch is smaller than the documented 1024 envs x 24 steps ([#1099]).
+* The Newton compatibility probe works with Newton 1.9 and Newton main. The workflow and the documented setup remove
+  MyoSuite's MuJoCo first, because Newton 1.9 needs MuJoCo 4 ([#1108]).
 
 ### Dependencies
 
@@ -584,6 +586,7 @@ Changes since **v3.1.0** (2026-11-11).
 [#1089]: https://github.com/MyoHub/myosuite/pull/1089
 [#1096]: https://github.com/MyoHub/myosuite/pull/1096
 [#1099]: https://github.com/MyoHub/myosuite/pull/1099
+[#1108]: https://github.com/MyoHub/myosuite/pull/1108
 
 ## [3.1.0] - 2026-11-11
 
