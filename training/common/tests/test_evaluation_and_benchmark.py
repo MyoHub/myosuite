@@ -79,6 +79,7 @@ def test_results_table_aggregates_seeds(tmp_path: Path) -> None:
                     "eval_return": ret,
                     "eval_solved_rate": 0.5,
                     "eval_any_step_solved_rate": 1.0,
+                    "eval_episode_length": 10.0 * seed,
                     "train_wall_s": 2.0,
                     "steps_per_sec": 500.0,
                     "peak_rss_mb": 100.0,
@@ -89,6 +90,7 @@ def test_results_table_aggregates_seeds(tmp_path: Path) -> None:
     table = results_table(tmp_path)
     assert f"| cpu | `{ELBOW}` | td3 | 2 | 1,000 | 15.00 ± 7.07 | 50.00 ± 0.00" in table
     assert f"| cpu | `{ELBOW}` | ppo | 2 | 1,000 | 6.00 ± 1.41 |" in table
+    assert table.count("| 100.00 ± 0.00 | 15.00 ± 7.07 | n/a |") == 2  # episode steps
     (tmp_path / "cpu" / ELBOW / "ppo_s2" / "summary.json").unlink()
     with pytest.raises(ValueError, match="methods differ in seeds"):
         results_table(tmp_path)
