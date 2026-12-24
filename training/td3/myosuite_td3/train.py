@@ -287,9 +287,6 @@ def train_td3(cfg: TD3Config) -> dict[str, Any]:
     scaler = GradScaler(amp_dev, enabled=use_amp and amp_dtype == torch.float16)
 
     overlap: OverlappedUpdates | None = None
-    if cfg.resume is None:
-        # A crashed rerun must not leave the previous result; a rejected request keeps it.
-        claim_summary(run_dir, "td3")
     envs = VecEnvAdapter(
         cfg.env_id,
         backend=cfg.backend,
@@ -518,9 +515,10 @@ def train_td3(cfg: TD3Config) -> dict[str, Any]:
             updates = counters["updates"]
             train_wall_s = counters["train_wall_s"]
             learning_curve = counters["learning_curve"]
-            claim_summary(run_dir, "td3")
             if reward_normalizer is not None:
                 reward_normalizer.G.zero_()  # the resumed run starts new episodes
+        # A rejected request keeps the previous result; a crash from here on leaves none.
+        claim_summary(run_dir, "td3")
         start_updates = updates
         step_num = start_step
 
