@@ -228,9 +228,7 @@ def train_sac(cfg: SACConfig) -> dict[str, Any]:
     )
     require_myosuite_apis()
     run_dir.mkdir(parents=True, exist_ok=True)
-    # A crashed rerun must not leave the previous result for the results table; a refused
-    # resume must not remove it.
-    claim_summary(run_dir, "sac", remove=cfg.resume is None)
+    claim_summary(run_dir, "sac", remove=False)
     random.seed(cfg.seed)
     np.random.seed(cfg.seed)
     torch.manual_seed(cfg.seed)
@@ -253,6 +251,9 @@ def train_sac(cfg: SACConfig) -> dict[str, Any]:
     )
 
     overlap: OverlappedUpdates | None = None
+    if cfg.resume is None:
+        # A crashed rerun must not leave the previous result; a rejected request keeps it.
+        claim_summary(run_dir, "sac")
     envs = VecEnvAdapter(
         cfg.env_id,
         backend=cfg.backend,

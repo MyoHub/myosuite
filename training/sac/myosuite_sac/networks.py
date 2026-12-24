@@ -271,7 +271,6 @@ class SACActor(nn.Module):
         obs: torch.Tensor,
         noise_sampler: ZetaNoiseSampler | None = None,
         dones: torch.Tensor | None = None,
-        deterministic: bool = False,
     ) -> torch.Tensor:
         """Sample rollout actions on-device.
 
@@ -279,8 +278,6 @@ class SACActor(nn.Module):
         ``use_dem=True``, and directly scales the per-environment Gaussian exploration
         radius when ``use_dem=False``.
         """
-        if deterministic:
-            return self.deterministic_action(obs)
         if dones is not None:
             done_mask = (dones.view(-1, 1) > 0).to(self.expl_scales.dtype)
             fresh_scales = (
@@ -343,12 +340,3 @@ class GaussianDistCritic(nn.Module):
         means = out[:, :, 0]
         stds = F.softplus(out[:, :, 1]) + self.std_bias
         return means, stds
-
-    def forward(
-        self, obs: torch.Tensor, actions: torch.Tensor
-    ) -> tuple[torch.Tensor, torch.Tensor]:
-        """Return twin ``(mean, std)`` Gaussian Q-distribution tensors of shape ``(B, 2)``."""
-        means, stds = self.forward_stacked(obs, actions)
-        q1 = torch.stack((means[0], stds[0]), dim=-1)
-        q2 = torch.stack((means[1], stds[1]), dim=-1)
-        return q1, q2
