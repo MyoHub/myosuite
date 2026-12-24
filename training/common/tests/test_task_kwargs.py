@@ -49,6 +49,8 @@ def test_task_kwargs_reach_evaluation_and_manifest(tmp_path: Path) -> None:
         has_cpu_env=True,
         task_kwargs=kwargs,
     )
-    assert json.loads(path.read_text())["contract"]["ctrl_dt"] == pytest.approx(step_dt)
+    manifest = json.loads(path.read_text())
+    assert manifest["contract"]["ctrl_dt"] == pytest.approx(step_dt)
+    assert '"frame_skip": 5' in manifest["note"]
     with pytest.warns(UserWarning, match="contract"):
         assert not check_contract(ELBOW, tmp_path)
