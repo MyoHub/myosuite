@@ -187,7 +187,9 @@ def load_training_state(
     np.random.set_state(rng["numpy"])
     torch.set_rng_state(rng["torch"])
     if rng["cuda"] and torch.cuda.is_available():
-        torch.cuda.set_rng_state_all(rng["cuda"])
+        # The resuming machine may have fewer GPUs.
+        for i, cuda_state in enumerate(rng["cuda"][: torch.cuda.device_count()]):
+            torch.cuda.set_rng_state(cuda_state, i)
     for name, generator in (generators or {}).items():
         if name in rng["generators"]:
             generator.set_state(rng["generators"][name])
