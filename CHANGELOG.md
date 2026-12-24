@@ -24,9 +24,15 @@ Changes since **v3.1.0** (2026-11-11).
   application raises a `ValueError`.
 * **`scripts/train_sb3.py --vec-env subproc` runs each CPU env in its own process ([#1012]).** The default stays
   `dummy`.
+* **`load_rslrl_policy` reads RSL-RL 3.x checkpoints and the action noise of 4.x ones ([#1010]).** Recurrent and image
+  networks are refused with a clear error.
+* **Reserve weights per dof in static optimization ([#1107]).** `StaticOptimizationConfig.reserve_weight` scales the cost of
+  each dof's reserve. A weight of 0 leaves the reserve out of the cost, for example for a joint reaction along a
+  translational dof. The default does not change results.
 
 ### Fixed
 
+* **Newton probe with Newton 1.9 ([#563]):** the workflow and the documented setup installed `mujoco` 3 and `mujoco-core` 4 into the same `site-packages/mujoco/`, so all twelve cases failed. They now remove MyoSuite's MuJoCo before installing Newton. The trajectory probe also reads the joint labels and site map of Newton main.
 * The ChaseTag teacher's clip check and SuperMimic's task-contract check no longer reject a myo_sim patch release with an unchanged body. Clips carrying a kinematic fingerprint load when it matches, and SuperMimic checkpoints store the physical digest of the compiled body and ignore `model_version` only when it matches; checkpoints saved before keep the exact-version check. Clips that carry a fingerprint now also fail when it differs from the installed body under the same version ([#974]).
 * **`myoMimic-v0`: `reset(seed=...)` fully determines the episode again.** The env adapts its start
   distribution across episodes (return-based start bins, 30 % of the starts before recent failures), so a
@@ -443,8 +449,10 @@ Changes since **v3.1.0** (2026-11-11).
 [#1000]: https://github.com/MyoHub/myosuite/pull/1000
 [#1002]: https://github.com/MyoHub/myosuite/pull/1002
 [#1009]: https://github.com/MyoHub/myosuite/pull/1009
+[#1010]: https://github.com/MyoHub/myosuite/pull/1010
 [#1012]: https://github.com/MyoHub/myosuite/pull/1012
 [#1034]: https://github.com/MyoHub/myosuite/pull/1034
+[#1107]: https://github.com/MyoHub/myosuite/pull/1107
 ## [3.1.0] - 2026-11-11
 
 Changes since **v3.0.0** (2026-10-07). `git log v3.0.0..v3.1.0` has the full commit list.
