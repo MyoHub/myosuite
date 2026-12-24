@@ -86,7 +86,12 @@ def test_async_cpu_adapter_matches_sync_contract() -> None:
 @pytest.mark.tier2
 def test_cpu_adapter_scales_unit_actions_to_env_bounds() -> None:
     """``myoMimic-v0`` acts in ``[0, 1]``: a unit action of ``-1`` must reach the env as ``0``."""
-    vec = VecEnvAdapter("myoMimic-v0", backend="cpu", num_envs=1, seed=0)
+    from myosuite.envs.myo.tasks.mimic.tracking import MissingMotionData
+
+    try:
+        vec = VecEnvAdapter("myoMimic-v0", backend="cpu", num_envs=1, seed=0)
+    except MissingMotionData:
+        pytest.skip("needs the KIT clips of myoMimic-v0")
     try:
         assert float(vec.action_low.min()) == 0.0
         assert float(vec.action_high.max()) == 1.0

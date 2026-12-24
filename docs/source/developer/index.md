@@ -14,7 +14,6 @@ Technical reference for building tasks, observation/reward/action terms, GPU bac
 | [Repository Map](repository-map.md) | Package layout, subpackage boundaries, and where each class of change belongs |
 | [Engineering Standards](engineering-standards.md) | Architectural invariants, quality gates, parity baselines, and new-environment checklist |
 | [Library Usage](library-usage.md) | Approved runtime primitives and helpers — check before writing any wrapper or utility |
-| [Canonical Model Scaling](scaling-migration.md) | Subject geometry and mass scaling facade over `myo_sim.scaling` (`make_env(..., scales=...)`) |
 
 ---
 
@@ -36,7 +35,5 @@ Technical reference for building tasks, observation/reward/action terms, GPU bac
 | :--- | :--- |
 | [Training Guidelines](training-guidelines.md) | Isolating `training/<method>/` packages, dependency boundaries, licensing, and the 4-task PPO benchmark |
 | [myoSuperMimic Guide](https://github.com/MyoHub/myosuite/blob/dev/training/supermimic/README.md) | Training, evaluating, and fine-tuning full-body imitation policies with `myoSuperMimic` |
-| [Performance Cards](performance-cards.md) | Reporting timing, memory, and multi-seed evaluation metrics in reproducible performance cards |
-| [Paired Push Evaluation](paired-push-evaluation.md) | Deterministic and velocity-jittered paired perturbation recovery protocol (`scripts/eval_push_recovery.py`) |
 | [Agent Workflow](agent-workflow.md) | Step-by-step contributor and coding-agent workflow |
 | [Maintenance Log](log.md) | Chronological log of architectural additions and contract changes on `dev` |
