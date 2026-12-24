@@ -9,11 +9,12 @@ total_mass=...)`` builds a task for that subject, on the CPU and on mjlab.
 .. code-block:: python
 
     import gymnasium as gym
-    import mujoco
     from myosuite import make_env
     from myosuite.core.body_scaling import inherited_scales, scale_model
+    from myosuite.core.model_builder import ModelBuilder
 
-    spec = mujoco.MjSpec.from_file(str(gym.spec("myoLegWalk-v0").kwargs["model_path"]))
+    model_path = gym.spec("myoLegWalk-v0").kwargs["model_path"]
+    spec = ModelBuilder.from_xml_file(model_path).build_spec()
 
     # The supported use: one factor for the whole body. The factor of a root body
     # is passed on to every body below it.
