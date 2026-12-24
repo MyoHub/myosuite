@@ -142,8 +142,8 @@ condim, friction, solref, solmix, margin); the TableTennis envs' total mass diff
 these places:
 
 - **Muscle paths.** MuJoCo 4 chooses the side of a tendon wrap by a new rule. `myo-sim` 0.3 moves three side sites, so
-  `TMAJ`, `LAT2` and `SUP` keep their MuJoCo 3 path. `BIClong`, `DELT1`, `LAT3` and `TMAJ` still differ in up to 5 % of
-  random postures, where their paths already jump on MuJoCo 3.
+  `LAT2` and `SUP` keep their MuJoCo 3 path in all sampled postures and `TMAJ` at the default pose. `BIClong`, `DELT1`, `LAT3` and
+  `TMAJ` still differ in up to 5 % of random postures, where their paths already jump on MuJoCo 3.
 - **Contacts.** Capsule-heightfield contacts are computed differently. For a foot capsule on the rough terrain,
   rebuilt standalone at one state, the contact distance is -1.486 mm on 3.11 and +0.006 mm on 4.0.1; the vertical
   clearance of the capsule above MuJoCo's triangulation of the same terrain, an upper bound on the true distance, is
@@ -184,7 +184,9 @@ All published baselines were trained and are validated on MuJoCo 3.x. Only the o
 
 The tests that freeze MuJoCo 3 numbers (the parity replays of `myoChallengeBaodingP2-v1`, `myoChallengeRelocateP1-v0`,
 `myoHandReorient8-v0` and `myoLegRoughTerrainWalk-v0`, the TERRA rollout check and the ChaseTag baseline check) carry
-the `mujoco3_reference` marker and are skipped when MuJoCo 4 is installed. Retrain or re-evaluate a policy before
+the `mujoco3_reference` marker and are skipped when MuJoCo 4 is installed. With `myo-sim` 0.3.0, all six still fail on
+4.1.0 and 4.2.0; `myoChallengeRelocateP1-v0` now first deviates at step 4 instead of step 0. The success rates in the
+tables were not measured again with 0.3.0 or on 4.2. Retrain or re-evaluate a policy before
 relying on it on MuJoCo 4.
 
 ## Compatibility notes for 3.1.0

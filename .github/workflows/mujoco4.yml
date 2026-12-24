@@ -10,14 +10,19 @@ name: MuJoCo 4 (CPU)
 on:
   push:
     branches: ["dev"]
-    paths: &dependency_paths
+    # Code too: a plain install resolves MuJoCo 4, which python-app.yml hardly covers.
+    paths:
+      - "myosuite/**"
       - "pyproject.toml"
       - "uv.lock"
       - ".github/workflows/mujoco4.yml"
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review]
     branches: ["main", "dev"]
-    paths: *dependency_paths
+    paths:
+      - "pyproject.toml"
+      - "uv.lock"
+      - ".github/workflows/mujoco4.yml"
   workflow_dispatch:
 
 concurrency:

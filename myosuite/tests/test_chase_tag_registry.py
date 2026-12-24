@@ -109,8 +109,8 @@ class TestFullBodyChaseTagRegistry:
         limit active) leaves >= 10x arena headroom (~2.8 MiB used). Inflating
         contact margins to 5 m so every body geom also touches the floor and
         hits MuJoCo's 50-contact hfield cap simultaneously still fits with >= 2x
-        headroom: it runs in half the arena (it needs ~5 MiB on MuJoCo 3.11 and
-        ~20 MiB on 4.1). MuJoCo 4.1 also fills spare arena, so ``maxuse_arena``
+        headroom: it runs in half the arena (it needs ~5 MiB up to MuJoCo
+        3.14, ~26 MiB from 3.15 and ~20 MiB on 4.1). MuJoCo 4.1 also fills spare arena, so ``maxuse_arena``
         grows with the arena size there and cannot measure the need.
         """
         import mujoco
