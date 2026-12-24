@@ -600,10 +600,10 @@ def results_table(out_dir: Path) -> str:
             )
     lines = [
         "| Backend | Task | Method | Seeds | Env steps | Return | Final solved % "
-        "| Any-step solved % | MPJPE (mm) | Train wall (s) | Steps/s "
+        "| Any-step solved % | Episode steps | MPJPE (mm) | Train wall (s) | Steps/s "
         "| Peak RSS, main process (MB) | Peak torch CUDA (MB) |",
         "| :--- | :--- | :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: "
-        "| ---: | ---: |",
+        "| ---: | ---: | ---: |",
     ]
     for (backend, env_id, method), runs in sorted(groups.items()):
 
@@ -626,7 +626,8 @@ def results_table(out_dir: Path) -> str:
             f"| {backend} | `{env_id}` | {method} | {len(runs)} "
             f"| {int(statistics.mean(r['env_steps'] for r in runs)):,} "
             f"| {col('eval_return')} | {col('eval_solved_rate', 100.0)} "
-            f"| {col('eval_any_step_solved_rate', 100.0)} | {_mean_std(mpjpe)} "
+            f"| {col('eval_any_step_solved_rate', 100.0)} | {col('eval_episode_length')} "
+            f"| {_mean_std(mpjpe)} "
             f"| {col('train_wall_s')} | {col('steps_per_sec')} | {col('peak_rss_mb')} "
             f"| {col('peak_torch_cuda_mb')} |"
         )
