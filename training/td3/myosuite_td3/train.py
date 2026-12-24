@@ -261,9 +261,7 @@ def train_td3(cfg: TD3Config) -> dict[str, Any]:
         else Path("logs/td3") / f"{cfg.env_id}_{cfg.backend}_s{cfg.seed}"
     )
     run_dir.mkdir(parents=True, exist_ok=True)
-    # A crashed rerun must not leave the previous result for the results table; a refused
-    # resume must not remove it.
-    claim_summary(run_dir, "td3", remove=cfg.resume is None)
+    claim_summary(run_dir, "td3", remove=False)
     random.seed(cfg.seed)
     np.random.seed(cfg.seed)
     torch.manual_seed(cfg.seed)
@@ -289,6 +287,9 @@ def train_td3(cfg: TD3Config) -> dict[str, Any]:
     scaler = GradScaler(amp_dev, enabled=use_amp and amp_dtype == torch.float16)
 
     overlap: OverlappedUpdates | None = None
+    if cfg.resume is None:
+        # A crashed rerun must not leave the previous result; a rejected request keeps it.
+        claim_summary(run_dir, "td3")
     envs = VecEnvAdapter(
         cfg.env_id,
         backend=cfg.backend,

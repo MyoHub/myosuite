@@ -30,6 +30,7 @@ Reinforcement Learning*, ICML 2017. FastTD3 builds on
 | `myosuite_td3/networks.py` | Adapted from FastTD3 `fast_td3/fast_td3.py` (MIT): `DistributionalQNetwork`, `Critic`, `Actor`. The optional SimNorm heads are left out. |
 | `myosuite_td3/reward.py` | Adapted from FastTD3 `fast_td3/fast_td3_utils.py` (MIT): `RewardNormalizer`. |
 | `myosuite_td3/train.py` | Critic and actor update equations adapted from FastTD3 `fast_td3/train.py` (MIT); configuration, loop wiring, evaluation and CLI are MyoSuite code (Apache-2.0). |
+| `myosuite_td3/graphs.py`, `myosuite_td3/mirror.py` | MyoSuite code (Apache-2.0). |
 | `scripts/benchmark_ppo.py`, `tests/` | MyoSuite code (Apache-2.0). |
 
 The vector-environment adapter, replay buffer, evaluation, ONNX export and PPO reference

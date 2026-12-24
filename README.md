@@ -117,7 +117,7 @@ No step count is needed: it runs the task's default number of PPO iterations (`-
 
 More ways to train, each a self-contained package under [`training/`](training) with its own README and install line:
 
-- **Reinforcement learning from scratch:** [`training/td3`](training/td3) is a fast off-policy trainer (FastTD3) for thousands of parallel environments, on CPU and GPU.
+- **Reinforcement learning from scratch:** [`training/td3`](training/td3) is an off-policy trainer (FastTD3) for thousands of parallel environments on the GPU; it also runs on CPU, where PPO is faster.
 
 The same call builds either backend, and an `EnvConfig` overrides the registered defaults (episode length, control step,
 muscle-command features such as motor noise and fatigue) for both:
