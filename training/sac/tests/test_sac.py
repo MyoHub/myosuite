@@ -87,6 +87,15 @@ def test_hypersphere_dem_actor_zeta_and_unbounded_gaussian_critic() -> None:
     assert e1.shape == (4, 8)
     e_reset = actor.explore(obs, noise_sampler=zeta, dones=torch.ones(4))
     assert e_reset.shape == (4, 8)
+    # The noise is held for cur_n steps; a finished episode redraws only its own noise.
+    zeta.sample_noise(dones=torch.ones(4))
+    zeta.cur_n.fill_(3)
+    held = zeta.cached_noise.clone()
+    torch.testing.assert_close(zeta.sample_noise(), held)
+    redrawn = zeta.sample_noise(dones=torch.tensor([0.0, 1.0, 0.0, 0.0]))
+    torch.testing.assert_close(redrawn[[0, 2, 3]], held[[0, 2, 3]])
+    assert not torch.allclose(redrawn[1], held[1])
+    assert not torch.allclose(zeta.sample_noise()[0], held[0])
 
     critic = GaussianDistCritic(n_obs=24, n_act=8, hidden_dim=128)
     with torch.no_grad():
