@@ -251,9 +251,6 @@ def train_sac(cfg: SACConfig) -> dict[str, Any]:
     )
 
     overlap: OverlappedUpdates | None = None
-    if cfg.resume is None:
-        # A crashed rerun must not leave the previous result; a rejected request keeps it.
-        claim_summary(run_dir, "sac")
     envs = VecEnvAdapter(
         cfg.env_id,
         backend=cfg.backend,
@@ -418,7 +415,9 @@ def train_sac(cfg: SACConfig) -> dict[str, Any]:
                 (effective_batch_size, n_obs), dtype=torch.float32, device=device
             )
             with autocast(device_type=amp_dev, dtype=amp_dtype, enabled=use_amp):
-                _w_act, _w_lp = actor_fwd(_w_obs)
+                # Overlapped updates pass their noise in.
+                _w_noise = (_w_obs.new_zeros(len(_w_obs), n_act),) if overlapped else ()
+                _w_act, _w_lp = actor_fwd(_w_obs, *_w_noise)
                 _w_qm, _w_qs = qnet_stacked_fn(_w_obs, _w_act)
                 (_w_qm.sum() + _w_qs.sum() + _w_lp.sum()).backward()
             actor.zero_grad(set_to_none=True)
@@ -599,7 +598,8 @@ def train_sac(cfg: SACConfig) -> dict[str, Any]:
             critic_step = counters["critic_step"]
             train_wall_s = counters["train_wall_s"]
             learning_curve = counters["learning_curve"]
-            claim_summary(run_dir, "sac")
+        # A rejected request keeps the previous result; a crash from here on leaves none.
+        claim_summary(run_dir, "sac")
         start_updates = updates
         step_num = start_step
 

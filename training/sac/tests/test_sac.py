@@ -507,19 +507,13 @@ def test_benchmark_ppo_cpu_rejects_multi_env(tmp_path: Path) -> None:
         )
 
 
-def test_rejected_request_keeps_the_previous_summary(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_rejected_request_keeps_the_previous_summary(tmp_path: Path) -> None:
     """A request refused before training must not remove an earlier result."""
-    import myosuite_sac.train as trainer
+    from myosuite_sac.train import SACConfig, train_sac
 
-    def _refuse(*_args: object, **_kwargs: object) -> None:
-        raise ValueError("refused")
-
-    monkeypatch.setattr(trainer, "use_overlap", _refuse)
     (tmp_path / "summary.json").write_text('{"method": "sac"}')
-    with pytest.raises(ValueError, match="refused"):
-        trainer.train_sac(trainer.SACConfig(run_dir=tmp_path, export_onnx=False))
+    with pytest.raises(ValueError, match="init_std"):
+        train_sac(SACConfig(run_dir=tmp_path, export_onnx=False, init_std=100.0))
     assert (tmp_path / "summary.json").exists()
 
 
@@ -530,11 +524,11 @@ def test_failed_rerun_leaves_no_stale_summary(
     import myosuite_sac.train as sac_train
 
     def _boom(*_args: object, **_kwargs: object) -> None:
-        raise RuntimeError("env setup failed")
+        raise RuntimeError("env step failed")
 
-    monkeypatch.setattr(sac_train, "VecEnvAdapter", _boom)
+    monkeypatch.setattr(sac_train.VecEnvAdapter, "step", _boom)
     (tmp_path / "summary.json").write_text('{"method": "sac"}')
-    with pytest.raises(RuntimeError, match="env setup failed"):
+    with pytest.raises(RuntimeError, match="env step failed"):
         sac_train.train_sac(sac_train.SACConfig(run_dir=tmp_path, export_onnx=False))
     assert not (tmp_path / "summary.json").exists()
 
