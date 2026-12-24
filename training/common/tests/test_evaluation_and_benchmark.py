@@ -7,6 +7,8 @@
 from __future__ import annotations
 
 import json
+import subprocess
+import sys
 from pathlib import Path
 
 import numpy as np
@@ -133,6 +135,30 @@ def test_results_table_refuses_mismatched_budgets(
 
 @pytest.mark.tier1
 @pytest.mark.parametrize(
+    ("changed", "match"),
+    [
+        ({"eval_episodes": 5}, "eval_episodes"),
+        ({"mimic_eval": {"n_clips": 2, "mpjpe_mm": 20.0}}, "Mimic clips"),
+    ],
+)
+def test_results_table_refuses_methods_scored_differently(
+    tmp_path: Path, changed: dict, match: str
+) -> None:
+    summary = {
+        "env_steps": 1000,
+        "eval_episodes": 20,
+        "mimic_eval": {"n_clips": 10, "mpjpe_mm": 20.0},
+    }
+    for name, extra in [("ppo_s1", {}), ("td3_s1", changed)]:
+        run = tmp_path / "cpu" / "myoMimic-v0" / name
+        run.mkdir(parents=True)
+        (run / "summary.json").write_text(json.dumps({**summary, **extra}))
+    with pytest.raises(ValueError, match=f"methods differ in {match}"):
+        results_table(tmp_path)
+
+
+@pytest.mark.tier1
+@pytest.mark.parametrize(
     ("second", "match"),
     [
         ({"seed": 1, "eval_return": 2.0}, "repeated seeds"),
@@ -224,6 +250,25 @@ def test_installed_myosuite_has_the_required_apis() -> None:
     from myosuite_training.artifacts import require_myosuite_apis
 
     require_myosuite_apis()
+
+
+@pytest.mark.tier1
+def test_api_check_without_rsl_rl() -> None:
+    """CPU installs have no rsl-rl-lib; only the GPU PPO arm needs it."""
+    pytest.importorskip("torch")
+    code = """
+import sys
+sys.modules["rsl_rl"] = None
+from myosuite_training.artifacts import require_myosuite_apis
+require_myosuite_apis()
+try:
+    require_myosuite_apis(rsl_rl=True)
+except ModuleNotFoundError as e:
+    assert e.name.startswith("rsl_rl"), e
+else:
+    raise AssertionError("rsl_rl was not checked")
+"""
+    subprocess.run([sys.executable, "-c", code], check=True)
 
 
 @pytest.mark.tier2

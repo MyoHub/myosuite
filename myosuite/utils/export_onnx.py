@@ -298,7 +298,7 @@ def _write_policy_spec(
     return spec_path
 
 
-def _export_policy(
+def export_policy(
     policy: torch.nn.Module,
     obs_dim: int,
     output: Path,
@@ -578,7 +578,7 @@ def export_sb3_to_onnx(
 
     wrapper = _DeterministicWrapper(model.policy, algo_name, obs_stats)
     wrapper.eval()
-    _export_policy(
+    export_policy(
         wrapper,
         obs_dim,
         output,
@@ -635,7 +635,7 @@ def export_rslrl_to_onnx(
     if expected != obs_dim:
         raise ValueError(f"--obs-dim {obs_dim} != checkpoint input size {expected}")
 
-    _export_policy(
+    export_policy(
         policy,
         obs_dim,
         output,
@@ -882,7 +882,7 @@ def export_orbax_to_onnx(
     actor_net = _OrbaxActorNet(artifacts.params)
     wrapper = _OrbaxPolicyWrapper(actor_net, artifacts.obs_mean, artifacts.obs_var)
     wrapper.eval()
-    _export_policy(
+    export_policy(
         wrapper,
         artifacts.obs_dim,
         output,

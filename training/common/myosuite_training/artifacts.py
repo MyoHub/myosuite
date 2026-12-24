@@ -74,7 +74,7 @@ class DeterministicPolicy(nn.Module):
 
 #: MyoSuite APIs this package calls after training; checked before a run starts.
 REQUIRED_MYOSUITE_APIS: dict[str, tuple[str, ...]] = {
-    "myosuite.utils.export_onnx": ("verify_onnx_parity",),
+    "myosuite.utils.export_onnx": ("export_policy", "verify_onnx_parity"),
     "myosuite.utils.onnx_checkpoint": ("bundle_onnx_with_checkpoint",),
     "myosuite.utils.checkpoint_manifest": ("write_manifest",),
     "myosuite.utils.deployment_manifest": (
@@ -84,21 +84,28 @@ REQUIRED_MYOSUITE_APIS: dict[str, tuple[str, ...]] = {
     "myosuite.utils.sb3_sweep": ("solved_from_info",),
     "myosuite.utils.onnxruntime_utils": ("require_onnxruntime",),
     "myosuite.envs.myo.tasks.mimic.tracking.metrics": ("evaluate",),
-    "myosuite.utils.rslrl_policy": ("load_rslrl_policy",),
 }
 
 
-def require_myosuite_apis() -> None:
+def require_myosuite_apis(rsl_rl: bool = False) -> None:
     """Fail before training when the installed MyoSuite lacks the APIs used after it.
+
+    Args:
+        rsl_rl: Also check the RSL-RL policy loader (needs ``rsl-rl-lib``).
 
     Raises:
         ImportError: Naming the missing modules or functions.
     """
+    required = dict(REQUIRED_MYOSUITE_APIS)
+    if rsl_rl:
+        required["myosuite.utils.rslrl_policy"] = ("load_rslrl_policy",)
     missing: list[str] = []
-    for module_name, names in REQUIRED_MYOSUITE_APIS.items():
+    for module_name, names in required.items():
         try:
             module = importlib.import_module(module_name)
-        except ImportError:
+        except ImportError as e:
+            if e.name and e.name.split(".")[0] != "myosuite":
+                raise  # a missing dependency, not an old MyoSuite
             missing.append(module_name)
             continue
         missing += [f"{module_name}.{n}" for n in names if not hasattr(module, n)]
@@ -166,7 +173,7 @@ def export_onnx_bundle(
     Returns:
         Resolved path of the written bundle.
     """
-    from myosuite.utils.export_onnx import verify_onnx_parity
+    from myosuite.utils.export_onnx import export_policy, verify_onnx_parity
     from myosuite.utils.onnx_checkpoint import bundle_onnx_with_checkpoint
 
     policy = policy.eval()
@@ -184,17 +191,7 @@ def export_onnx_bundle(
     try:
         raw_onnx = staging / "raw.onnx"
         staged_bundle = staging / output_path.name
-        torch.onnx.export(
-            policy,
-            torch.zeros(1, obs_dim, dtype=torch.float32),
-            str(raw_onnx),
-            opset_version=opset,
-            input_names=["obs"],
-            output_names=["action"],
-            dynamic_axes={"obs": {0: "batch"}, "action": {0: "batch"}},
-            do_constant_folding=True,
-            dynamo=False,
-        )
+        export_policy(policy, obs_dim, raw_onnx, opset, verify=False)
         bundle_onnx_with_checkpoint(
             onnx_path=raw_onnx,
             checkpoint_path=checkpoint_path,
