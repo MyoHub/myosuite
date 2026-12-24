@@ -22,7 +22,10 @@ from typing import TYPE_CHECKING, Any
 import gymnasium as gym
 import numpy as np
 
-from myosuite.envs.muscle_stages import reject_removed_kwargs
+from myosuite.envs.muscle_stages import (
+    reject_personalisation_kwargs,
+    reject_removed_kwargs,
+)
 from myosuite.utils.path_utils import evaluate_success as _evaluate_success
 from myosuite.utils.policy_utils import examine_policy as _examine_policy
 
@@ -304,20 +307,10 @@ class MyoGymnasiumEnv(gym.Env):
     render_camera: str | None = None
     """Name of the model camera ``render()`` shows by default (``None``: the free camera)."""
 
-    supports_scales: bool = False
-    """Whether the env builds its model for a subject from ``scales``/``total_mass``
-    (:func:`myosuite.core.body_scaling.scale_model`); its mjlab twin must too."""
-
     def __new__(cls, *args: Any, **kwargs: Any) -> MyoGymnasiumEnv:
-        """Reject constructor kwargs the env would ignore (replaced or unsupported)."""
+        """Reject constructor kwargs that would be ignored: replaced by wrappers, or a subject's body."""
         reject_removed_kwargs(cls, kwargs)
-        if not cls.supports_scales and any(
-            kwargs.get(name) is not None for name in ("scales", "total_mass")
-        ):
-            raise NotImplementedError(
-                f"{cls.__name__} does not build its model for a subject; it takes "
-                "no scales or total_mass."
-            )
+        reject_personalisation_kwargs(cls, kwargs)
         return super().__new__(cls)
 
     def __init__(

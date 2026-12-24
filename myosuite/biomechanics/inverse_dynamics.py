@@ -19,7 +19,8 @@ generalized forces the model needs to follow them::
 
 On a floating-base model the free-joint rows of ``tau`` are the residual wrench
 that external loads (ground reactions) must supply; pass known loads, such as
-force-plate wrenches mapped with ``mujoco.mj_applyFT``, as ``external_qfrc``.
+force plates mapped with
+:func:`myosuite.biomechanics.opensim_grf.opensim_grf_to_qfrc`, as ``external_qfrc``.
 """
 
 from __future__ import annotations
@@ -211,7 +212,8 @@ def inverse_dynamics(
         qvel: ``(T, nv)`` velocities.
         qacc: ``(T, nv)`` accelerations.
         external_qfrc: Optional ``(T, nv)`` known external generalized forces
-            (e.g. force plates via ``mujoco.mj_applyFT``).
+            (for force plates, from
+            :func:`myosuite.biomechanics.opensim_grf.opensim_grf_to_qfrc`).
 
     Returns:
         ``(T, nv)`` required generalized forces [N or N m per dof].

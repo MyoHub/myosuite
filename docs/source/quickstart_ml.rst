@@ -69,13 +69,20 @@ environments serially. Use ``--vec-env subproc`` for one spawned CPU worker per 
    python scripts/train_sb3.py myoArmReachRandom-v0 --n-envs 4 --vec-env subproc --normalize
 
 Workers retain the same ``seed + rank`` initialization and ``Monitor`` episode
-statistics. Spawning and interprocess communication add overhead: benchmark your
-task and keep the worker count within available CPU cores. A direct SB3 vectorizer
-benchmark on Windows/i7-14700KF with four arm-reach envs measured 1.74 times the simulation throughput of
-four serial envs, with about 3.7 seconds more startup time. That measurement used
-SB3 2.7.1, MuJoCo 3.11 and ``OMP_NUM_THREADS=1`` / ``MKL_NUM_THREADS=1``; it excludes learning
-and is not a universal speedup. A single serial env was fastest for the cheap elbow
-task. When calling ``main()`` or creating workers from Python, use an
+statistics. Starting the workers takes a few seconds, and they need free CPU cores, so
+measure your own task. Simulation speed without learning, in steps per second, with SB3,
+MuJoCo 3.11 and one thread per process (``OMP_NUM_THREADS=1``, ``MKL_NUM_THREADS=1``) on
+Linux with a Ryzen 9 9950X:
+
+=============================  =====  ===================  =====================
+Env                            1 env  4 envs, ``dummy``    4 envs, ``subproc``
+=============================  =====  ===================  =====================
+``myoArmReachRandom-v0``       1,670  1,780                5,300
+``myoElbowPose1D6MRandom-v0``  8,690  9,430                19,500
+=============================  =====  ===================  =====================
+
+On Windows with an i7-14700KF, four arm-reach envs ran 1.74 times faster with ``subproc``
+than with ``dummy`` (measured in `#698 <https://github.com/MyoHub/myosuite/pull/698>`_). When calling ``main()`` or creating workers from Python, use an
 ``if __name__ == "__main__":`` guard, as in the script.
 
 

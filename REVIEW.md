@@ -10,9 +10,24 @@ The matching [myo_sim agent instructions](https://github.com/MyoHub/myo_sim/blob
 - A review service may reconstruct a patch as a new local commit with a different SHA and service identity. Even `git show --format=fuller` on that object proves only the reconstructed object's metadata, not the submitted PR's authorship. Never treat local `HEAD`, a synthetic merge or a SHA absent from GitHub's PR commit list as the contributor's commit.
 - The human-attribution requirement in `AGENTS.md` still applies when **creating commits**. This review scope does not waive it.
 
+## Agent verdicts
+
+End an agent review with exactly one of these lines:
+- `VERDICT: pass` when applicable requirements are verified and no blocking findings remain.
+- `VERDICT: fail` when a concrete defect or explicit policy violation is demonstrated.
+- `VERDICT: unverified` when required evidence, access or execution capability is missing and no confirmed blocking finding warrants fail. State what remains unverified and how to resolve it.
+
+Missing or malformed verdicts are recorded as unverified. Unverified is not approval. Strict mode requires both pre-commit and agent review to pass. Advisory mode still records gaps without blocking a push. Human approval requirements remain applicable.
+
+## Complexity
+
+Check the diff against [Agentic coding](AGENTS.md#agentic-coding). For any second path covered by rule 3, request changes unless the PR links explicit maintainer agreement obtained before implementation. Verify that the decision covers this path, that the existing implementation cannot meet the contract and that tests cover both paths. Check temporary aliases for a removal plan. Enforce stricter rules such as the single parity baseline.
+
+For file moves or restructuring, require a concrete maintenance benefit and a before/after example showing that a common developer task becomes simpler. Request revision when the rationale only describes folder consistency or does not demonstrate the benefit.
+
 ## Ownership and reuse checks
 
-- Apply the ownership and minimum-change review below to the actual diff, not just the PR description. For each new model transform or abstraction, search the existing primitives and cite the canonical symbol/path when flagging duplication or the wrong owner. Model scaling, mass/inertia and muscle/tendon transforms belong in `myo_sim`; source processing, subject-fitting workflows, task wiring and provenance may remain in MyoSuite. A thin compatibility facade is allowed; a copied algorithm behind a fallback is not a second canonical implementation.
+- Apply the ownership and minimum-change review below to the actual diff, not just the PR description. For each new model transform or abstraction, search the existing primitives and cite the canonical symbol/path when flagging duplication or the wrong owner. Model scaling, mass/inertia and muscle/tendon transforms belong in `myo_sim`; source processing, subject-fitting workflows, task wiring and provenance may remain in MyoSuite. A thin compatibility facade for a documented public API requires prior agreement under rule 3; a copied algorithm behind a fallback is not a second canonical implementation.
 - Check whether configuration, composition or a small extension can replace new code, and whether superseded code/callers are removed within a compatible migration. Flag unnecessary parallel solvers, wrappers or frameworks only with concrete equivalent behavior/constraints; do not demand consolidation of different numerical objectives or use line count alone as a defect.
 - Check all applicable contracts and validation rules in this file and the linked engineering guides: dependency/version gates, public imports/serialization/checkpoint compatibility, scientific provenance and diagnostics, supported-backend parity, and method-specific training/artifact requirements. Inspect the implementation and evidence; passing lint or absent CI does not prove compliance. If another repository or experiment is unavailable, say that it is unverified rather than assuming it passed.
 - Keep defect findings actionable with the affected code, existing primitive or violated contract, consequence and safe correction. Separate optional simplification from defects; use severity based on impact, never inflate it to force visibility. In a review summary, when supported, state ownership/reuse, compatibility and checks run/not run; do not treat a bot's clean review as human design or implementation approval.
@@ -21,14 +36,14 @@ The matching [myo_sim agent instructions](https://github.com/MyoHub/myo_sim/blob
 ## Ownership and minimum-change rules
 
 - **Composition boundary:** `myo_sim` owns anatomical assembly (parts, mirroring, tendons and model mechanics). MyoSuite's `ModelBuilder` and scene recipes select/configure those APIs and assemble task objects, targets, fixtures and backend wiring; their existence does not make anatomical transforms MyoSuite-owned.
-- **Physics and validation boundary:** model-only mechanics (e.g. fatigue and joint couplings) and dataset-free structural model checks belong in `myo_sim`. Environment state/action adapters, motion/EMG analysis and experiment evaluation stay in MyoSuite. Preserve thin compatibility imports when migrating existing public APIs.
+- **Physics and validation boundary:** model-only mechanics (e.g. fatigue and joint couplings) and dataset-free structural model checks belong in `myo_sim`. Environment state/action adapters, motion/EMG analysis and experiment evaluation stay in MyoSuite. When migrating documented public APIs, preserve thin compatibility imports only with prior agreement under rule 3 of [Agentic coding](AGENTS.md#agentic-coding).
 - **Dependency direction:** MyoSuite consumes public `myo_sim` APIs; `myo_sim` must work without importing MyoSuite, its environments or its trainers. Method-specific trainers/networks belong in top-level `training/<method>/`, outside the installable MyoSuite package.
 
 - Decide the owner before adding code. `myo_sim` owns reusable model construction and anatomical/physical transforms: geometry and segment scaling, mass/inertia, muscle/tendon parameters and model-only calibration. MyoSuite owns measurement/source adapters, scientific analysis and experiment workflows, task configuration and CPU/mjlab wiring. A workflow estimating subject parameters may stay in MyoSuite; reusable anatomical/physical model transformations must use the canonical `myo_sim` API. Task settings, sensor calibration and experimental control parameters remain with their workflow. The split holds both ways: a pull request to `myo_sim` must not bring task, reward, training or experiment logic into the library.
 - Search both repositories and the relevant dependency APIs before adding a helper, class, wrapper or solver. Record the existing symbols considered and why configuration, composition or a small extension does not suffice. Review behavior and constraints, not a guessed similarity percentage.
-- Prefer the smallest compatible change. Reuse the current composition/physics primitives and public APIs; remove superseded code and update callers within the compatible migration; document any staged compatibility period. Keep only deliberate compatibility facades, not a second algorithm hidden behind a fallback. Preserve distinct numerical objectives when equivalence has not been demonstrated.
+- Prefer the smallest compatible change. Reuse the current composition/physics primitives and public APIs; remove superseded code and update callers within the compatible migration; document any staged compatibility period. Keep only compatibility facades agreed under rule 3, not a second algorithm hidden behind a fallback. Preserve distinct numerical objectives when equivalence has not been demonstrated.
 - If the required library API is not released, link the prerequisite `myo_sim` PR and gate the consumer on a version that provides it. Do not copy the implementation into MyoSuite to bypass that dependency.
-- Every code PR and updated review summary must state the owner, reused primitives, necessary new logic and code removed/simplified (or why none can be removed), with compatibility and validation evidence. Missing evidence needs revision before approval. Added/deleted line counts inform review; they are not a correctness quota.
+- Record the evidence below once in the PR or linked material. Reviewers cite it and report gaps. Line counts alone do not determine correctness.
 - Reviewers must check the actual diff and imports against that evidence. Existing lint/tests do not establish absence of duplication or correct ownership; do not describe them as enforcing this semantic review gate.
 
 ## Checks, approval and authorship
@@ -48,8 +63,13 @@ The matching [myo_sim agent instructions](https://github.com/MyoHub/myo_sim/blob
   trailers: CLA).
 - A bot's or an agent's clean review is not a human approval of design or implementation.
 
-## What a review summary states
+## PR evidence and review summary
 
-- Owner (`myo_sim` or MyoSuite) and why; the existing primitives reused, with paths; the new logic that was necessary; the code
-  removed or simplified, or why none could be.
-- Compatibility consequences, and the checks run versus not run.
+Use the [PR template](.github/pull_request_template.md) as a guide. Short prose or links suffice. Omit irrelevant sections.
+
+- Explain the problem and result. For bugs, include the [required reproduction](AGENTS.md#core-team-pr-review-and-merge-policy).
+- For code, name the owner, relevant existing symbols, why new logic is needed and what was removed or why it remains.
+- Give check results and relevant gaps. Reference generated checks without repeating them.
+- Document compatibility impact, prerequisite releases and required design decisions when applicable.
+
+Keep one review summary with the change category, evidence reviewed, outstanding risks and merge decision. Separate blocking findings from suggestions.
