@@ -38,6 +38,35 @@ from myosuite.utils.checkpoint_utils import resume_checkpoint
 from myosuite.utils.feature_cli import parse_feature_args
 
 
+MIN_PPO_BATCH = 1024 * 24
+"""Smallest PPO batch (``num_envs * num_steps_per_env``) of the documented setups
+(1024 envs x 24 steps); smaller batches get a warning."""
+
+
+def small_batch_warning(num_envs: int, num_steps_per_env: int) -> str | None:
+    """Warning for a PPO batch below ``MIN_PPO_BATCH``.
+
+    Args:
+        num_envs: ``--env.scene.num-envs``.
+        num_steps_per_env: ``--agent.num-steps-per-env``.
+
+    Returns:
+        The warning text, or ``None`` if the batch is large enough.
+    """
+    batch_size = num_envs * num_steps_per_env
+    if batch_size >= MIN_PPO_BATCH:
+        return None
+    return (
+        f"[WARNING] --env.scene.num-envs={num_envs} gives a PPO batch of only "
+        f"{batch_size} transitions/update (num_envs * num_steps_per_env), below the "
+        f"{MIN_PPO_BATCH} of the smallest documented setup (1024 envs x 24 steps). "
+        "Training will be slow and noisy, and the KL-adaptive learning rate tends "
+        "to collapse toward its floor. --env.scene.num-envs defaults to 1 and is NOT "
+        "restored by --agent.resume. Pass --env.scene.num-envs 1024 (or higher, "
+        "GPU-memory permitting); see docs/source/quickstart_ml.rst."
+    )
+
+
 @dataclass(frozen=True)
 class TrainConfig:
     env: ManagerBasedRlEnvCfg
@@ -275,18 +304,11 @@ def run_train(task_id: str, cfg: TrainConfig, log_dir: Path) -> None:
 
     if rank == 0:
         print(f"[INFO] Logging experiment in directory: {log_dir}")
-        if cfg.env.scene.num_envs <= 8:
-            batch_size = cfg.env.scene.num_envs * cfg.agent.num_steps_per_env
-            print(
-                f"[WARNING] --env.scene.num-envs={cfg.env.scene.num_envs} gives a PPO "
-                f"batch of only {batch_size} transitions/update "
-                "(num_envs * num_steps_per_env). This is usually an oversight — the "
-                "default is 1, and it is NOT restored by --agent.resume — rather than "
-                "intentional: training will be slow and noisy, and the KL-adaptive "
-                "learning rate tends to collapse toward its floor. Pass "
-                "--env.scene.num-envs 1024 (or higher, GPU-memory permitting); see "
-                "docs/source/quickstart_ml.rst."
-            )
+        warning = small_batch_warning(
+            cfg.env.scene.num_envs, cfg.agent.num_steps_per_env
+        )
+        if warning is not None:
+            print(warning)
 
     env = ManagerBasedRlEnv(
         cfg=cfg.env, device=device, render_mode="rgb_array" if cfg.video else None

@@ -16,6 +16,68 @@ hand ``myoReaf…``) are registered for the ``myo*`` tasks; see :ref:`naming-con
    :local:
    :depth: 2
 
+.. _env-model-compatibility:
+
+Model compatibility for 3.2.0
+------------------------------
+
+MyoSuite 3.2.0 development builds use ``myo-sim==0.2.5``, the same model package as 3.1.0. Keep this version when reproducing published results. The ``-v0`` or ``-v1`` suffix identifies a task revision. It does not select a version of ``myo-sim``.
+
+The table gives the default CPU policy dimensions with this pin. The two numbers count observation values and policy actions, respectively. Braces list alternatives in an ID.
+
+.. list-table::
+   :header-rows: 1
+   :widths: 24 42 16 18
+
+   * - Task
+     - Environment ID
+     - Observations / actions
+     - Backends
+   * - Flat walking
+     - ``myoLegWalk-v0``
+     - 403 / 80
+     - CPU, mjlab
+   * - Terrain walking
+     - ``myoLeg{Rough,Hilly,Stair}TerrainWalk-v0``
+     - 403 / 80
+     - CPU, mjlab
+   * - Directional walking
+     - ``myoLegDirectional{Forward,Backward,Random}-v0``
+     - 153 / 80
+     - CPU, mjlab
+   * - Standing
+     - ``myoLegStandRandom-v0``
+     - 155 / 80
+     - CPU, mjlab
+   * - Running with a prosthesis
+     - ``myoChallengeOslRun{Fixed,Random}-v0``
+     - 260 / 54
+     - CPU
+   * - Five fingertip targets
+     - ``myoHandReach{Fixed,Random}-v0``
+     - 115 / 39
+     - CPU, mjlab
+   * - Arm reaching
+     - ``myoArmReach{Fixed,Random}-v0``
+     - 92 / 50
+     - CPU, mjlab
+   * - Full body heading control
+     - ``myoFullBodyDirectional-v0``
+     - 528 / 354
+     - CPU
+   * - Full body waypoint walking
+     - ``myoFullBodyWaypoint-v0``
+     - 533 / 354
+     - CPU, mjlab
+   * - Reference motion tracking
+     - ``myoMimic-v0``
+     - 1356 / 354
+     - CPU, mjlab
+
+The leg tasks use a rigid torso. The two running tasks use the Open Source Leg prosthesis. For tracking a recorded walk or run, ``myoMimic-v0`` requires motion clips fitted to its default ``myofullbody`` model. A change of body can alter joint order, muscle dynamics and target sites. The registered tasks have no verified migration to ``myo-sim`` 1.0.
+
+The walking observation changed after 3.1.0. The previous flat walking checkpoint falls with the corrected centre of mass velocity even though its input and output sizes still match. See :doc:`baselines` for checkpoint selection and :doc:`backend_parity` for the tests on each backend.
+
 GPU (mjlab) coverage
 ---------------------
 

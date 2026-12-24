@@ -107,6 +107,11 @@ class StaticOptimizationConfig:
             ``sum_i |R_ij| F_i`` at ``qpos0`` (moment arms ``R``, muscle peak
             isometric forces or actuator forces at full control ``F``); dofs no
             actuator spans get 1 N m (or N).
+        reserve_weight: Cost weight ``w`` of the reserves in ``w * (r / F_opt)**2``: one
+            value for every dof or one per dof, finite and nonnegative. ``0`` leaves a
+            dof's reserve out of the cost, for loads no actuator should carry (e.g. a
+            joint reaction along a translational dof). ``None`` is 1. The residuals of
+            free joints do not use it (see ``residual_optimal_force``).
         min_activation: Lower bound of muscle activations.
         tolerance: PIQP's absolute and relative tolerance.
         max_iter: PIQP's iteration limit per frame.
@@ -143,6 +148,7 @@ class StaticOptimizationConfig:
     contact_optimal_force: float | None = None
     residual_optimal_force: float | None = None
     on_failure: OnFailure = "warn"
+    reserve_weight: float | tuple[float, ...] | None = None
 
 
 @dataclass(frozen=True)
@@ -189,8 +195,8 @@ class StaticOptimizer:
         model: The working copy of the model.
         data: Its data, at the last solved state.
         config: The settings as solved: the model-derived defaults (per-dof
-            reserves, contact and residual optimal forces) filled in, so passing
-            it on reproduces this optimizer's weights on another model.
+            reserves and their weights, contact and residual optimal forces)
+            filled in, so passing it on reproduces this optimizer's weights on another model.
     """
 
     def __init__(
@@ -204,8 +210,9 @@ class StaticOptimizer:
 
         Raises:
             ValueError: If an actuator's force is clamped (``forcelimited``,
-                joint ``actuatorfrcrange``) or has more than one activation, or
-                ``on_failure`` is not one of ``"warn"``, ``"raise"``, ``"nan"``.
+                joint ``actuatorfrcrange``) or has more than one activation,
+                ``reserve_weight`` is negative or not finite, or ``on_failure`` is
+                not one of ``"warn"``, ``"raise"``, ``"nan"``.
         """
         self._initialize(copy.deepcopy(model), config)
 
@@ -290,23 +297,38 @@ class StaticOptimizer:
             self._optimal_force = np.broadcast_to(
                 np.asarray(cfg.reserve_optimal_force, dtype=np.float64), (m.nv,)
             ).copy()
+        weight = np.broadcast_to(
+            np.asarray(
+                1.0 if cfg.reserve_weight is None else cfg.reserve_weight,
+                dtype=np.float64,
+            ),
+            (m.nv,),
+        ).copy()
+        if not (np.isfinite(weight).all() and (weight >= 0.0).all()):
+            raise ValueError("reserve_weight must be finite and nonnegative")
         # Without contacts, free-joint residuals are fixed by their rows (no actuator
         # acts on a free root); leaving them out of the cost keeps the large ground
         # reaction from swamping the solver's relative tolerance.
-        self._reserve_weight = np.ones(m.nv)
         for j in np.flatnonzero(m.jnt_type == mujoco.mjtJoint.mjJNT_FREE):
             root = slice(m.jnt_dofadr[j], m.jnt_dofadr[j] + 6)
             if cfg.contact_forces:
                 self._optimal_force[root] = residual
+                weight[root] = 1.0
             else:
-                self._reserve_weight[root] = 0.0
+                weight[root] = 0.0
         # The settings as solved, with the model-derived defaults filled in.
         self.config = replace(
             cfg,
             reserve_optimal_force=tuple(self._optimal_force.tolist()),
+            reserve_weight=tuple(weight.tolist()),
             contact_optimal_force=self._contact_force,
             residual_optimal_force=residual,
         )
+        # w (r / F)**2 = (r / (F / sqrt(w)))**2: a positive weight scales the reserve's
+        # unit, so every reserve in the cost has weight 1 in the QP.
+        costed = weight > 0.0
+        self._optimal_force[costed] /= np.sqrt(weight[costed])
+        self._reserve_weight = costed.astype(np.float64)
 
     def peak_actuator_qfrc(self) -> np.ndarray:
         """Per dof, ``sum_i |R_ij| F_i`` at ``qpos0`` and rest [N m or N].
