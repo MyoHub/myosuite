@@ -14,11 +14,10 @@ import yaml
 
 torch = pytest.importorskip("torch")
 pytest.importorskip("rsl_rl")
+from rsl_rl.modules import MLP, EmpiricalNormalization  # noqa: E402
 
 from myosuite.utils.rslrl_policy import (  # noqa: E402
-    MLP,
-    EmpiricalNormalization,
-    extract_actor_state_dict,
+    _extract_actor_state_dict,
     load_rslrl_policy,
 )
 
@@ -33,7 +32,7 @@ def test_extract_actor_state_dict_supports_v3_and_v5() -> None:
             "distribution.std_param": torch.full((3,), 0.25),
         }
     }
-    assert set(extract_actor_state_dict(v5_raw)) == set(v5_raw["actor_state_dict"])
+    assert set(_extract_actor_state_dict(v5_raw)) == set(v5_raw["actor_state_dict"])
 
     v3_raw = {
         "model_state_dict": {
@@ -45,17 +44,17 @@ def test_extract_actor_state_dict_supports_v3_and_v5() -> None:
             "critic.0.weight": torch.ones(8, 4),
         }
     }
-    v3_out = extract_actor_state_dict(v3_raw)
+    v3_out = _extract_actor_state_dict(v3_raw)
     assert "mlp.0.weight" in v3_out
     assert "obs_normalizer._mean" in v3_out
     assert "distribution.std_param" in v3_out
     assert all(not k.startswith("critic.") for k in v3_out)
 
     with pytest.raises(ValueError, match="neither 'actor_state_dict' nor"):
-        extract_actor_state_dict({"optimizer_state_dict": {}})
+        _extract_actor_state_dict({"optimizer_state_dict": {}})
 
     with pytest.raises(ValueError, match="Could not locate actor weights"):
-        extract_actor_state_dict(
+        _extract_actor_state_dict(
             {"model_state_dict": {"critic.0.weight": torch.ones(2, 2)}}
         )
 

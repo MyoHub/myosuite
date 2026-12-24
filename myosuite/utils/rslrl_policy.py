@@ -23,7 +23,7 @@ from rsl_rl.modules import MLP, EmpiricalNormalization
 from myosuite.utils.checkpoint_manifest import CfgLoader, action_map_kind
 
 
-def extract_actor_state_dict(
+def _extract_actor_state_dict(
     state: dict[str, Any], checkpoint: Path | str = "<memory>"
 ) -> dict[str, torch.Tensor]:
     """Normalize ``rsl-rl-lib`` 3.x, 4.x, or 5.x checkpoints to ``actor_state_dict``.
@@ -39,16 +39,16 @@ def extract_actor_state_dict(
     Raises:
         ValueError: If no recognized actor state dictionary or actor weights exist.
     """
+    # 3.x and 4.x store the action std without the "distribution." prefix of 5.x
+    names = {
+        "std": "distribution.std_param",
+        "log_std": "distribution.log_std_param",
+    }
     if "actor_state_dict" in state:
-        # 4.x stores the action std without the "distribution." prefix of 5.x
-        names = {
-            "std": "distribution.std_param",
-            "log_std": "distribution.log_std_param",
-        }
         return {names.get(k, k): v for k, v in state["actor_state_dict"].items()}
 
     raw = state.get("model_state_dict")
-    if raw is None or not isinstance(raw, dict):
+    if not isinstance(raw, dict):
         raise ValueError(
             f"Checkpoint {checkpoint} has neither 'actor_state_dict' nor 'model_state_dict' "
             f"(keys: {sorted(state)})."
@@ -67,10 +67,8 @@ def extract_actor_state_dict(
             out[f"mlp.{k.removeprefix('actor.')}"] = v
         elif k.startswith("actor_obs_normalizer."):
             out[f"obs_normalizer.{k.removeprefix('actor_obs_normalizer.')}"] = v
-        elif k == "std":
-            out["distribution.std_param"] = v
-        elif k == "log_std":
-            out["distribution.log_std_param"] = v
+        elif k in names:
+            out[names[k]] = v
         elif not k.startswith(("critic", "memory_c.")):
             out[k] = v  # refused by the loader
     if not any(k.startswith("mlp.") for k in out):
@@ -201,7 +199,7 @@ def load_rslrl_policy(
             "not one action per muscle. Load it with myosuite.utils.action_map.load_policy, "
             "or evaluate it with scripts/eval_mjlab_policy.py."
         )
-    actor_state = extract_actor_state_dict(state, checkpoint)
+    actor_state = _extract_actor_state_dict(state, checkpoint)
     agent_params = _agent_params(checkpoint)
     actor_cfg = agent_params.get("actor") or agent_params.get("policy") or {}
     other = [
