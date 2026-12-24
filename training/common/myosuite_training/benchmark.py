@@ -106,8 +106,13 @@ def _ensure_cuda_visible() -> None:
         os.environ["CUDA_VISIBLE_DEVICES"] = "0"
 
 
-def claim_summary(run_dir: Path, method: str) -> None:
+def claim_summary(run_dir: Path, method: str, remove: bool = True) -> None:
     """Remove the ``summary.json`` of an earlier run, so a crashed rerun leaves no stale result.
+
+    Args:
+        run_dir: Run folder.
+        method: Method about to write there.
+        remove: ``False`` only checks the method.
 
     Raises:
         FileExistsError: If ``run_dir`` holds another method's summary.
@@ -119,7 +124,8 @@ def claim_summary(run_dir: Path, method: str) -> None:
             raise FileExistsError(
                 f"{path} belongs to method {recorded!r}; use a separate folder."
             )
-        path.unlink()
+        if remove:
+            path.unlink()
 
 
 def _write_summary(run_dir: Path, out: dict[str, Any]) -> dict[str, Any]:
@@ -490,7 +496,7 @@ def run_ppo_baseline(
 
     if backend not in ("cpu", "mjlab"):
         raise ValueError(f"Unsupported backend {backend!r}; expected 'cpu' or 'mjlab'")
-    require_myosuite_apis()
+    require_myosuite_apis(rsl_rl=backend == "mjlab")
     run_dir = Path(run_dir)
     run_dir.mkdir(parents=True, exist_ok=True)
     if backend == "cpu":
@@ -540,7 +546,8 @@ def results_table(out_dir: Path) -> str:
         ValueError: If neither summary nor folder names a seed; if a summary records a method,
             env_id, backend or seed that differs from its path; if one row repeats a seed, its seeds differ in ``env_steps``,
             ``num_envs``, ``eval_episodes`` or Mimic clips, or only some of them report a
-            metric; or if the methods of one backend and task differ in ``env_steps``.
+            metric; or if the methods of one backend and task differ in ``env_steps``,
+            ``eval_episodes`` or Mimic clips.
     """
     groups: dict[tuple[str, str, str], list[dict[str, Any]]] = {}
     for path in sorted(Path(out_dir).glob("*/*/*_s*/summary.json")):
@@ -563,7 +570,7 @@ def results_table(out_dir: Path) -> str:
                     f"{path}: records {field}={recorded!r}, but its path says {expected!r}."
                 )
         groups.setdefault(key, []).append(summary)
-    budgets: dict[tuple[str, str], set[Any]] = {}
+    protocols: dict[tuple[str, str, str], set[Any]] = {}
     for (backend, env_id, method), runs in groups.items():
         seeds = [r["seed"] for r in runs if r.get("seed") is not None]
         if len(set(seeds)) != len(seeds):
@@ -575,11 +582,17 @@ def results_table(out_dir: Path) -> str:
                     f"{backend}/{env_id}/{method}: seeds differ in {field} "
                     f"{sorted(values, key=str)}; use a separate --out-dir per protocol."
                 )
-        budgets.setdefault((backend, env_id), set()).add(runs[0].get("env_steps"))
-    for (backend, env_id), steps in budgets.items():
-        if len(steps) > 1:
+        first = runs[0]
+        for field, value in (
+            ("env_steps", first.get("env_steps")),
+            ("eval_episodes", first.get("eval_episodes")),
+            ("Mimic clips", (first.get("mimic_eval") or {}).get("n_clips")),
+        ):
+            protocols.setdefault((backend, env_id, field), set()).add(value)
+    for (backend, env_id, field), values in protocols.items():
+        if len(values) > 1:
             raise ValueError(
-                f"{backend}/{env_id}: methods differ in env_steps {sorted(steps, key=str)}."
+                f"{backend}/{env_id}: methods differ in {field} {sorted(values, key=str)}."
             )
     lines = [
         "| Backend | Task | Method | Seeds | Env steps | Return | Final solved % "

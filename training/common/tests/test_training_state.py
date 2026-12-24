@@ -6,6 +6,7 @@
 
 from __future__ import annotations
 
+from dataclasses import dataclass, replace
 from pathlib import Path
 
 import pytest
@@ -15,6 +16,7 @@ torch = pytest.importorskip("torch")
 from myosuite_training.training_state import (  # noqa: E402
     load_training_state,
     optimizer_step,
+    resume_settings,
     save_training_state,
 )
 
@@ -64,5 +66,26 @@ def test_training_state_restores_weights_optimizer_and_random_state(
     assert extra2.item() == 3.0
     train(net2, opt2)
     assert torch.equal(net2.weight, expected)
-    with pytest.raises(ValueError, match="written by"):
+    with pytest.raises(ValueError, match="other settings.*method"):
         load_training_state(tmp_path, run={"method": "other"}, components=components)
+
+
+@pytest.mark.tier1
+def test_resume_settings_cover_learning_but_not_budget_fields(tmp_path: Path) -> None:
+    @dataclass
+    class Config:
+        gamma: float = 0.99
+        max_global_steps: int = 10
+        mirror_map: Path | None = None
+
+    base = resume_settings("test", Config())
+    assert base == resume_settings("test", Config(max_global_steps=20))
+    assert base != resume_settings("test", Config(gamma=0.9))
+    cfg = Config(mirror_map=tmp_path / "map")
+    cfg.mirror_map.write_bytes(b"a")
+    before = resume_settings("test", cfg)
+    moved = replace(cfg, mirror_map=tmp_path / "copy")
+    moved.mirror_map.write_bytes(b"a")
+    assert resume_settings("test", moved) == before
+    moved.mirror_map.write_bytes(b"b")
+    assert resume_settings("test", moved) != before
