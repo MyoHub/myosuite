@@ -9,8 +9,9 @@ Released Newton 1.9.0 (2026-12-24)
 ----------------------------------
 
 ``newton==1.9.0`` was validated on Linux, Python 3.12, ``warp-lang==1.20.1``,
-``mujoco-core==4.1.0``, ``mujoco-warp==4.1.0`` and ``musclemimic_models==1.0.6``, on the
-CPU only (``--engine cpu``). CUDA was not measured with this version.
+``mujoco-core==4.1.0``, ``mujoco-warp==4.1.0`` and ``musclemimic_models==1.0.6``. The CUDA
+trajectories ran with the same package versions on Windows 11 and an NVIDIA GeForce RTX
+4070 series GPU (16 GB).
 
 **Conversion.** All twelve authored and normalized cases convert, as with 1.8.0: every
 muscle, tendon, wrap, joint equality and muscle length range is kept. The static muscle
@@ -75,6 +76,66 @@ their mass from the compiler ``boundmass``. MuJoCo then uses the authored body p
 the centre of mass, and Newton uses the body origin. With this corrected on Newton main
 (`branch <https://github.com/M-Colley/newton/tree/fix/mjcf-bound-mass-inertial-frame>`__),
 all six models pass, and the ``Full body`` errors fall to 1.69e-6 and 0.0073 N.
+
+.. list-table:: Newton 1.9.0 and the corrected branch on CUDA MuJoCo-Warp (128 steps, 2 poses)
+   :header-rows: 1
+   :widths: 20 12 16 18 12 16 18
+
+   * - Model
+     - 1.9.0
+     - 1.9.0 max qpos
+     - 1.9.0 max force (N)
+     - Branch
+     - Branch max qpos
+     - Branch max force (N)
+   * - Elbow
+     - Pass
+     - 3.65e-6
+     - 0.00073
+     - Pass
+     - 3.51e-6
+     - 0.00117
+   * - Hand
+     - Pass
+     - 2.59e-5
+     - 0.00325
+     - Pass
+     - 2.15e-5
+     - 0.00109
+   * - Arm
+     - Pass
+     - 2.90e-5
+     - 0.0317
+     - Pass
+     - 2.15e-5
+     - 0.0238
+   * - Leg
+     - Fail
+     - 0.00585
+     - 40.4
+     - Fail
+     - 0.0108
+     - 39.2
+   * - Full body
+     - Fail
+     - 2.98e-4
+     - 2.70
+     - Pass
+     - 2.03e-5
+     - 0.0238
+   * - Bimanual
+     - Pass
+     - 3.12e-5
+     - 0.0330
+     - Pass
+     - 1.69e-5
+     - 0.0380
+
+The branch is based on Newton main and uses ``mujoco-core`` and ``mujoco-warp`` 4.2.0, so the
+two CUDA columns differ in more than the centre of mass. ``Leg`` first exceeds the force
+bound at steps 43 and 44, at the capsule--hfield contact of the foot. MuJoCo-Warp 4.1.0 and
+4.2.0 without Newton, run on the CPU device, also exceed it at step 44 from the default
+pose. With contacts disabled, 4.2.0 stays within the bounds for all 128 steps.
 
 Released Newton 1.8.0 (2026-11-15)
 ----------------------------------
