@@ -15,6 +15,12 @@ OpenSim motions
 .. automodule:: myosuite.biomechanics.opensim_motion
    :members:
 
+OpenSim ground reaction forces
+------------------------------
+
+.. automodule:: myosuite.biomechanics.opensim_grf
+   :members:
+
 Body retargeting
 ----------------
 
