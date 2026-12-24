@@ -142,3 +142,21 @@ def test_train_config_from_task_applies_the_features() -> None:
     muscles = train_mjlab.TrainConfig.from_task(env_id, features).env.actions["muscles"]
     assert muscles.muscle_fatigue
     assert muscles.motor_noise.constant_std == 0.05
+
+
+@pytest.mark.parametrize(
+    ("num_envs", "num_steps", "warns"),
+    [
+        (1, 24, True),
+        (16, 48, True),
+        (512, 24, True),
+        (1024, 24, False),
+        (4096, 48, False),
+    ],
+)
+def test_small_ppo_batch_warns(num_envs: int, num_steps: int, warns: bool) -> None:
+    """16 envs x 48 steps (768 transitions/update) trains no walk baseline but used to pass silently."""
+    pytest.importorskip("mjlab")
+    from scripts.train_mjlab import small_batch_warning
+
+    assert (small_batch_warning(num_envs, num_steps) is not None) == warns

@@ -286,8 +286,6 @@ def write_run_manifests(
             steps=env_steps,
             success=success_pct,
             env=manifest_env,
-            scales=kwargs.get("scales"),
-            total_mass=kwargs.get("total_mass"),
         )
         if onnx_path is not None:
             write_deployment_manifest(
