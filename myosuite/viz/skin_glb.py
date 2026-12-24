@@ -30,19 +30,12 @@ from typing import Any
 import mujoco
 import numpy as np
 
-from myosuite.viz.skin import Skin, SkinPose
+from myosuite.viz.skin import Skin, SkinPose, _rest
 
 # glTF is Y-up: MuJoCo (x, y, z) is glTF (x, z, -y).
 _TO_GLTF = np.array([[1, 0, 0], [0, 0, 1], [0, -1, 0]], np.float64)
 _COMPONENTS = {5121: np.uint8, 5123: np.uint16, 5125: np.uint32, 5126: np.float32}
 _WIDTH = {"SCALAR": 1, "VEC2": 2, "VEC3": 3, "VEC4": 4, "MAT4": 16}
-
-
-def _rest(model: mujoco.MjModel) -> mujoco.MjData:
-    data = mujoco.MjData(model)
-    data.qpos[:] = model.qpos0
-    mujoco.mj_forward(model, data)
-    return data
 
 
 def write_skin_glb(

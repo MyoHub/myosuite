@@ -15,12 +15,10 @@ from __future__ import annotations
 import contextlib
 import contextvars
 import functools
-import hashlib
 import json
 import os
 from collections.abc import Callable, Iterable, Iterator
 from dataclasses import dataclass
-from pathlib import Path
 from typing import Any
 
 import gymnasium as gym
@@ -32,6 +30,7 @@ from mjlab.actuator.actuator import TransmissionType
 from mjlab.entity import EntityArticulationInfoCfg, EntityCfg
 from mjlab.sim import MujocoCfg
 
+from myosuite.biomechanics.retarget import file_sha256
 from myosuite.core.body_scaling import _plain_scales, scale_spec
 from myosuite.core.model_builder import ModelBuilder, build_from_recipe
 from myosuite.core.muscle_conditions import apply_sarcopenia_to_spec
@@ -298,11 +297,7 @@ def _model_key(task: CpuTaskSpec) -> tuple[Any, ...]:
     scales = kw.get("scales")
     plain = None if scales is None else _plain_scales(scales)
     # A scale file is keyed by its contents too, so an edited file is reread.
-    digest = (
-        hashlib.sha256(Path(scales).read_bytes()).hexdigest()
-        if isinstance(scales, (str, os.PathLike))
-        else None
-    )
+    digest = file_sha256(scales) if isinstance(scales, (str, os.PathLike)) else None
     return (*key, json.dumps(plain, sort_keys=True), digest, kw.get("total_mass"))
 
 

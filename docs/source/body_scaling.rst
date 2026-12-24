@@ -119,7 +119,7 @@ mjlab twin builds the same model from the same registration:
 
 * ``myoLegWalk-v0`` takes a subject, and so do its muscle-condition variants
   ``myoSarcLegWalk-v0`` and ``myoFatiLegWalk-v0``. Any other task raises
-  ``NotImplementedError`` from its own constructor, on both backends. The
+  an error, on both backends. The
   terrain walks fix a knee threshold for the nominal body, so they refuse too.
 * Without ``scales`` and ``total_mass``, every env is built exactly as before.
 * The reset keyframe keeps its nominal ground clearance, and both backends
@@ -179,7 +179,9 @@ loading the policy on another body:
     check_contract("myoLegWalk-v0", run_dir, scales=scales, total_mass=72.0, strict=True)
 
 The manifest records the ``scales``, ``total_mass`` and a digest of the compiled
-model. The digest hashes the model's numbers but not its file paths, so it
+model. A scale file is recorded by its name and content hash, not by its path.
+If the env has ``features`` that edit the model, pass ``env=env`` to both functions
+instead of the scales. The digest hashes the model's numbers but not its file paths, so it
 matches across folders and machines. A checkpoint whose subject's digest differs
 from the env's raises with ``strict=True``. This includes a subject checkpoint
 on the nominal body, and the reverse. Without ``strict``, it warns and returns

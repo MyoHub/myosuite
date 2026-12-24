@@ -13,11 +13,11 @@ import mujoco
 import numpy as np
 import pytest
 
-
 from myosuite import make_env
 from myosuite.core.body_scaling import scale_model
 from myosuite.core.config import EnvConfig
 from myosuite.core.model_builder import ModelBuilder
+from myosuite.envs.wrappers import SarcopeniaWrapper
 from myosuite.physics.joint_coupling import (
     JointCouplings,
     project_joint_couplings,
@@ -222,6 +222,43 @@ def test_manifest_of_a_subject_from_points_and_a_numpy_mass(tmp_path: Path) -> N
         )
     assert "NaN" not in (tmp_path / "manifest.json").read_text()
     assert check_contract(ENV_ID, tmp_path, scales=scales, total_mass=70.0, strict=True)
+
+
+def test_a_scale_file_is_recorded_by_content_not_by_path(tmp_path: Path) -> None:
+    text = (
+        "<OpenSimDocument><ScaleSet><objects><Scale><scales>1.03 1.05 1.0</scales>"
+        "<segment>femur_l</segment></Scale></objects></ScaleSet></OpenSimDocument>"
+    )
+    scale_set, copy = tmp_path / "subject.xml", tmp_path / "copy.xml"
+    scale_set.write_text(text)
+    copy.write_text(text)
+    with make_env(ENV_ID, scales=scale_set) as env:
+        write_manifest(tmp_path, ENV_ID, env=env, scales=copy)
+        copy.write_text(text.replace("1.05", "1.06"))
+        with pytest.raises(ValueError, match="built with scales"):
+            write_manifest(tmp_path, ENV_ID, env=env, scales=copy)
+    assert str(tmp_path) not in (tmp_path / "manifest.json").read_text()
+    assert read_manifest(tmp_path)["subject"]["scales"]["file"] == "subject.xml"
+    assert check_contract(ENV_ID, tmp_path, scales=scale_set, strict=True)
+
+
+def test_a_given_env_is_checked_with_its_features(tmp_path: Path) -> None:
+    config = EnvConfig(
+        ENV_ID, features=(SarcopeniaWrapper,), task_kwargs={"scales": SCALES}
+    )
+    with make_env(config) as env:
+        write_manifest(tmp_path, ENV_ID, env=env)
+        assert check_contract(ENV_ID, tmp_path, env=env, strict=True)
+        with pytest.raises(ValueError, match="not both"):
+            check_contract(ENV_ID, tmp_path, env=env, scales=SCALES)
+    with make_env(ENV_ID, scales=SCALES) as env:
+        with pytest.raises(ValueError, match="bodies differ"):
+            check_contract(ENV_ID, tmp_path, env=env, strict=True)
+
+
+def test_scales_of_one_are_the_nominal_body(tmp_path: Path) -> None:
+    write_manifest(tmp_path, ENV_ID)
+    assert check_contract(ENV_ID, tmp_path, scales={"femur_r": 1.0}, strict=True)
 
 
 def test_nominal_checkpoints_are_checked_as_before(tmp_path: Path) -> None:

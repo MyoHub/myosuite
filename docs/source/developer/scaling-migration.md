@@ -9,8 +9,9 @@ The library API returns a copy. Both the CPU walk and its mjlab twin assign that
 return value before compiling. The nominal source specification stays unchanged;
 discarding the return value would silently discard subject scaling.
 
-`scale_spec`, `scale_model`, `inherited_scales` and the checkpoint digest resolve
-through `myosuite.core.body_scaling`; `retarget` lives in `myosuite.core.retargeting`.
+`scale_spec`, `scale_model` and `inherited_scales` resolve through
+`myosuite.core.body_scaling`, the checkpoint digest through `model_identity` in
+`myosuite.utils.deployment_manifest`; `retarget` lives in `myosuite.core.retargeting`.
 
 Anisotropic scaling may change a muscle's wrap branch. The library reports these
 tendons in `scale_report(...).skipped` with `changes its path`. Peak strength is

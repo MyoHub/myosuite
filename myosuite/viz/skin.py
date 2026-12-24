@@ -59,6 +59,13 @@ _PHALANX = re.compile(
 )
 
 
+def _rest(model: mujoco.MjModel) -> mujoco.MjData:
+    data = mujoco.MjData(model)
+    data.qpos[:] = model.qpos0
+    mujoco.mj_forward(model, data)
+    return data
+
+
 def _body_id(model: mujoco.MjModel, name: str) -> int:
     """Id of the body *name*, else of its phalanx alias (``midph2_r`` <-> ``2midph_r``), else -1."""
     body = mujoco.mj_name2id(model, mujoco.mjtObj.mjOBJ_BODY, name)
@@ -302,8 +309,7 @@ class SkinPose:
         ids = np.array([_body_id(model, n) for n in self.skin.bone_names], dtype=int)
         if not np.array_equal(ids, self.body_ids):
             raise ValueError("Bake needs the model this skin pose binds to.")
-        data = mujoco.MjData(model)
-        mujoco.mj_forward(model, data)
+        data = _rest(model)
         world = self._influence_vertices(data)
         vert = self._blend_vertices(world)
         used = self._weight > 0
