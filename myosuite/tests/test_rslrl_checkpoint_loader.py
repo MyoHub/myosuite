@@ -51,16 +51,6 @@ def test_extract_actor_state_dict_supports_v3_and_v5() -> None:
     assert "distribution.std_param" in v3_out
     assert all(not k.startswith("critic.") for k in v3_out)
 
-    v3_ac = {
-        "actor_critic_state_dict": {
-            "actor.0.weight": torch.ones(3, 4),
-            "log_std": torch.zeros(3),
-        }
-    }
-    ac_out = extract_actor_state_dict(v3_ac)
-    assert "mlp.0.weight" in ac_out
-    assert "distribution.log_std_param" in ac_out
-
     with pytest.raises(ValueError, match="neither 'actor_state_dict' nor"):
         extract_actor_state_dict({"optimizer_state_dict": {}})
 

@@ -18,13 +18,9 @@ from typing import Any
 import numpy as np
 import torch
 import yaml
+from rsl_rl.modules import MLP, EmpiricalNormalization
 
 from myosuite.utils.checkpoint_manifest import CfgLoader, action_map_kind
-
-try:
-    from rsl_rl.modules import MLP, EmpiricalNormalization
-except ImportError:  # RSL-RL 3.x
-    from rsl_rl.networks import MLP, EmpiricalNormalization
 
 
 def extract_actor_state_dict(
@@ -51,7 +47,7 @@ def extract_actor_state_dict(
         }
         return {names.get(k, k): v for k, v in state["actor_state_dict"].items()}
 
-    raw = state.get("model_state_dict") or state.get("actor_critic_state_dict")
+    raw = state.get("model_state_dict")
     if raw is None or not isinstance(raw, dict):
         raise ValueError(
             f"Checkpoint {checkpoint} has neither 'actor_state_dict' nor 'model_state_dict' "
