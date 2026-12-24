@@ -191,11 +191,15 @@ def test_cpu_smoke_and_standalone_onnx_playback(tmp_path: Path) -> None:
             critic_hidden_dim=64,
             learning_starts=4,
             eval_episodes=2,
+            eval_every=5,
             log_every=0,
             export_onnx=True,
         )
     )
     assert summary["updates"] > 0
+    curve = summary["learning_curve"]
+    assert [p["global_step"] for p in curve] == [5, 10, 12]
+    assert all("train_wall_s" in p for p in curve)
     # results_table refuses seeds that differ in num_envs; it needs the field.
     assert summary["method"] == "sac" and summary["num_envs"] == 2
     assert summary["eval_solved_rate"] is not None
@@ -512,10 +516,15 @@ def test_failed_rerun_leaves_no_stale_summary(
         raise RuntimeError("env setup failed")
 
     monkeypatch.setattr(sac_train, "VecEnvAdapter", _boom)
-    (tmp_path / "summary.json").write_text("{}")
+    (tmp_path / "summary.json").write_text('{"method": "sac"}')
     with pytest.raises(RuntimeError, match="env setup failed"):
         sac_train.train_sac(sac_train.SACConfig(run_dir=tmp_path, export_onnx=False))
     assert not (tmp_path / "summary.json").exists()
+
+    (tmp_path / "summary.json").write_text('{"method": "ppo"}')
+    with pytest.raises(FileExistsError):
+        sac_train.train_sac(sac_train.SACConfig(run_dir=tmp_path, export_onnx=False))
+    assert (tmp_path / "summary.json").exists()
 
 
 @pytest.mark.tier2

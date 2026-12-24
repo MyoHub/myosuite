@@ -37,7 +37,7 @@ from myosuite_training.artifacts import (
     require_myosuite_apis,
     write_run_manifests,
 )
-from myosuite_training.benchmark import peak_rss_mb
+from myosuite_training.benchmark import claim_summary, peak_rss_mb
 from myosuite_training.buffer import EmpiricalNormalization, SimpleReplayBuffer
 from myosuite_training.evaluation import evaluate_policy_cpu, has_cpu_registration
 
@@ -213,7 +213,7 @@ def train_sac(cfg: SACConfig) -> dict[str, Any]:
     require_myosuite_apis()
     run_dir.mkdir(parents=True, exist_ok=True)
     # A crashed rerun must not leave the previous result for the results table.
-    (run_dir / "summary.json").unlink(missing_ok=True)
+    claim_summary(run_dir, "sac")
     random.seed(cfg.seed)
     np.random.seed(cfg.seed)
     torch.manual_seed(cfg.seed)
@@ -716,7 +716,7 @@ def train_sac(cfg: SACConfig) -> dict[str, Any]:
                 cfg.eval_every > 0
                 and cfg.eval_episodes > 0
                 and has_cpu_env
-                and step_num % cfg.eval_every == 0
+                and (step_num % cfg.eval_every == 0 or step_num == cfg.max_global_steps)
             ):
                 if device.type == "cuda":
                     torch.cuda.synchronize(device)
@@ -736,7 +736,7 @@ def train_sac(cfg: SACConfig) -> dict[str, Any]:
                     {
                         "global_step": step_num,
                         "env_steps": step_num * cfg.num_envs,
-                        "wall_s": round(train_wall_s, 4),
+                        "train_wall_s": round(train_wall_s, 4),
                         **ev,
                     }
                 )
@@ -851,8 +851,6 @@ def train_sac(cfg: SACConfig) -> dict[str, Any]:
             summary["eval_skipped_reason"] = (
                 f"No CPU Gymnasium registration for {cfg.env_id!r}"
             )
-        summary_path = run_dir / "summary.json"
-        summary_path.write_text(json.dumps(summary, indent=2) + "\n", encoding="utf-8")
 
         eval_solved: float | None = None
         if cfg.eval_episodes > 0 and has_cpu_env:
@@ -913,7 +911,9 @@ def train_sac(cfg: SACConfig) -> dict[str, Any]:
             task_kwargs=envs.task_kwargs,
         )
         summary["manifest"] = str(manifest_path)
-        summary_path.write_text(json.dumps(summary, indent=2) + "\n", encoding="utf-8")
+        (run_dir / "summary.json").write_text(
+            json.dumps(summary, indent=2) + "\n", encoding="utf-8"
+        )
         return summary
     finally:
         if overlap is not None:
