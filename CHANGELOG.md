@@ -75,6 +75,8 @@ Changes since **v3.1.0** (2026-11-11).
   CPU and mjlab. Cache keys track source contents, compiled models and preprocessing
   versions; execution settings leave task fingerprints unchanged ([#672]).
 * **Site orientation and angular velocity in `EnvAccessor`:** `site_xmat(site_ids)` (rotation matrices, the site's axes as columns) and `site_ang_vel(site_ids)` (the site's body's angular velocity in the world frame, the rotational part of `cvel`, as mjlab's `site_ang_vel_w`) on the CPU, mjlab and MJX accessors, so a term can read a head's direction and turning rate.
+* **`load_rslrl_policy` reads RSL-RL 3.x checkpoints and the action noise of 4.x ones ([#1010]).** Recurrent and image
+  networks are refused with a clear error.
 
 ### Changed
 
@@ -572,6 +574,7 @@ Changes since **v3.1.0** (2026-11-11).
 [#1000]: https://github.com/MyoHub/myosuite/pull/1000
 [#1002]: https://github.com/MyoHub/myosuite/pull/1002
 [#1009]: https://github.com/MyoHub/myosuite/pull/1009
+[#1010]: https://github.com/MyoHub/myosuite/pull/1010
 [#1012]: https://github.com/MyoHub/myosuite/pull/1012
 [#1022]: https://github.com/MyoHub/myosuite/pull/1022
 [#1024]: https://github.com/MyoHub/myosuite/pull/1024
