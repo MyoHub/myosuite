@@ -6,15 +6,12 @@
 
 from __future__ import annotations
 
-from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
 import numpy as np
 import torch
-
-_SIDES = (("_r", "_l"), ("_R", "_L"), ("_right", "_left"))
 
 
 @dataclass(frozen=True)
@@ -91,35 +88,6 @@ class MirrorMap:
             torch.as_tensor(self.obs_sign, dtype=torch.float32, device=device),
             torch.as_tensor(self.act_index, dtype=torch.long, device=device),
         )
-
-
-def mirror_names(names: Sequence[str]) -> np.ndarray:
-    """Left-right partner index of every name (``_r``/``_l``, ``_R``/``_L``, ``_right``/``_left``).
-
-    A name without a side suffix is its own partner.
-
-    Args:
-        names: Names of the actuators (or any ordered entities) in action order.
-
-    Returns:
-        ``(len(names),)`` index array; ``result[i]`` is the position of the partner of ``i``.
-
-    Raises:
-        ValueError: If a sided name has no partner.
-    """
-    pos = {n: i for i, n in enumerate(names)}
-    out = np.arange(len(names))
-    for i, name in enumerate(names):
-        for a, b in _SIDES:
-            for x, y in ((a, b), (b, a)):
-                if name.endswith(x):
-                    partner = name[: -len(x)] + y
-                    if partner not in pos:
-                        raise ValueError(
-                            f"{name!r} has no left-right partner {partner!r}"
-                        )
-                    out[i] = pos[partner]
-    return out
 
 
 @torch.no_grad()

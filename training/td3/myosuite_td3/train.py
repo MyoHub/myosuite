@@ -41,6 +41,7 @@ from myosuite_training.overlap import OverlappedUpdates
 from myosuite_training.training_state import (
     load_training_state,
     optimizer_step,
+    resume_settings,
     save_training_state,
 )
 
@@ -49,7 +50,7 @@ from myosuite_training.training_state import (
 class TD3Config:
     """Configuration of a TD3 run on a registered MyoSuite environment.
 
-    Settings shared with ``myosuite-sac`` keep its names and meaning. ``None`` sizes and
+    ``None`` sizes and
     ``gamma`` resolve from the action dimension (``<= 16`` actuators: smaller networks,
     ``gamma = 0.97``), never from the ``env_id``.
     """
@@ -260,8 +261,9 @@ def train_td3(cfg: TD3Config) -> dict[str, Any]:
         else Path("logs/td3") / f"{cfg.env_id}_{cfg.backend}_s{cfg.seed}"
     )
     run_dir.mkdir(parents=True, exist_ok=True)
-    # A crashed rerun must not leave the previous result for the results table.
-    claim_summary(run_dir, "td3")
+    # A crashed rerun must not leave the previous result for the results table; a refused
+    # resume must not remove it.
+    claim_summary(run_dir, "td3", remove=cfg.resume is None)
     random.seed(cfg.seed)
     np.random.seed(cfg.seed)
     torch.manual_seed(cfg.seed)
@@ -482,14 +484,13 @@ def train_td3(cfg: TD3Config) -> dict[str, Any]:
                 torch._foreach_lerp_(q_tgt_params, q_params, cfg.tau)
             return qf_loss.detach(), q_mean, actor_loss
 
-        graphs = UpdateGraphs(update_step) if use_graph else None
+        graphs = (
+            UpdateGraphs(update_step, n_variants=min(cfg.policy_frequency, 2))
+            if use_graph
+            else None
+        )
 
-        run_id = {
-            "method": "td3",
-            "env_id": cfg.env_id,
-            "backend": cfg.backend,
-            "num_envs": cfg.num_envs,
-        }
+        run_id = resume_settings("td3", cfg)
         components: dict[str, Any] = {
             "actor": actor,
             "qnet": qnet,
@@ -516,6 +517,7 @@ def train_td3(cfg: TD3Config) -> dict[str, Any]:
             updates = counters["updates"]
             train_wall_s = counters["train_wall_s"]
             learning_curve = counters["learning_curve"]
+            claim_summary(run_dir, "td3")
             if reward_normalizer is not None:
                 reward_normalizer.G.zero_()  # the resumed run starts new episodes
         start_updates = updates
@@ -601,9 +603,11 @@ def train_td3(cfg: TD3Config) -> dict[str, Any]:
 
             if learn and overlap is not None:
                 # The step writes nothing the updates read: the normalizer statistics and the
-                # transition are stored after both. The first updates (compilation) run alone.
-                first = updates - start_updates < cfg.policy_frequency
-                overlap.start(run_updates, alone=first)
+                # transition are stored after both. Compilation and graph capture run alone.
+                alone = updates - start_updates < cfg.policy_frequency or (
+                    graphs is not None and not graphs.ready
+                )
+                overlap.start(run_updates, alone=alone)
             next_obs, rewards, next_dones, infos = envs.step(actions)
             if overlap is not None:
                 overlap.wait()
@@ -799,6 +803,14 @@ def train_td3(cfg: TD3Config) -> dict[str, Any]:
             else:
                 ev_final = evaluate_actor(
                     **ev_kwargs, episodes=cfg.eval_episodes, mimic_clips=mimic_clips
+                )
+                learning_curve.append(
+                    {
+                        "global_step": step_num,
+                        "env_steps": total_env_steps,
+                        "train_wall_s": round(train_wall_s, 4),
+                        **{k: v for k, v in ev_final.items() if k != "mimic_eval"},
+                    }
                 )
             eval_solved = ev_final["final_solved_rate"]
             summary["eval_return"] = ev_final["mean_return"]

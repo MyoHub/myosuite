@@ -28,9 +28,11 @@ class UpdateGraphs:
         update: ``update(data, with_actor) -> (critic_loss, q_mean, actor_loss or None)``; runs the
             forward and backward passes, the optimizer steps and the target update.
         warmup: Eager updates of each variant before it is captured.
+        n_variants: Variants the training uses (1 if every update steps the actor).
     """
 
-    def __init__(self, update: UpdateFn, warmup: int = 2) -> None:
+    def __init__(self, update: UpdateFn, warmup: int = 2, n_variants: int = 2) -> None:
+        self._n_variants = n_variants
         self._update = update
         self._warmup = warmup
         self._static: dict[str, torch.Tensor] | None = None
@@ -39,6 +41,11 @@ class UpdateGraphs:
         self._outputs: dict[
             bool, tuple[torch.Tensor, torch.Tensor, torch.Tensor | None]
         ] = {}
+
+    @property
+    def ready(self) -> bool:
+        """Whether every variant is captured; no other CUDA work may run during a capture."""
+        return len(self._graphs) == self._n_variants
 
     def step(
         self, data: dict[str, torch.Tensor], with_actor: bool

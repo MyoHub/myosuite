@@ -71,11 +71,7 @@ python -m myosuite.utils.export_onnx verify \
     --env myoElbowPose1D6MRandom-v0
 ```
 
-Flags shared with `myosuite-sac` (`--env-id`, `--backend`, `--num-envs`,
-`--max-global-steps`, `--seed`, `--run-dir`, `--batch-size`, `--buffer-size`,
-`--num-updates`, `--policy-frequency`, `--num-steps`, `--gamma`, `--tau`, `--actor-lr`,
-`--critic-lr`, `--eval-every`, `--eval-episodes`, `--compile`, ...) keep their names and
-meaning. `myosuite-td3 --help` lists all.
+`myosuite-td3 --help` lists all flags. `--resume` refuses a run whose learning settings differ from the saved ones.
 
 `--compile` compiles the critic and actor losses with `torch.compile`. It changes the speed
 only. Measured on `myoMimic-v0` with `mjlab` on an RTX 5090, milliseconds per vector step:
@@ -123,7 +119,7 @@ draw by draw, because the updates use their own generator.
 `--cuda-graph` (off by default) records the update step (critic, delayed actor, target averaging) as CUDA
 graphs and replays them, which removes the Python dispatch of the many small kernels per update. It
 needs CUDA and bf16 (the default), and cannot be combined with `--compile`. The first two updates of each
-kind run eagerly, the graphs are recorded at the third. The random numbers are drawn eagerly, so a seeded run
+kind run eagerly, the graphs are recorded at the third; until then the environments wait, also with `--overlap`. The random numbers are drawn eagerly, so a seeded run
 trains like the eager one. Vector steps per second of the trainer alone (a stub environment without physics,
 999 observations, 573 actions, 512 environments, batch 3072, 6 updates per step, RTX 5090, 400 steps):
 eager 29.4k, `--cuda-graph` 34.6k, `--overlap` 20.1k, `--cuda-graph --overlap` 32.7k. With real physics, the
@@ -131,8 +127,8 @@ gain is at most the share of the step that the updates take.
 
 `--mirror-map PATH` makes the learner use the left-right symmetry of a body, for tasks such as walking and
 running. `PATH` is an `.npz` with `obs_index`, `obs_sign` and `act_index`: the mirrored observation is
-`obs[:, obs_index] * obs_sign`, the mirrored action `act[:, act_index]`, both involutions (checked on load;
-`myosuite_td3.mirror.mirror_names` pairs actuators by their `_r`/`_l` suffix). The task that defines the
+`obs[:, obs_index] * obs_sign`, the mirrored action `act[:, act_index]`, both involutions (checked on load).
+The task that defines the
 observation layout provides the map, the trainer does not derive it. With a map the actor is exactly
 equivariant (`pi(M o) = P pi(o)`, its output is the mean of its response to the observation and the mirrored
 response to the mirrored one), half of each batch is sampled and the other half is its mirror image (the
@@ -167,7 +163,7 @@ differ from FastTD3's base settings:
   Evaluation of `myoMimic-v0` draws episode starts uniformly
   (`myosuite_training.evaluation.EVAL_TASK_KWARGS`), so they don't depend on the policy. `--no-reward-normalization`
   with explicit `--v-min/--v-max` restores the upstream behaviour.
-- **Sizes from the action dimension**, as in `myosuite-sac`: up to 16 actuators use a
+- **Sizes from the action dimension**: up to 16 actuators use a
   256/512 actor/critic and `gamma = 0.97`, larger bodies 512/1024 and `gamma = 0.99`.
 - **3-step returns** (`--num-steps 3`; FastTD3's base setting is 1) and a delayed actor
   update every 2 critic updates.

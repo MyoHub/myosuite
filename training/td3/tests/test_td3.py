@@ -6,6 +6,7 @@
 
 from __future__ import annotations
 
+import dataclasses
 import json
 from collections.abc import Callable
 from pathlib import Path
@@ -397,6 +398,41 @@ def test_resume_continues_the_run_and_the_wall_cap_stops_it(tmp_path: Path) -> N
     # 10 more steps, the first 4 of which only refill the buffer.
     assert second["updates"] == first["updates"] + 6 * 2
 
-    capped = train_td3(config(10_000, max_wall_minutes=1e-6))
+    with pytest.raises(ValueError, match="gamma: None -> 0.5"):
+        train_td3(config(40, resume=tmp_path, gamma=0.5))
+    assert (tmp_path / "summary.json").is_file()
+
+    capped = train_td3(
+        dataclasses.replace(config(10_000, max_wall_minutes=1e-6), eval_episodes=1)
+    )
     assert capped["stopped_by_wall"]
     assert capped["env_steps"] == 2
+    curve = capped["learning_curve"]
+    assert [p["global_step"] for p in curve] == [1]
+    assert curve[0]["mean_return"] == capped["eval_return"]
+
+
+@pytest.mark.mjlab
+@pytest.mark.skipif(not torch.cuda.is_available(), reason="needs a GPU")
+@pytest.mark.parametrize("cuda_graph", [False, True])
+def test_mjlab_run_with_overlapped_updates(tmp_path: Path, cuda_graph: bool) -> None:
+    """The default GPU setup: Warp physics step while the updates run."""
+    pytest.importorskip("mjlab")
+    summary = train_td3(
+        TD3Config(
+            env_id=ELBOW,
+            backend="mjlab",
+            run_dir=tmp_path,
+            num_envs=16,
+            max_global_steps=60,
+            learning_starts=10,
+            batch_size=64,
+            buffer_size=64,
+            eval_episodes=1,
+            log_every=0,
+            cuda_graph=cuda_graph,
+        )
+    )
+    assert summary["overlap"]
+    assert summary["updates"] == 2 * 50
+    assert np.isfinite(summary["last_qf_loss"])

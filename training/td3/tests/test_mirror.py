@@ -12,7 +12,7 @@ import numpy as np
 import pytest
 import torch
 
-from myosuite_td3.mirror import MirrorMap, mirror_batch, mirror_names
+from myosuite_td3.mirror import MirrorMap, mirror_batch
 from myosuite_td3.train import TD3Config, train_td3
 
 ELBOW = "myoElbowPose1D6MRandom-v0"
@@ -25,14 +25,6 @@ def _map() -> MirrorMap:
         obs_sign=np.array([1, 1, -1, 1, 1]),
         act_index=np.array([1, 0, 2]),
     )
-
-
-@pytest.mark.tier1
-def test_mirror_names_pairs_sides_and_keeps_midline() -> None:
-    idx = mirror_names(["BIC_r", "BIC_l", "ERSP", "psoas_R", "psoas_L"])
-    assert idx.tolist() == [1, 0, 2, 4, 3]
-    with pytest.raises(ValueError, match="no left-right partner"):
-        mirror_names(["BIC_r", "TRI_l"])
 
 
 @pytest.mark.tier1
