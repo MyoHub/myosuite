@@ -129,7 +129,11 @@ mjlab twin builds the same model from the same registration:
 * Thresholds in metres stay task parameters, for example the fall height
   ``min_height`` (0.8 m). On the CPU, pass it with the scales. The mjlab
   backend takes only ``scales`` and ``total_mass`` as task kwargs; any other
-  needs its own registration.
+  needs its own registration. In ``myoLegWalk-v0`` the centre of mass starts at
+  1.00 m times a whole-body factor, so a factor of 0.9 leaves 10 cm before the
+  episode ends as a fall, instead of 20 cm. Below 0.8, it ends on the first step.
+* ``scripts/train_mjlab.py`` has no option for a subject yet. To train one, build
+  the task with ``rebuild_twin_cfg(env_id, task_kwargs=...)`` in your own script.
 
 Mass
 ----

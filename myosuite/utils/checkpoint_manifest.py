@@ -222,14 +222,14 @@ def write_manifest(
         success: Deterministic success rate in percent, if measured.
         steps: Environment steps the policy was trained for, if known.
         note: Free text (for example how success is scored).
-        scales: The ``scales`` the env was built with, if a subject.
+        scales: The ``scales`` the env was built with, if a subject. Without ``env``, an
+            env is built for the subject to record its model.
         total_mass: The ``total_mass`` the env was built with, if any.
         action_map: Manifest of the action map the policy acts through, if any.
         deployment: Explicit deployment provenance (actual model/I/O/reference data).
         env: Actual CPU env, including configured physical edits. Its own subject is recorded;
-            other ``scales`` or ``total_mass`` raise ``ValueError``. When no explicit
-            contract is supplied, an env for the supplied subject is constructed. Passing
-            a contract alone preserves the inexpensive legacy metadata-only path.
+            other ``scales`` or ``total_mass`` raise ``ValueError``. For the nominal body,
+            passing a contract alone builds no env and records metadata only.
 
     Returns:
         Path of the written manifest. For envs whose body is built from ``musclemimic_models``
@@ -382,8 +382,9 @@ def check_contract(
         if not same:
             if subject is not None:
                 subject = {**subject, **digest}
+            body = _body(trained) if manifest else "no recorded body (nominal assumed)"
             message = (
-                f"The checkpoint for {env_id} was trained on {_body(trained)}, but the "
+                f"The checkpoint for {env_id} was trained on {body}, but the "
                 f"env is built for {_body(subject)}: the bodies differ, so the policy "
                 "may not work."
             )

@@ -35,8 +35,8 @@ if TYPE_CHECKING:
 _ENV_REGISTRY: dict[str, dict[str, Any]] = {}
 # env_id -> module that registered it; only that module may change its spec
 _REGISTERED_BY: dict[str, str] = {}
-# Task kwargs that build a subject's model (myosuite.core.body_scaling); the only
-# ones the mjlab backend forwards to a twin.
+# Task kwargs that build a subject's model (myosuite.core.body_scaling); the mjlab
+# backend forwards them to every twin whose CPU env supports scales.
 _SUBJECT_KWARGS = ("scales", "total_mass")
 # MJX twins of register_task(..., backends={"mjx"}): env_id -> (task_config, overrides)
 _MJX_TASKS: dict[str, tuple[TaskConfig, dict[str, Any]]] = {}
