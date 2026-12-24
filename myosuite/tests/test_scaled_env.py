@@ -281,6 +281,13 @@ def test_a_body_from_another_mujoco_version_is_not_accepted(tmp_path: Path) -> N
         assert not check_contract(ENV_ID, tmp_path, scales=SCALES)
 
 
+def test_a_given_contract_still_records_the_built_model(tmp_path: Path) -> None:
+    write_manifest(tmp_path, ENV_ID, contract={}, scales=SCALES)
+    manifest = read_manifest(tmp_path)
+    digest = manifest["deployment"]["model"]["physical_sha256"]
+    assert manifest["subject"]["model_digest"] == digest
+
+
 def test_scales_of_one_are_the_nominal_body(tmp_path: Path) -> None:
     write_manifest(tmp_path, ENV_ID)
     assert check_contract(ENV_ID, tmp_path, scales={"femur_r": 1.0}, strict=True)

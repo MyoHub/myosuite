@@ -26,17 +26,25 @@ SCALES = {"femur_r": [1.02, 1.07, 0.98], "tibia_l": 1.04}
 SUBJECT = {"scales": SCALES, "total_mass": 70.0}
 
 
-def test_twin_builds_the_cpu_subject_model() -> None:
-    cpu = make_env(ENV_ID, **SUBJECT)
+@pytest.mark.parametrize("env_id", [ENV_ID, "myoSarcLegWalk-v0", "myoFatiLegWalk-v0"])
+def test_twin_builds_the_cpu_subject_model(env_id: str) -> None:
+    cpu = make_env(env_id, **SUBJECT)
     try:
         model = cpu.unwrapped.model
-        cfg = rebuild_twin_cfg(ENV_ID, task_kwargs=SUBJECT)
+        cfg = rebuild_twin_cfg(env_id, task_kwargs=SUBJECT)
         np.testing.assert_array_equal(
             cfg.events["reset_scene_to_default"].params["qpos"], model.key_qpos[2]
         )
         assert cfg.sim.mujoco == ref.mujoco_cfg_from_model(model)
         entity = cfg.scene.entities["robot"].spec_fn().compile()
-        for field in ("body_pos", "body_mass", "body_inertia", "actuator_lengthrange"):
+        for field in (
+            "body_pos",
+            "body_mass",
+            "body_inertia",
+            "actuator_lengthrange",
+            "actuator_gainprm",
+            "actuator_biasprm",
+        ):
             np.testing.assert_array_equal(
                 getattr(entity, field), getattr(model, field), err_msg=field
             )

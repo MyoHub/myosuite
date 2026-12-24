@@ -247,7 +247,9 @@ def write_manifest(
         subject = {**built, **_model_digest(env)} if built else None
     else:
         subject = subject_record(scales, total_mass)
-    if deployment is None and (env is not None or contract is None):
+    if deployment is None and (
+        env is not None or contract is None or subject is not None
+    ):
         from myosuite import make_env
         from myosuite.utils.deployment_manifest import env_deployment_manifest
 
