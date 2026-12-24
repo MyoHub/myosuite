@@ -77,6 +77,9 @@ Changes since **v3.1.0** (2026-11-11).
 * **Site orientation and angular velocity in `EnvAccessor`:** `site_xmat(site_ids)` (rotation matrices, the site's axes as columns) and `site_ang_vel(site_ids)` (the site's body's angular velocity in the world frame, the rotational part of `cvel`, as mjlab's `site_ang_vel_w`) on the CPU, mjlab and MJX accessors, so a term can read a head's direction and turning rate.
 * **`load_rslrl_policy` reads RSL-RL 3.x checkpoints and the action noise of 4.x ones ([#1010]).** Recurrent and image
   networks are refused with a clear error.
+* **Reserve weights per dof in static optimization ([#1107]).** `StaticOptimizationConfig.reserve_weight` scales the cost of
+  each dof's reserve. A weight of 0 leaves the reserve out of the cost, for example for a joint reaction along a
+  translational dof. The default does not change results.
 
 ### Changed
 
@@ -586,6 +589,7 @@ Changes since **v3.1.0** (2026-11-11).
 [#1089]: https://github.com/MyoHub/myosuite/pull/1089
 [#1096]: https://github.com/MyoHub/myosuite/pull/1096
 [#1099]: https://github.com/MyoHub/myosuite/pull/1099
+[#1107]: https://github.com/MyoHub/myosuite/pull/1107
 [#1108]: https://github.com/MyoHub/myosuite/pull/1108
 
 ## [3.1.0] - 2026-11-11
