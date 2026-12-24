@@ -34,7 +34,7 @@ from myosuite_training.artifacts import (
     export_onnx_bundle,
     write_run_manifests,
 )
-from myosuite_training.benchmark import peak_rss_mb
+from myosuite_training.benchmark import claim_summary, peak_rss_mb
 from myosuite_training.buffer import EmpiricalNormalization, SimpleReplayBuffer
 from myosuite_training.evaluation import evaluate_policy_cpu, has_cpu_registration
 from myosuite_training.overlap import OverlappedUpdates
@@ -261,7 +261,7 @@ def train_td3(cfg: TD3Config) -> dict[str, Any]:
     )
     run_dir.mkdir(parents=True, exist_ok=True)
     # A crashed rerun must not leave the previous result for the results table.
-    (run_dir / "summary.json").unlink(missing_ok=True)
+    claim_summary(run_dir, "td3")
     random.seed(cfg.seed)
     np.random.seed(cfg.seed)
     torch.manual_seed(cfg.seed)

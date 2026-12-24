@@ -351,10 +351,15 @@ def test_failed_rerun_leaves_no_stale_summary(
         raise RuntimeError("env setup failed")
 
     monkeypatch.setattr(td3_train, "VecEnvAdapter", _boom)
-    (tmp_path / "summary.json").write_text("{}")
+    (tmp_path / "summary.json").write_text('{"method": "td3"}')
     with pytest.raises(RuntimeError, match="env setup failed"):
         td3_train.train_td3(td3_train.TD3Config(run_dir=tmp_path, export_onnx=False))
     assert not (tmp_path / "summary.json").exists()
+
+    (tmp_path / "summary.json").write_text('{"method": "ppo"}')
+    with pytest.raises(FileExistsError):
+        td3_train.train_td3(td3_train.TD3Config(run_dir=tmp_path, export_onnx=False))
+    assert (tmp_path / "summary.json").exists()
 
 
 @pytest.mark.tier2
