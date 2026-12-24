@@ -528,8 +528,11 @@ class TestChaseTagFullbodyBody:
                     muscle.gainprm, native.actuator(muscle_id).gainprm
                 )
 
-    @pytest.mark.mujoco3_reference
-    def test_baseline_policy_tags_an_idle_player(self) -> None:
+    @pytest.mark.parametrize(
+        "steps", [20, pytest.param(600, marks=pytest.mark.mujoco3_reference)]
+    )
+    def test_baseline_policy_tags_an_idle_player(self, steps: int) -> None:
+        """A few steps check that the policy runs; it tags within 600 on MuJoCo 3."""
         ort = pytest.importorskip("onnxruntime")
 
         from myosuite.core.hf_io import download_baseline_file
@@ -547,9 +550,10 @@ class TestChaseTagFullbodyBody:
             while info["task"] != "CHASE":
                 seed += 1
                 obs, info = env.reset(seed=seed)
-            for _ in range(600):
+            for _ in range(steps):
                 batch = np.asarray(obs["agent_0"], np.float32)[None]
                 action = np.clip(session.run(None, {name: batch})[0][0], 0, 1)
+                assert np.isfinite(action).all()
                 obs, _, terminated, truncated, info = env.step(
                     {"agent_0": action, "agent_1": np.zeros(354)}
                 )
@@ -560,4 +564,4 @@ class TestChaseTagFullbodyBody:
             raise
         finally:
             env.close()
-        assert info["tagged"]
+        assert steps < 600 or info["tagged"]

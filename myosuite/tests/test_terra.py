@@ -289,16 +289,20 @@ def test_terra_actor() -> None:
     TerrainObservation(model)
 
 
-@pytest.mark.mujoco3_reference
 @pytest.mark.skipif(
     importlib.util.find_spec("musclemimic_models") is None,
     reason="needs musclemimic_models",
 )
-def test_matches_upstream_terra_rollout() -> None:
+@pytest.mark.parametrize(
+    "steps", [1, pytest.param(None, marks=pytest.mark.mujoco3_reference)]
+)
+def test_matches_upstream_terra_rollout(steps: int | None) -> None:
     """Same states and observations as TERRA's own env (``scripts/terra_parity``).
 
     The older compact-goal fixture checks physics and the shared physical state
     prefix; its obsolete goal is excluded. Tracking goals use a separate fixture.
+    One step checks the first state and observation on every MuJoCo version, without
+    the touch forces, which the contact solver of MuJoCo 4 changes.
     """
     from pathlib import Path
 
@@ -347,19 +351,20 @@ def test_matches_upstream_terra_rollout() -> None:
     env._project_joint_couplings = lambda: None
     env.reset(seed=0)
     controller = TerrainController(policy, model, ref, env.frame_skip)
-    for qpos in up["qpos"]:
+    for qpos in up["qpos"][:steps]:
         np.testing.assert_allclose(env.data.qpos, qpos, atol=1e-6)
         env.step(controller(env.data))
     nq, nv, nu = model.nq, model.nv, model.nu
     touch = slice((nq - 2) + nv + 2 * nu, (nq - 2) + nv + 2 * nu + 4)
     seen = np.array(policy.seen)
-    np.testing.assert_allclose(
-        seen[:, touch], up["obs"][:, touch], atol=1e-2
-    )  # newtons
+    if steps is None:
+        np.testing.assert_allclose(
+            seen[:, touch], up["obs"][:, touch], atol=1e-2
+        )  # newtons
     rest = np.ones(seen.shape[1], bool)
     rest[touch] = False
     np.testing.assert_allclose(
-        seen[:, rest], up["obs"][:, : seen.shape[1]][:, rest], atol=1e-4
+        seen[:, rest], up["obs"][:steps, : seen.shape[1]][:, rest], atol=1e-4
     )
 
 

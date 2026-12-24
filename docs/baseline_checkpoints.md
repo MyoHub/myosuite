@@ -136,7 +136,8 @@ CPU `myoLegStandRandom-v0` (`LegReachEnvV0._generate_qpos`) now perturbs and cli
 
 MyoSuite allows MuJoCo 4.0 to 4.2 for the CPU backend (Python 3.11+), with `myo-sim` 0.3. mjlab
 (released versions pin MuJoCo 3) and MJX stay on MuJoCo 3. Every checkpoint above was trained and measured on
-MuJoCo 3. Observation and action shapes, registration and checkpoint loading are unchanged on 4.0 and 4.1. In all 224
+MuJoCo 3. Observation and action shapes and registration are unchanged. Checkpoints load as before, except those with a
+deployment manifest written on MuJoCo 3: `load_policy` refuses them unless you pass `allow_provenance_mismatch=True`. In all 224
 registered CPU envs (compared on 4.0.1 with `myo-sim` 0.2.5) the compiled models have the same sizes, options and geom contact settings (contype, conaffinity,
 condim, friction, solref, solmix, margin); the TableTennis envs' total mass differs by 0.2 g. The dynamics differ in
 these places:
@@ -177,7 +178,7 @@ baseline set.
 
 All published baselines were trained and are validated on MuJoCo 3.x. Only the ones below were evaluated on 4.0.1 and 4.1.0 (as in the table above, same results on both); the others, e.g. the directional, stand and torso checkpoints, were not.
 
-| Baseline | On MuJoCo 4.0 and 4.1 | Cause |
+| Baseline | On MuJoCo 4 | Cause |
 | --- | --- | --- |
 | `myoLegRoughTerrainWalk-v0` `model_4176.pt` | 42.5% -> 37.5% success (3.11.0 v 4.2.0, 200 seeds, `myo-sim` 0.3.0, p = 0.34: no clear difference) | Most likely the more accurate capsule-heightfield contacts of MuJoCo 4; not isolated |
 | `onnx/chasetag_fbvs_baseline.onnx` | no longer tags an idle player within 600 steps | Most likely the moved muscle paths (side-site rule) of the full body; not isolated |

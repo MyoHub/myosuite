@@ -65,6 +65,16 @@ MuJoCo 3, which the published baselines were trained on:
 Use a fresh environment for this: installing MuJoCo 3 over MuJoCo 4, also through the ``mjlab`` or
 ``mjx`` extra, leaves the ``mujoco-core`` package of MuJoCo 4 behind.
 
+The other way, ``pip`` breaks MuJoCo when it upgrades version 3 to 4 in place, and ``import mujoco`` fails.
+This happens when you upgrade a MyoSuite installed with a MuJoCo older than 3.11. Use a fresh environment or
+``uv pip``, or repair the installation:
+
+.. code-block:: bash
+
+   pip install --force-reinstall --no-deps mujoco mujoco-core mujoco-studio
+
+``uv sync`` follows ``uv.lock`` and stays on MuJoCo 3.
+
 mjlab and MJX keep MuJoCo 3. MuJoCo 4 moves some muscle paths and contacts, so several envs do not
 replay their MuJoCo 3 trajectories and some baselines score differently; see *Compatibility notes
 for MuJoCo 4* in ``docs/baseline_checkpoints.md``. CI tests 4.0.1, 4.1.0
