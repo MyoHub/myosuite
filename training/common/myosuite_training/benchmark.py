@@ -168,7 +168,7 @@ def _run_ppo_cpu(
     from stable_baselines3.common.utils import set_random_seed
 
     train_sb3 = load_repo_script("train_sb3", myosuite_root)
-    claim_summary(run_dir, "ppo")
+    claim_summary(run_dir, "ppo", remove=False)
     set_random_seed(seed)
     vec_env = train_sb3._make_vec_env(env_id, n_envs=1, seed=seed, vec_env="dummy")
     curve: list[dict[str, Any]] = []
@@ -219,6 +219,7 @@ def _run_ppo_cpu(
                 f"env_steps={env_steps} is not a multiple of PPO's rollout of "
                 f"{model.n_steps} steps; SB3 would round the budget up."
             )
+        claim_summary(run_dir, "ppo")
         model.learn(total_timesteps=env_steps, callback=_CurveCallback())
         train_wall_s = time.perf_counter() - t0 - eval_wall
         actual_steps = int(model.num_timesteps)
@@ -334,10 +335,7 @@ def _run_ppo_mjlab(
             f"{run_dir} is not empty and was not written by run_ppo_baseline; "
             "use a separate folder."
         )
-    claim_summary(run_dir, "ppo")
-    marker.touch()
-    for stale in [*run_dir.glob("model_*.pt"), *run_dir.glob("events.out.tfevents.*")]:
-        stale.unlink()
+    claim_summary(run_dir, "ppo", remove=False)
 
     _ensure_cuda_visible()
     device = "cuda:0"
@@ -353,6 +351,11 @@ def _run_ppo_mjlab(
             f"env_steps={env_steps} is not a multiple of {steps_per_iter} "
             f"({num_envs} envs x {cfg.agent.num_steps_per_env} steps per iteration)."
         )
+    # The request is valid: only now remove the results of an earlier run.
+    claim_summary(run_dir, "ppo")
+    marker.touch()
+    for stale in [*run_dir.glob("model_*.pt"), *run_dir.glob("events.out.tfevents.*")]:
+        stale.unlink()
     total_iters = env_steps // steps_per_iter
     eval_iters = (
         max(1, eval_every_steps // steps_per_iter)
@@ -510,19 +513,17 @@ def run_ppo_baseline(
             run_dir,
             myosuite_root,
         )
-    if backend == "mjlab":
-        return _run_ppo_mjlab(
-            env_id,
-            seed,
-            num_envs,
-            env_steps,
-            eval_every_steps,
-            eval_episodes,
-            mimic_clips,
-            run_dir,
-            myosuite_root,
-        )
-    raise ValueError(f"Unsupported backend {backend!r}; expected 'cpu' or 'mjlab'")
+    return _run_ppo_mjlab(
+        env_id,
+        seed,
+        num_envs,
+        env_steps,
+        eval_every_steps,
+        eval_episodes,
+        mimic_clips,
+        run_dir,
+        myosuite_root,
+    )
 
 
 def _mean_std(values: list[float]) -> str:
@@ -546,7 +547,7 @@ def results_table(out_dir: Path) -> str:
         ValueError: If neither summary nor folder names a seed; if a summary records a method,
             env_id, backend or seed that differs from its path; if one row repeats a seed, its seeds differ in ``env_steps``,
             ``num_envs``, ``eval_episodes`` or Mimic clips, or only some of them report a
-            metric; or if the methods of one backend and task differ in ``env_steps``,
+            metric; or if the methods of one backend and task differ in seeds, ``env_steps``,
             ``eval_episodes`` or Mimic clips.
     """
     groups: dict[tuple[str, str, str], list[dict[str, Any]]] = {}
@@ -569,10 +570,12 @@ def results_table(out_dir: Path) -> str:
                 raise ValueError(
                     f"{path}: records {field}={recorded!r}, but its path says {expected!r}."
                 )
+        if summary.get("seed") is None:
+            summary["seed"] = int(seed)
         groups.setdefault(key, []).append(summary)
     protocols: dict[tuple[str, str, str], set[Any]] = {}
     for (backend, env_id, method), runs in groups.items():
-        seeds = [r["seed"] for r in runs if r.get("seed") is not None]
+        seeds = [r["seed"] for r in runs]
         if len(set(seeds)) != len(seeds):
             raise ValueError(f"{backend}/{env_id}/{method}: repeated seeds {seeds}.")
         for field in ("env_steps", "num_envs", "eval_episodes"):
@@ -584,6 +587,7 @@ def results_table(out_dir: Path) -> str:
                 )
         first = runs[0]
         for field, value in (
+            ("seeds", tuple(sorted(seeds))),
             ("env_steps", first.get("env_steps")),
             ("eval_episodes", first.get("eval_episodes")),
             ("Mimic clips", (first.get("mimic_eval") or {}).get("n_clips")),

@@ -44,7 +44,9 @@ def make_eval_env(env_id: str, task_kwargs: dict[str, Any] | None = None) -> Any
     kwargs = dict(task_kwargs or {})
     for key, value in EVAL_TASK_KWARGS.get(env_id, {}).items():
         # ``overrides`` is itself a mapping: keep the training entries it does not replace
-        kwargs[key] = {**kwargs.get(key, {}), **value} if key == "overrides" else value
+        kwargs[key] = (
+            {**(kwargs.get(key) or {}), **value} if key == "overrides" else value
+        )
     return make_env(EnvConfig(env_id=env_id, task_kwargs=kwargs))
 
 

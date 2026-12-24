@@ -68,7 +68,8 @@ def test_deterministic_policy_onnx_bundle_matches_torch(tmp_path: Path) -> None:
 
 @pytest.mark.tier1
 def test_results_table_aggregates_seeds(tmp_path: Path) -> None:
-    for method, seed, ret in [("td3", 1, 10.0), ("td3", 2, 20.0), ("ppo", 1, 5.0)]:
+    runs = [("td3", 1, 10.0), ("td3", 2, 20.0), ("ppo", 1, 5.0), ("ppo", 2, 7.0)]
+    for method, seed, ret in runs:
         run = tmp_path / "cpu" / ELBOW / f"{method}_s{seed}"
         run.mkdir(parents=True)
         (run / "summary.json").write_text(
@@ -87,7 +88,10 @@ def test_results_table_aggregates_seeds(tmp_path: Path) -> None:
         )
     table = results_table(tmp_path)
     assert f"| cpu | `{ELBOW}` | td3 | 2 | 1,000 | 15.00 ± 7.07 | 50.00 ± 0.00" in table
-    assert f"| cpu | `{ELBOW}` | ppo | 1 | 1,000 | 5.00 |" in table
+    assert f"| cpu | `{ELBOW}` | ppo | 2 | 1,000 | 6.00 ± 1.41 |" in table
+    (tmp_path / "cpu" / ELBOW / "ppo_s2" / "summary.json").unlink()
+    with pytest.raises(ValueError, match="methods differ in seeds"):
+        results_table(tmp_path)
 
 
 @pytest.mark.tier1
@@ -240,8 +244,11 @@ def test_ppo_cpu_rejects_budgets_sb3_would_round(tmp_path: Path) -> None:
     pytest.importorskip("stable_baselines3")
     from myosuite_training.benchmark import run_ppo_baseline
 
+    earlier = tmp_path / "summary.json"
+    earlier.write_text(json.dumps({"method": "ppo"}))
     with pytest.raises(ValueError, match="multiple of PPO's rollout"):
         run_ppo_baseline(ELBOW, "cpu", seed=1, env_steps=3000, run_dir=tmp_path)
+    assert earlier.is_file()  # a rejected request keeps the earlier result
 
 
 @pytest.mark.tier1

@@ -15,6 +15,7 @@ import copy
 import importlib
 import importlib.util
 import inspect
+import json
 import shutil
 import tempfile
 from pathlib import Path
@@ -237,7 +238,7 @@ def write_run_manifests(
         has_cpu_env: Whether ``env_id`` has a CPU Gymnasium registration.
         step_dt: Control period of the ``mjlab`` env, used without a CPU registration.
         task_kwargs: Task arguments the policy was trained with; the CPU contract is
-            read from the environment built with them.
+            read from the environment built with them, and the manifest's note names them.
 
     Returns:
         Path of the written ``manifest.json``.
@@ -247,12 +248,18 @@ def write_run_manifests(
     """
     from myosuite.utils.checkpoint_manifest import write_manifest
 
+    note = (
+        f"Trained with task arguments {json.dumps(task_kwargs, default=str)}."
+        if task_kwargs
+        else None
+    )
     if not has_cpu_env:
         return write_manifest(
             run_dir,
             env_id,
             steps=env_steps,
             success=success_pct,
+            note=note,
             contract={
                 "obs_shape": [obs_dim],
                 "action_shape": [act_dim],
@@ -282,6 +289,7 @@ def write_run_manifests(
             env_id,
             steps=env_steps,
             success=success_pct,
+            note=note,
             env=manifest_env,
         )
         if onnx_path is not None:
