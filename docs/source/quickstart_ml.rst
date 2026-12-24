@@ -63,7 +63,27 @@ From the command line (the CPU counterpart of ``scripts/train_mjlab.py``)::
    python scripts/train_sb3.py myoElbowPose1D6MRandom-v0 --timesteps 500000
 
 It supports ``--algo ppo|sac|td3``, ``--n-envs``, ``--normalize`` and ``--tensorboard``, and prints the
-deterministic success rate after training.
+deterministic success rate after training. By default, ``--vec-env dummy`` steps the
+environments serially. Use ``--vec-env subproc`` for one spawned CPU worker per env::
+
+   python scripts/train_sb3.py myoArmReachRandom-v0 --n-envs 4 --vec-env subproc --normalize
+
+Workers retain the same ``seed + rank`` initialization and ``Monitor`` episode
+statistics. Starting the workers takes a few seconds, and they need free CPU cores, so
+measure your own task. Simulation speed without learning, in steps per second, with SB3,
+MuJoCo 3.11 and one thread per process (``OMP_NUM_THREADS=1``, ``MKL_NUM_THREADS=1``) on
+Linux with a Ryzen 9 9950X:
+
+=============================  =====  ===================  =====================
+Env                            1 env  4 envs, ``dummy``    4 envs, ``subproc``
+=============================  =====  ===================  =====================
+``myoArmReachRandom-v0``       1,670  1,780                5,300
+``myoElbowPose1D6MRandom-v0``  8,690  9,430                19,500
+=============================  =====  ===================  =====================
+
+On Windows with an i7-14700KF, four arm-reach envs ran 1.74 times faster with ``subproc``
+than with ``dummy`` (measured in `#698 <https://github.com/MyoHub/myosuite/pull/698>`_). When calling ``main()`` or creating workers from Python, use an
+``if __name__ == "__main__":`` guard, as in the script.
 
 
 Training (GPU)
