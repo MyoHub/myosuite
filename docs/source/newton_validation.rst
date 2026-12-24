@@ -5,6 +5,77 @@ Newton remains an external compatibility experiment. MyoSuite supports CPU
 MuJoCo and mjlab; these measurements do not register another backend or establish
 policy playback or training compatibility.
 
+Released Newton 1.9.0 (2026-12-24)
+----------------------------------
+
+``newton==1.9.0`` was validated on Linux, Python 3.12, ``warp-lang==1.20.1``,
+``mujoco-core==4.1.0``, ``mujoco-warp==4.1.0`` and ``musclemimic_models==1.0.6``, on the
+CPU only (``--engine cpu``). CUDA was not measured with this version.
+
+**Conversion.** All twelve authored and normalized cases convert, as with 1.8.0: every
+muscle, tendon, wrap, joint equality and muscle length range is kept. The static muscle
+force differences are unchanged. Strict mode still reports export names, missing sensors
+and the default solver options.
+
+**Matched 128-step trajectories.** The contact margins that 1.8.0 dropped are kept, so
+``Leg`` now passes. ``Full body`` still exceeds the ``qpos`` bound from step 31. The table
+also lists Newton main (``ec0c3c9a``, ``mujoco-core==4.2.0``), where the static muscle
+force differences fall to at most 0.00067 N.
+
+.. list-table:: Newton 1.9.0 and main on CPU MuJoCo (128 steps, 2 poses)
+   :header-rows: 1
+   :widths: 20 12 16 18 16 18
+
+   * - Model
+     - 1.9.0
+     - 1.9.0 max qpos
+     - 1.9.0 max force (N)
+     - main max qpos
+     - main max force (N)
+   * - Elbow
+     - Pass
+     - 1.02e-6
+     - 0.000355
+     - 2.71e-7
+     - 7.51e-5
+   * - Hand
+     - Pass
+     - 2.64e-5
+     - 0.00306
+     - 5.31e-7
+     - 4.84e-5
+   * - Arm
+     - Pass
+     - 3.27e-6
+     - 0.0131
+     - 2.43e-7
+     - 0.000487
+   * - Leg
+     - Pass
+     - 1.50e-6
+     - 0.0146
+     - 1.22e-6
+     - 0.00596
+   * - Full body
+     - Fail
+     - 2.97e-4
+     - 2.70
+     - 2.98e-4
+     - 2.69
+   * - Bimanual
+     - Pass
+     - 1.01e-5
+     - 0.00299
+     - 3.89e-7
+     - 0.000487
+
+The ``Full body`` error comes from the centre of mass of four bodies without geoms
+(``Full Body``, ``head_attach``, ``bimanual_attachment``, ``cervical_spine``). They get
+their mass from the compiler ``boundmass``. MuJoCo then uses the authored body position as
+the centre of mass, and Newton uses the body origin. With this corrected on Newton main
+(`branch <https://github.com/M-Colley/newton/tree/fix/mjcf-bound-mass-inertial-frame>`__),
+all six models pass, and the ``Full body`` errors fall to 1.69e-6 and 0.0073 N.
+
 Released Newton 1.8.0 (2026-11-15)
 ----------------------------------
 
@@ -276,10 +347,15 @@ capsule--hfield contact differences in
 Reproduce and download
 ----------------------
 
-Use a separate environment for Newton and install the released package::
+Use a separate environment for Newton. Newton 1.9 requires ``mujoco-core`` 4, which
+writes to the same ``site-packages/mujoco/`` as the ``mujoco`` 3 that MyoSuite pins, and a
+mix of the two fails to import or lacks attributes. Remove MyoSuite's MuJoCo and mjviser
+before installing Newton::
 
    uv venv --python 3.12 .venv-newton
-   uv pip install --python .venv-newton "newton[sim]==1.8.0" "musclemimic_models==1.0.6" -e .
+   uv pip install --python .venv-newton "musclemimic_models==1.0.6" -e .
+   uv pip uninstall --python .venv-newton mujoco mjviser
+   uv pip install --python .venv-newton "newton[sim]==1.9.0"
    .venv-newton/bin/python .github/newton_probe/newton_compat_probe.py --strict --out newton_conversion
    .venv-newton/bin/python .github/newton_probe/newton_dynamics_probe.py --engine cpu --device cpu --poses 2 --steps 128 --out newton_cpu
    .venv-newton/bin/python .github/newton_probe/newton_dynamics_probe.py --engine warp --device cuda:0 --poses 2 --steps 128 --out newton_cuda
@@ -290,7 +366,7 @@ It is a manual diagnostic; the release/manual conversion workflow remains
 informational and does not run these GPU trajectories.
 
 The reports themselves are not stored in the repository. The commands above
-regenerate the ``newton==1.8.0`` conversion and trajectory reports, with
+regenerate the ``newton==1.9.0`` conversion and trajectory reports, with
 dependency metadata in each JSON report, and the release workflow
 (``.github/workflows/newton-probe.yml``) uploads its conversion report as the
 ``newton-probe-<version>`` run artifact. Broader GPU equivalence, differentiability,

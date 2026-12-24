@@ -40,7 +40,9 @@ jobs:
         with:
           version: "latest"
 
-      # The [sim] extra brings mujoco and mujoco-warp, which SolverMuJoCo needs.
+      # Newton's [sim] extra brings the MuJoCo that SolverMuJoCo needs. Since Newton 1.9
+      # that is mujoco-core 4, which writes to the same site-packages/mujoco/ as the
+      # mujoco 3 that MyoSuite pins. MyoSuite's MuJoCo and mjviser therefore go first.
       # No [mjlab]: mjlab and Newton pin different mujoco-warp versions.
       - name: Install Newton, MuscleMimic models and MyoSuite
         id: install
@@ -49,7 +51,12 @@ jobs:
         run: |
           mkdir -p newton_probe
           uv venv --python 3.12
-          uv pip install "newton[sim]${NEWTON_VERSION:+==$NEWTON_VERSION}" "musclemimic_models==1.0.6" -e . 2>&1 | tee newton_probe/install.log
+          {
+            uv pip install "musclemimic_models==1.0.6" -e .
+            uv pip uninstall mujoco mjviser
+            uv pip install "newton[sim]${NEWTON_VERSION:+==$NEWTON_VERSION}"
+          } 2>&1 | tee newton_probe/install.log
+          .venv/bin/python -c "import mujoco; print('MuJoCo', mujoco.mj_versionString())"
 
       - name: Newton version
         id: newton
