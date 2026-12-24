@@ -16,7 +16,8 @@ MyoSuite never imports this package, and this package never imports a method.
 | `buffer.py` | `SimpleReplayBuffer` (per-env circular, n-step returns that stop at terminations and bootstrap time-outs from the true final observation) and `EmpiricalNormalization` | `torch` |
 | `evaluation.py` | `evaluate_policy_cpu`: seeded deterministic CPU episodes, final-step and any-step success, `myoMimic-v0` clip tracking | — |
 | `artifacts.py` | `DeterministicPolicy`, `export_onnx_bundle` (normalizer and action bounds folded in, native checkpoint embedded, parity-checked), `write_run_manifests` | `torch`, `onnx` for export |
-| `training_state.py` | `optimizer_step` (gradient clipping, AMP scaler) and `save_training_state` / `load_training_state` for `--resume`; the replay buffer is not saved | `torch` |
+| `training_state.py` | `optimizer_step` (gradient clipping, AMP scaler) and `save_training_state` / `load_training_state` for `--resume`, which refuses changed learning settings (`resume_settings`); the replay buffer is not saved | `torch` |
+| `overlap.py` | `OverlappedUpdates`: runs the updates in a second thread, on a second CUDA stream, while the environments step (`--overlap` of the TD3 and SAC trainers) | `torch`, CUDA |
 | `benchmark.py` | `run_ppo_baseline` (CPU: SB3 PPO as `scripts/train_sb3.py --algo ppo`; GPU: RSL-RL through `scripts/train_mjlab.py` with the registered runner), `results_table`, `FOUR_BENCHMARK_TASKS` | `rl` / `mjlab` extras |
 
 `import myosuite_training` loads no torch; submodules are imported on first use.

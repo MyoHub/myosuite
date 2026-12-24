@@ -6,6 +6,8 @@
 
 from __future__ import annotations
 
+import dataclasses
+import hashlib
 import random
 from collections.abc import Mapping, Sequence
 from pathlib import Path
@@ -53,6 +55,47 @@ def optimizer_step(
         optimizer.step()
 
 
+#: Config fields a resumed run may change; all others shape the learning.
+RESUME_FREE_FIELDS = frozenset(
+    {
+        "run_dir",
+        "resume",
+        "device",
+        "cpu_vec_mode",
+        "compile",
+        "overlap",
+        "max_global_steps",
+        "max_wall_minutes",
+        "checkpoint_every",
+        "eval_every",
+        "eval_episodes",
+        "eval_mimic_clips",
+        "log_every",
+        "export_onnx",
+    }
+)
+
+
+def resume_settings(method: str, cfg: Any) -> dict[str, Any]:
+    """Settings of a run that its resumed continuation must share.
+
+    Files are recorded by the hash of their content.
+
+    Args:
+        method: Training method, e.g. ``"sac"``.
+        cfg: Dataclass configuration of the run.
+    """
+    settings: dict[str, Any] = {"method": method}
+    for field in dataclasses.fields(cfg):
+        if field.name in RESUME_FREE_FIELDS:
+            continue
+        value = getattr(cfg, field.name)
+        if isinstance(value, Path):
+            value = hashlib.sha256(value.read_bytes()).hexdigest()
+        settings[field.name] = value
+    return settings
+
+
 def save_training_state(
     path: Path,
     *,
@@ -68,7 +111,7 @@ def save_training_state(
 
     Args:
         path: Destination file.
-        run: Settings a resumed run must share (method, env_id, sizes).
+        run: Settings a resumed run must share (see :func:`resume_settings`).
         components: Objects with ``state_dict`` (modules, optimizers, scaler) or tensors.
         counters: Plain values such as ``global_step`` and ``updates``.
         generators: Named ``torch.Generator`` objects.
@@ -120,8 +163,14 @@ def load_training_state(
         path = path / "training_state.pt"
     # Holds optimizer and RNG states of a run you wrote yourself: full unpickling.
     state = torch.load(path, map_location="cpu", weights_only=False)
-    if state["run"] != dict(run):
-        raise ValueError(f"{path} was written by {state['run']}, not {dict(run)}.")
+    saved_run = state["run"]
+    changed = [
+        f"{k}: {saved_run.get(k)!r} -> {run.get(k)!r}"
+        for k in sorted({*saved_run, *run})
+        if saved_run.get(k) != run.get(k)
+    ]
+    if changed:
+        raise ValueError(f"{path} cannot be resumed with other settings: {changed}")
     if set(state["components"]) != set(components):
         raise ValueError(
             f"{path} holds {sorted(state['components'])}, the run {sorted(components)}."
