@@ -128,8 +128,16 @@ def test_another_module_cannot_reset_the_model_series() -> None:
         _REACH_EP,
         max_episode_steps=10,
         kwargs={"far_th": 1.0},
-        myo_sim_series="99.0",
+        myo_sim_series=("99.0",),
     )
+    register_env(
+        env_id,
+        _REACH_EP,
+        max_episode_steps=10,
+        kwargs={"far_th": 1.0},
+        myo_sim_series=("99.0",),
+    )
+    assert _ENV_REGISTRY[env_id]["myo_sim_series"] == ("99.0",)
     with pytest.raises(ValueError, match="already registered by"):
         _register_from("other_module", env_id, far_th=1.0)
-    assert _ENV_REGISTRY[env_id]["myo_sim_series"] == "99.0"
+    assert _ENV_REGISTRY[env_id]["myo_sim_series"] == ("99.0",)

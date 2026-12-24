@@ -193,15 +193,51 @@ def test_make_env_passes_a_non_string_model_to_the_env() -> None:
 
 
 def test_legacy_env_ids_follow_the_installed_myo_sim_series() -> None:
-    """3.1.0 ids build with the 0.2 models and refuse another installed series."""
+    """3.1.0 ids build with the 0.2 and 0.3 models and refuse other series."""
     from myosuite import make_env
     from myosuite.core.registry import LEGACY_MYO_SIM_SERIES, installed_myo_sim_series
 
-    if installed_myo_sim_series() == LEGACY_MYO_SIM_SERIES:
+    if installed_myo_sim_series() in LEGACY_MYO_SIM_SERIES:
         make_env("myoElbowPose1D6MRandom-v0").close()
     else:
-        with pytest.raises(ImportError, match=re.escape('"myo-sim==0.2.*"')):
+        with pytest.raises(ImportError, match=re.escape('"myo-sim==0.3.*"')):
             make_env("myoElbowPose1D6MRandom-v0")
+
+
+@pytest.mark.parametrize(
+    ("series", "version", "accepted"),
+    [
+        (None, "0.2.5", True),
+        (None, "0.3.0", True),
+        (None, "1.0.0", False),
+        (None, "0.1.9", False),
+        (("1.0",), "1.0.0", True),
+        (("1.0",), "0.3.0", False),
+    ],
+)
+def test_env_ids_accept_only_their_registered_series(
+    monkeypatch: pytest.MonkeyPatch,
+    series: tuple[str, ...] | None,
+    version: str,
+    accepted: bool,
+) -> None:
+    """3.1.0 ids (series None) take 0.2 and 0.3; a new-body id takes 1.0 only."""
+    import myo_sim
+
+    from myosuite.core import registry
+
+    env_id = "myoElbowPose1D6MRandom-v0"
+    if series is not None:
+        entry = registry._ENV_REGISTRY[env_id]
+        monkeypatch.setitem(entry, "myo_sim_series", series)
+    monkeypatch.setattr(myo_sim, "__version__", version)
+    if accepted:
+        registry.check_myo_sim_series(env_id)
+        return
+    expected = " or ".join(series or ("0.2", "0.3"))
+    message = f"myo-sim {expected} models, but myo-sim {version} is installed"
+    with pytest.raises(ImportError, match=re.escape(message)):
+        registry.check_myo_sim_series(env_id)
 
 
 def test_make_env_refuses_an_env_id_of_another_myo_sim_series() -> None:
@@ -213,7 +249,7 @@ def test_make_env_refuses_an_env_id_of_another_myo_sim_series() -> None:
     registry.register_env(
         env_id,
         "myosuite.envs.myo.tasks.basic.arm.pose:PoseEnvV0",
-        myo_sim_series="99.0",
+        myo_sim_series=("99.0",),
     )
     try:
         for name in (env_id, "myoOtherSeriesTest"):
@@ -239,7 +275,7 @@ def test_condition_variants_inherit_the_base_model_series() -> None:
             "myosuite.envs.myo.tasks.basic.arm.pose:PoseEnvV0",
             100,
             {},
-            myo_sim_series="99.0",
+            myo_sim_series=("99.0",),
         )
         for env_id in ids:
             assert not registry.runs_on_installed_myo_sim(env_id)

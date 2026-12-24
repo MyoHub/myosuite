@@ -51,9 +51,9 @@ _MJ_INSTABILITY_WRAPPER_ENTRY_POINT = (
 _ATTRIBUTE_FORWARDING_WRAPPER_ENTRY_POINT = (
     "myosuite.envs.wrappers:AttributeForwardingWrapper"
 )
-# myo-sim release series (major.minor) of the models every 3.1.0 env id runs on.
-# Each env id runs only with the series it is registered for.
-LEGACY_MYO_SIM_SERIES = "0.2"
+# myo-sim release series (major.minor) every 3.1.0 env id runs on. 0.3 keeps the
+# 0.2 bodies and adds scaling; 1.0 is reserved for the new bodies.
+LEGACY_MYO_SIM_SERIES = ("0.2", "0.3")
 
 
 def installed_myo_sim_series() -> str:
@@ -64,7 +64,7 @@ def installed_myo_sim_series() -> str:
     return f"{match[1]}.{match[2]}" if match else myo_sim.__version__
 
 
-def _incompatible_myo_sim_series(env_id: str) -> str | None:
+def _incompatible_myo_sim_series(env_id: str) -> tuple[str, ...] | None:
     """Resolve Gymnasium aliases before checking the registered model series."""
     env_id = env_id.rsplit(":", 1)[-1]
     if env_id not in _gym_registry:
@@ -75,7 +75,7 @@ def _incompatible_myo_sim_series(env_id: str) -> str | None:
         if version is None:
             env_id = get_env_id(namespace, name, find_highest_version(namespace, name))
     entry = _ENV_REGISTRY.get(env_id)
-    if entry is not None and entry["myo_sim_series"] != installed_myo_sim_series():
+    if entry is not None and installed_myo_sim_series() not in entry["myo_sim_series"]:
         return entry["myo_sim_series"]
     return None
 
@@ -86,23 +86,24 @@ def runs_on_installed_myo_sim(env_id: str) -> bool:
 
 
 def check_myo_sim_series(env_id: str) -> None:
-    """Raise if *env_id* is registered for another myo-sim series than the installed one.
+    """Raise if *env_id* is not registered for the installed myo-sim release series.
 
     Args:
         env_id: Environment id.
 
     Raises:
-        ImportError: If the installed myo-sim belongs to another release series.
+        ImportError: If *env_id* does not run on the installed release series.
     """
     required = _incompatible_myo_sim_series(env_id)
     if required is None:
         return
     import myo_sim  # noqa: PLC0415
 
+    installs = " or ".join(f'"myo-sim=={series}.*"' for series in required)
     raise ImportError(
-        f"{env_id} runs on the myo-sim {required} models, but myo-sim "
+        f"{env_id} runs on the myo-sim {' or '.join(required)} models, but myo-sim "
         f"{myo_sim.__version__} is installed. Use a separate Python environment "
-        f'with pip install "myo-sim=={required}.*".'
+        f"with pip install {installs}."
     )
 
 
@@ -167,7 +168,7 @@ def register_env(
     time_limit: bool = True,
     mjlab_task_kwargs: bool = False,
     models: tuple[str, ...] = (),
-    myo_sim_series: str = LEGACY_MYO_SIM_SERIES,
+    myo_sim_series: tuple[str, ...] = LEGACY_MYO_SIM_SERIES,
     **kwargs: Any,
 ) -> None:
     """Register an environment for the CPU (Gymnasium) path.
@@ -196,8 +197,8 @@ def register_env(
         models: Body models the task runs on (``EnvConfig.model``, passed to the env
             as its ``model`` kwarg); empty for a task with one fixed model.
         myo_sim_series: myo-sim release series (major.minor) whose models the task
-            uses. :func:`make_env` refuses the id when another series is installed,
-            and the mjlab twin is registered only with this series.
+            runs on. :func:`make_env` refuses the id when any other series is
+            installed, and the mjlab twin is registered only with these series.
         **kwargs: Additional keyword arguments forwarded to gym.register().
 
     Raises:
@@ -223,7 +224,7 @@ def register_env(
     same_spec = existing is not None and (
         existing.entry_point == entry_point
         and existing.max_episode_steps == gym_max_episode_steps
-        and (entry is None or entry["myo_sim_series"] == myo_sim_series)
+        and (entry is None or entry["myo_sim_series"] == tuple(myo_sim_series))
         and _deep_equal(dict(existing.kwargs or {}), dict(kwargs.get("kwargs") or {}))
         and tuple(existing.additional_wrappers or ())
         == tuple(kwargs["additional_wrappers"] or ())
@@ -241,7 +242,7 @@ def register_env(
         "backend_configs": backend_configs or {},
         "mjlab_task_kwargs": mjlab_task_kwargs,
         "models": tuple(models),
-        "myo_sim_series": myo_sim_series,
+        "myo_sim_series": tuple(myo_sim_series),
         "additional_wrappers": kwargs["additional_wrappers"],
     }
     if existing is None:
@@ -468,8 +469,8 @@ def make_env(
         An environment instance appropriate for the backend.
 
     Raises:
-        ImportError: If the env id runs on the models of another myo-sim release
-            series than the installed one.
+        ImportError: If the env id does not run on the installed myo-sim release
+            series.
         ValueError: If the backend is not recognised, or a config field does not
             apply to it (``num_envs > 1`` on the CPU).
         NotImplementedError: If ``features`` are given on the experimental "mjx" backend.

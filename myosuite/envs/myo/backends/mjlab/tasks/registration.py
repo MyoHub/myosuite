@@ -103,8 +103,8 @@ def register_cpu_twins(
 
     Idempotent: already-registered task IDs are skipped, while any model or
     config failure raises immediately instead of dropping the task silently.
-    Ids registered for another myo-sim release series than the installed one
-    are not registered, because their configs need that series' models.
+    Ids that do not run on the installed myo-sim release series are not
+    registered, because their configs need the models of another series.
 
     Args:
         env_ids: Base CPU env ids.

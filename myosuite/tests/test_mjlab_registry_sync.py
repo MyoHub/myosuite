@@ -78,7 +78,7 @@ def test_special_tasks_skip_incompatible_models(
     monkeypatch.setattr(tasks, "_make_chasetag_fbp2_env_cfg", unexpected_build)
     for name in ("TableTennisP0", "TableTennisP1", "TableTennisP2", "ChaseTagFBP2"):
         entry = registry._ENV_REGISTRY[f"myoChallenge{name}-v0"]
-        monkeypatch.setitem(entry, "myo_sim_series", "99.0")
+        monkeypatch.setitem(entry, "myo_sim_series", ("99.0",))
     tasks.register_mjlab_tasks()
 
 
@@ -91,7 +91,7 @@ def test_mimic_and_sar_check_the_same_model_series(
     from myosuite.core import registry
     from myosuite.envs.myo.backends.mjlab import mimic_mjlab_env as mimic
 
-    monkeypatch.setitem(registry._ENV_REGISTRY[env_id], "myo_sim_series", "99.0")
+    monkeypatch.setitem(registry._ENV_REGISTRY[env_id], "myo_sim_series", ("99.0",))
     with patch("importlib.util.find_spec", return_value=None):
         mimic._register_mimic_sar_tasks(Mock(), Mock(), Mock(), None)
         with pytest.raises(ImportError, match="musclemimic_models is not installed"):

@@ -47,7 +47,7 @@ def _reg(
     max_episode_steps: int,
     kwargs: dict[str, Any],
     *,
-    myo_sim_series: str = _registry.LEGACY_MYO_SIM_SERIES,
+    myo_sim_series: tuple[str, ...] = _registry.LEGACY_MYO_SIM_SERIES,
 ) -> None:
     """Register base env plus myo* muscle-condition variants."""
     register = partial(

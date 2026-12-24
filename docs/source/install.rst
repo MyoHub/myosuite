@@ -77,10 +77,10 @@ A source install uses the ``myo-sim`` pin in ``pyproject.toml``.
 Model versions
 ~~~~~~~~~~~~~~
 
-Each environment ID runs on the models of one ``myo-sim`` release series, and one
-installation holds one series. ``make_env`` refuses an ID of another series with an
-install hint, and mjlab registers only the twins of the installed series. Use a
-separate Python environment for each series.
+Each environment ID is registered for the ``myo-sim`` release series it runs on.
+``make_env`` refuses an ID with an install hint when another series is installed,
+and mjlab registers only the twins that run on the installed series. One
+installation holds one series.
 
 .. list-table::
    :header-rows: 1
@@ -89,13 +89,13 @@ separate Python environment for each series.
    * - ``myo-sim``
      - Environment IDs
      - Install
-   * - 0.2
+   * - 0.2 or 0.3
      - Every ID of MyoSuite 3.1.0, including MyoChallenge and OSL. These IDs
-       receive bug fixes only.
-     - Default (``myo-sim==0.2.5``)
-   * - 0.3
+       receive bug fixes only. 0.3 keeps the bodies of 0.2 and adds scaling.
+     - Default (``myo-sim==0.2.5``), or ``myo-sim==0.3.*``, once released
+   * - 1.0
      - IDs added for the new body models. None is registered yet.
-     - ``myo-sim==0.3.*``, once released
+     - ``myo-sim==1.0.*``, once released
 
 Verify
 ~~~~~~

@@ -60,7 +60,7 @@ def test_cpu_twins_of_another_myo_sim_series_are_not_built() -> None:
         env_id,
         "myosuite.envs.myo.tasks.basic.arm.pose:PoseEnvV0",
         max_episode_steps=100,
-        myo_sim_series="99.0",
+        myo_sim_series=("99.0",),
     )
 
     def _no_cfg(*_args: object, **_kwargs: object) -> None:

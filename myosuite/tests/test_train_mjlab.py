@@ -83,7 +83,7 @@ def test_cli_reports_wrong_model_series_before_task_selection(
     from scripts import train_mjlab
 
     env_id = "myoLegWalk-v0"
-    monkeypatch.setitem(registry._ENV_REGISTRY[env_id], "myo_sim_series", "99.0")
+    monkeypatch.setitem(registry._ENV_REGISTRY[env_id], "myo_sim_series", ("99.0",))
     monkeypatch.setattr(train_mjlab, "list_tasks", lambda: ["Other-v0"])
     monkeypatch.setattr(sys, "argv", ["train_mjlab.py", env_id])
     with pytest.raises(ImportError, match="myo-sim==99"):

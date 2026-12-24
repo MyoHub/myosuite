@@ -48,7 +48,7 @@ Changes since **v3.1.0** (2026-11-11).
 
 ### Changed
 
-* **One myo-sim release series per installation.** Each env ID runs on the models of one `myo-sim` release series (`register_env(myo_sim_series=...)`; every 3.1.0 ID uses `"0.2"`). `make_env` and `scripts/train_mjlab.py` refuse an ID of another series with an install hint, and `register_cpu_twins` registers only the mjlab twins of the installed series. With the default `myo-sim==0.2.5` nothing changes; with `myo-sim` 0.3 installed, the 3.1.0 IDs now raise instead of running on those models.
+* **Env IDs are tied to `myo-sim` release series.** Each env ID is registered for the release series it runs on (`register_env(myo_sim_series=...)`; every 3.1.0 ID uses `("0.2", "0.3")`, and 1.0 is reserved for the new bodies). `make_env` and `scripts/train_mjlab.py` refuse an ID with an install hint when another series is installed, and `register_cpu_twins` registers only the mjlab twins that run on the installed series. With `myo-sim` 0.2 or 0.3, the 3.1.0 IDs run as before.
 * **`make_env` refuses a subject's `scales` and `total_mass` on every backend ([#1002]).** Envs whose constructor accepts
   any keyword used to ignore them and build the nominal body.
 * **Python 3.11 default across CI, docs and install guides ([#808]).** Workflows (`python-app.yml`, `docs.yml`,
