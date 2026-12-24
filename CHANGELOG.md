@@ -150,7 +150,7 @@ Changes since **v3.1.0** (2026-11-11).
   reset started its first episode from un-reset data; an unknown name was accepted and ignored. No registered id
   sets either; callables that edit the spec work as before.
 * Uncertainty bands now reject failed/nonfinite nominal and sampled solves instead of
-  including them in quantiles. OSQP statuses, iterations and residuals are retained;
+  including them in quantiles. Solver statuses, iterations and residuals are retained;
   accepting `solved inaccurate` requires `UncertaintyConfig(allow_inaccurate=True)`.
 * Uncertainty analysis no longer copies each private sampled model twice. Public
   static-optimization calls continue to leave the caller's model unchanged.
@@ -339,13 +339,13 @@ Changes since **v3.1.0** (2026-11-11).
   `mimic_target_high` constructor kwargs are removed (`TypeError`), and so is
   `myosuite.terms.mimic_obs.sample_mimic_target_sites`. This changes the target distribution of these ids; see
   `docs/baseline_checkpoints.md`.
-* **Static optimization flags the frames OSQP did not solve.** `StaticOptimizer.solve` and `static_optimization`
+* **Static optimization flags unsolved frames.** `StaticOptimizer.solve` and `static_optimization`
   stored OSQP's status but returned frames that stopped at `max_iter` (or with any other status than `"solved"`) as
   ordinary results, without a warning: with `max_iter=1` every frame of a myoArm clip came back unconverged, with
   activations up to 0.7 off the solved ones. `StaticOptimizationConfig.on_failure` now decides: `"warn"` (default)
   keeps the solution and warns (`StaticOptimizationWarning`), once per clip with the number of failed frames and
   their statuses; `"raise"` raises `StaticOptimizationError` naming the frame; `"nan"` returns NaN activations and
-  forces for those frames. Converged results are unchanged.
+  forces for those frames.
 * **`ChaseTagSteeredPair` teacher sees its previous action.** The 354 muscle-excitation entries of the `mm-10m-2`
   teacher's observation read the shadow body's `ctrl`, which was never written, so they were always 0. In training
   they hold the previous action. `SteeredTeacher.action` now keeps the raw action (`[-1, 1]`) in the shadow's `ctrl`
