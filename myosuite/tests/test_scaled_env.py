@@ -269,15 +269,16 @@ def test_a_feature_of_the_nominal_checkpoint_counts(tmp_path: Path) -> None:
             check_contract(ENV_ID, tmp_path, env=env, strict=True)
 
 
-def test_another_mujoco_version_compares_the_scales(tmp_path: Path) -> None:
+def test_a_body_from_another_mujoco_version_is_not_accepted(tmp_path: Path) -> None:
     write_manifest(tmp_path, ENV_ID, scales=SCALES)
     path = tmp_path / "manifest.json"
     manifest = read_manifest(tmp_path)
     manifest["subject"].update(model_digest="0" * 64, mujoco_version="3.0.0")
     path.write_text(json.dumps(manifest))
-    assert check_contract(ENV_ID, tmp_path, scales=SCALES, strict=True)
-    with pytest.raises(ValueError, match="bodies differ"):
-        check_contract(ENV_ID, tmp_path, scales={"femur_r": 1.03}, strict=True)
+    with pytest.raises(ValueError, match="recorded with MuJoCo 3.0.0"):
+        check_contract(ENV_ID, tmp_path, scales=SCALES, strict=True)
+    with pytest.warns(UserWarning, match="recorded with MuJoCo 3.0.0"):
+        assert not check_contract(ENV_ID, tmp_path, scales=SCALES)
 
 
 def test_scales_of_one_are_the_nominal_body(tmp_path: Path) -> None:

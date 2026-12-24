@@ -1,7 +1,7 @@
 # Canonical Model Scaling
 
 Geometry, OpenSim scale files and physical parameter edits belong to `myo_sim`.
-MyoSuite keeps task integration, IK, marker retargeting and participant calibration.
+MyoSuite keeps task integration, IK and marker retargeting.
 `myosuite.core.body_scaling.scale_model` compiles
 the specification returned by `myo_sim.scaling.scale_spec`.
 

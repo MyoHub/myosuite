@@ -336,12 +336,13 @@ def check_contract(
         env: The CPU env itself, instead of ``scales`` and ``total_mass``. Needed for a
             subject env with ``features`` that edit the model, which *env_id* alone does
             not show.
-        strict: Raise instead of warning when the subjects differ.
+        strict: Raise instead of warning when the subjects differ or cannot be compared.
 
     Returns:
-        ``False`` when the subjects (model digests) or the contract hashes differ, ``True``
-        otherwise (also when the folder has no manifest, or the manifest records no contract,
-        as for the MuscleMimic policy). A nominal env with a nominal checkpoint is checked as
+        ``False`` when the subjects (model digests) or the contract hashes differ, or when
+        the subject was recorded with another MuJoCo version. ``True`` otherwise, also when
+        the manifest records no contract (as for the MuscleMimic policy) or a nominal env is
+        used without a manifest. A checkpoint without a recorded subject counts as nominal. A nominal env with a nominal checkpoint is checked as
         before.
 
     Raises:
@@ -376,11 +377,6 @@ def check_contract(
             if not _comparable(expected, digest):
                 expected = _env_digest(env_id)
         same = digest["model_digest"] == expected["model_digest"]
-        if not same and trained and subject and not _comparable(trained, digest):
-            # Another MuJoCo version changes the digest: compare what was asked for.
-            same = trained["total_mass"] == subject["total_mass"] and _same_scales(
-                trained["scales"], subject["scales"]
-            )
         if not same:
             if subject is not None:
                 subject = {**subject, **digest}
@@ -389,6 +385,12 @@ def check_contract(
                 f"env is built for {_body(subject)}: the bodies differ, so the policy "
                 "may not work."
             )
+            if not _comparable(expected, digest):
+                message = (
+                    f"The body of the checkpoint for {env_id} was recorded with MuJoCo "
+                    f"{expected.get('mujoco_version')} and cannot be compared on "
+                    f"{digest['mujoco_version']}. Check it with the recorded version."
+                )
             if strict:
                 raise ValueError(message)
             warnings.warn(message, stacklevel=2)

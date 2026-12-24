@@ -184,8 +184,8 @@ The manifest records the ``scales``, ``total_mass`` and a digest of the compiled
 model. A scale file is recorded by its name and content hash, not by its path.
 If the env has ``features`` that edit the model, pass ``env=env`` to both functions
 instead of the scales. The digest hashes the model's numbers but not its file paths, so it
-matches across folders and machines with the same MuJoCo version. With another version,
-the recorded scales and mass are compared instead. A checkpoint whose subject's digest differs
+matches across folders and machines with the same MuJoCo version. With another version
+the bodies cannot be compared: the check warns, or raises with ``strict=True``. A checkpoint whose subject's digest differs
 from the env's raises with ``strict=True``. This includes a subject checkpoint
 on the nominal body, and the reverse. Without ``strict``, it warns and returns
 ``False``. Nominal envs and checkpoints are checked as before. A matching digest
