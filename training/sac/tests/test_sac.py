@@ -652,3 +652,15 @@ def test_resume_continues_the_run_and_the_wall_cap_stops_it(tmp_path: Path) -> N
     curve = capped["learning_curve"]
     assert [p["global_step"] for p in curve] == [1]
     assert curve[0]["mean_return"] == capped["eval_return"]
+    state = torch.load(tmp_path / "training_state.pt", weights_only=False)
+    assert state["counters"]["learning_curve"] == curve
+
+    # Nothing left to train, but more evaluation episodes: scored again, not reused.
+    again = train_sac(dataclasses.replace(config(1, resume=tmp_path), eval_episodes=3))
+    assert again["eval_episodes"] == 3
+    assert [p["global_step"] for p in again["learning_curve"]] == [1]
+    assert again["eval_return"] != capped["eval_return"]
+
+    train_sac(config(5, lr_end_factor=0.1))
+    with pytest.raises(ValueError, match="max_global_steps: 5 -> 10"):
+        train_sac(config(10, resume=tmp_path, lr_end_factor=0.1))

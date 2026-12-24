@@ -567,6 +567,8 @@ def train_sac(cfg: SACConfig) -> dict[str, Any]:
             return actor_loss.detach(), log_alpha.exp().detach()
 
         run_id = resume_settings("sac", cfg)
+        if cfg.lr_end_factor < 1.0:  # the decay is laid out over the whole budget
+            run_id["max_global_steps"] = cfg.max_global_steps
         components: dict[str, Any] = {
             "actor": actor,
             "qnet": qnet,
@@ -600,7 +602,9 @@ def train_sac(cfg: SACConfig) -> dict[str, Any]:
         start_updates = updates
         step_num = start_step
 
-        obs = envs.reset(seed=cfg.seed + start_step)
+        # Resumed runs draw new starts, away from the evaluation seeds.
+        reset_offset = 1_000_000 + start_step if start_step > 0 else 0
+        obs = envs.reset(seed=cfg.seed + reset_offset)
         dones: torch.Tensor | None = None
         last_qf_loss = torch.zeros((), device=device)
         last_q_mean = torch.zeros((), device=device)
@@ -853,7 +857,11 @@ def train_sac(cfg: SACConfig) -> dict[str, Any]:
         eval_solved: float | None = None
         if cfg.eval_episodes > 0 and has_cpu_env:
             mimic_c = cfg.eval_mimic_clips if cfg.env_id == "myoMimic-v0" else 0
-            if learning_curve and learning_curve[-1]["global_step"] == step_num:
+            has_point = bool(learning_curve) and (
+                learning_curve[-1]["global_step"] == step_num
+            )
+            # A point restored by --resume may have used another eval_episodes.
+            if has_point and step_num > start_step:
                 ev_final = dict(learning_curve[-1])
                 if mimic_c != 0:
                     ev_m = evaluate_actor(
@@ -883,6 +891,8 @@ def train_sac(cfg: SACConfig) -> dict[str, Any]:
                     mimic_clips=mimic_c,
                     task_kwargs=envs.task_kwargs,
                 )
+                if has_point:
+                    learning_curve.pop()
                 learning_curve.append(
                     {
                         "global_step": step_num,
@@ -891,6 +901,7 @@ def train_sac(cfg: SACConfig) -> dict[str, Any]:
                         **{k: v for k, v in ev_final.items() if k != "mimic_eval"},
                     }
                 )
+            save_state(train_wall_s)  # now with the final curve point
             eval_solved = ev_final["final_solved_rate"]
             summary["eval_return"] = ev_final["mean_return"]
             summary["eval_solved_rate"] = ev_final["final_solved_rate"]

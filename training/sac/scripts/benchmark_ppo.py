@@ -75,7 +75,7 @@ def main(argv: list[str] | None = None) -> int:
         "--overlap",
         action=argparse.BooleanOptionalAction,
         default=True,
-        help="SAC: step while updating (CUDA only; the README tables used --no-overlap)",
+        help="SAC: step while updating (CUDA only)",
     )
     p.add_argument("--eval-episodes", type=int, default=20)
     p.add_argument("--eval-mimic-clips", type=int, default=10)
