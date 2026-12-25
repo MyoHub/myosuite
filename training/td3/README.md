@@ -273,6 +273,32 @@ training time in seconds.
 | GPU | `myoMimic-v0` | TD3 | 5.4 ± 0.8 (111 s) | 7.5 ± 0.6 (221 s) | 8.2 ± 0.6 (330 s) | 8.7 ± 0.7 (440 s) |
 | GPU | `myoMimic-v0` | PPO | 4.4 ± 0.3 (101 s) | 5.1 ± 0.0 (201 s) | 5.0 ± 0.3 (303 s) | 4.8 ± 0.1 (404 s) |
 
+### Six more GPU tasks, against SAC and PPO
+
+The GPU tasks of the [`training/sac`](https://github.com/MyoHub/myosuite/pull/973) benchmark, with 512 environments, the
+same steps and evaluation episodes, and seeds 1, 2 and 3 (25 December 2026, same code and machine as above; the
+SAC and PPO rows are those of the SAC benchmark). TD3 ran twice: with its settings from above (batch 8192, buffer
+2048, 2 updates per vector step) and with SAC's (batch 4096, buffer 4096, 8 updates). Cells: return (solved at any
+step) and training time.
+
+| Task | Env steps | PPO | TD3, 2 updates | TD3, 8 updates | SAC, 8 updates |
+| :--- | ---: | ---: | ---: | ---: | ---: |
+| `myoHandReachRandom-v0` | 1,228,800 | 201.5 ± 124.6 (2 %) in 50 s | 340.0 ± 70.4 (5 %) in 45 s | 603.0 ± 67.3 (65 %) in 52 s | 644.4 ± 56.9 (85 %) in 74 s |
+| `myoArmReachRandom-v0` | 1,228,800 | -62.5 ± 5.3 (0 %) in 66 s | -44.4 ± 10.5 (0 %) in 58 s | 14.0 ± 56.7 (10 %) in 61 s | 520.8 ± 83.7 (57 %) in 89 s |
+| `myoHandPoseRandom-v0` | 1,228,800 | -286.5 ± 4.8 (0 %) in 42 s | -200.1 ± 9.6 (0 %) in 34 s | -179.6 ± 5.9 (0 %) in 54 s | -165.4 ± 6.0 (0 %) in 64 s |
+| `myoLegRoughTerrainWalk-v0` | 2,457,600 | 70.1 ± 14.1 (0 %) in 118 s | 601.9 ± 209.1 (8 %) in 121 s | 4356.8 ± 6317.2 (33 %) in 138 s | 4933.8 ± 2592.9 (64 %) in 195 s |
+| `myoChallengeTableTennisP0-v0` | 2,457,600 | 196.1 ± 35.1 (0 %) in 146 s | 134.9 ± 19.6 (0 %) in 143 s | 139.2 ± 16.7 (0 %) in 166 s | 142.9 ± 16.5 (0 %) in 251 s |
+| `myoChallengeChaseTagFBP2-v0` | 2,457,600 | -85.3 ± 1.0 (0 %) in 158 s | -60.8 ± 3.9 (0 %) in 177 s | -64.0 ± 5.7 (0 %) in 197 s | -76.5 ± 9.9 (0 %) in 259 s |
+
+With equal updates (last two columns), and calling a difference clear when it is larger than both standard deviations:
+
+- **SAC is clearly better** on arm reaching and, by a small margin, on hand posing.
+- **TD3 is clearly better** on ChaseTag, where no method solves the task.
+- **No clear difference** on hand reaching, table tennis and rough terrain. On rough terrain the TD3 mean comes from one
+  seed (11,648; the others reach 887 and 535), while all three SAC seeds improve (2,861 to 7,841).
+- TD3 needs 15 to 34 % less time than SAC. SAC ran with `--compile`, TD3 without.
+- With 2 updates per step, TD3 falls far behind on both reaching tasks and on rough terrain: use more updates there.
+
 Reproduce one arm, for example (the CPU runs used `OMP_NUM_THREADS=4`):
 
 ```bash
