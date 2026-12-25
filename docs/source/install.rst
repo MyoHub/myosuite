@@ -52,30 +52,22 @@ From source
    pip install -e ".[rl]"        # CPU training (Stable-Baselines3)
    # or with uv: uv sync -p 3.11 --extra rl
 
-MuJoCo 4 (CPU backend)
-~~~~~~~~~~~~~~~~~~~~~~
+MuJoCo 4 (experimental)
+~~~~~~~~~~~~~~~~~~~~~~~
 
-MyoSuite runs its CPU backend on MuJoCo 3.11 to 4.2. MuJoCo 4 needs Python 3.11 or newer. To stay on
-MuJoCo 3, which the published baselines were trained on:
-
-.. code-block:: bash
-
-   pip install myosuite "mujoco<4"
-
-Use a fresh environment for this: installing MuJoCo 3 over MuJoCo 4, also through the ``mjlab`` or
-``mjx`` extra, leaves the ``mujoco-core`` package of MuJoCo 4 behind.
-
-The other way, ``pip`` breaks MuJoCo when it upgrades version 3 to 4 in place, and ``import mujoco`` fails.
-This happens when you upgrade a MyoSuite installed with a MuJoCo older than 3.11. Use a fresh environment or
-``uv pip``, or repair the installation:
+MyoSuite installs MuJoCo 3, which the published baselines were trained on. The CPU backend also runs on MuJoCo 4.0
+to 4.2 (Python 3.11 or newer). To try it, override the version with `uv <https://docs.astral.sh/uv/>`_ in a fresh
+environment:
 
 .. code-block:: bash
 
-   pip install --force-reinstall --no-deps mujoco mujoco-core mujoco-studio
+   echo "mujoco==4.2.0" > mujoco4.txt
+   uv pip install myosuite --override mujoco4.txt    # from source: -e . instead of myosuite
 
-``uv sync`` follows ``uv.lock`` and stays on MuJoCo 3.
+``uv pip check`` then reports that MyoSuite requires ``mujoco<4``; that is expected. Do not switch between MuJoCo 3
+and 4 in place with ``pip``: it leaves a broken or mixed installation.
 
-The ``mjlab`` and ``mjx`` extras keep MuJoCo 3; for mjlab on MuJoCo 4.2, see *GPU training* below.
+The ``mjlab`` and ``mjx`` extras need MuJoCo 3; for mjlab on MuJoCo 4.2, see *GPU training* below.
 MuJoCo 4 moves some muscle paths and contacts, so several envs do not replay their MuJoCo 3 trajectories and
 some baselines score differently; see *Compatibility notes for MuJoCo 4* in ``docs/baseline_checkpoints.md``.
 CI runs the CPU tests on 4.2.0 after each merge to ``dev`` and for releases.
@@ -104,12 +96,13 @@ extra (Python 3.11 or newer):
 
 .. code-block:: bash
 
-   uv pip install -e ".[rl]"
+   echo "mujoco==4.2.0" > mujoco4.txt
+   uv pip install -e ".[rl]" --override mujoco4.txt
    uv pip install --torch-backend=auto "mujoco==4.2.0" \
      "mjlab @ git+https://github.com/mujocolab/mjlab@ee7df0329cac999e9dec69415ee2346151fc9be9"
 
-The published GPU policies were trained on MuJoCo 3. ``uv pip check`` reports the newer ``mjviser`` that this
-mjlab needs; that is expected.
+The published GPU policies were trained on MuJoCo 3. ``uv pip check`` reports MuJoCo 4 and the
+newer ``mjviser`` that this mjlab needs; that is expected.
 
 Musculoskeletal models ship in the ``myo-sim`` pip package; the few MPL, YCB and
 furniture assets MyoSuite uses are bundled in the package. No git submodule checkout is required.

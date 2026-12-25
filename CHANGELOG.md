@@ -515,12 +515,10 @@ Changes since **v3.1.0** (2026-11-11).
 
 ### Dependencies
 
-* **MuJoCo 4.0 to 4.2 are allowed for the CPU backend ([#972]).** Python 3.10, the `mjx` extra and
-  released mjlab versions stay on MuJoCo 3; mjlab on MuJoCo 4.2 works with a pinned development commit (see the
-  install guide). A plain install on Python 3.11 or newer now resolves MuJoCo 4; add `"mujoco<4"` to stay on
-  MuJoCo 3. Upgrading MuJoCo 3 to 4 in place with `pip` breaks it; use a fresh environment or see the install guide. Some shoulder and elbow muscle paths differ in rare postures, and contact-rich episodes (rough terrain,
-  hand and object) drift, so several envs do not replay their MuJoCo 3 trajectories; see *Compatibility notes for
-  MuJoCo 4* in `docs/baseline_checkpoints.md`.
+* **Experimental: the CPU backend runs on MuJoCo 4.0 to 4.2 ([#972]).** MuJoCo 3 stays the default; MuJoCo 4 needs an
+  override (Python 3.11 or newer, see the install guide). mjlab on MuJoCo 4.2 works with a pinned development commit.
+  Several envs do not replay their MuJoCo 3 trajectories on MuJoCo 4, because some muscle paths and contacts differ; see
+  *Compatibility notes for MuJoCo 4* in `docs/baseline_checkpoints.md`.
 * **`myo-sim` 0.3.0 (was 0.2.5).** Body masses and muscle parameters are unchanged, and the CPU envs give the same
   observations up to rounding, so published checkpoints and parity baselines stay valid. Default classes of left arms and
   hands now end in `_l`; code that selects left-side elements by class needs the new names. See

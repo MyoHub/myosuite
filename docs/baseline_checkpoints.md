@@ -140,8 +140,9 @@ CPU `myoLegStandRandom-v0` (`LegReachEnvV0._generate_qpos`) now perturbs and cli
 
 ## Compatibility notes for MuJoCo 4
 
-MyoSuite allows MuJoCo 4.0 to 4.2 for the CPU backend (Python 3.11+), with `myo-sim` 0.3. Released
-mjlab versions and MJX stay on MuJoCo 3; mjlab on MuJoCo 4.2 needs a pinned development commit (see the install guide). Every checkpoint above was trained and measured on
+MyoSuite installs MuJoCo 3. Its CPU backend also runs on MuJoCo 4.0 to 4.2 (Python 3.11+) as an experimental, manual
+install, with `myo-sim` 0.3. Released mjlab versions and MJX need MuJoCo 3; mjlab on MuJoCo 4.2 needs a pinned
+development commit (see the install guide). Every checkpoint above was trained and measured on
 MuJoCo 3. Observation and action shapes and registration are unchanged. Checkpoints load as before, except those with a
 deployment manifest written on MuJoCo 3: `load_policy` refuses them unless you pass `allow_provenance_mismatch=True`. In all 224
 registered CPU envs (compared on 4.0.1 with `myo-sim` 0.2.5) the compiled models have the same sizes, options and geom contact settings (contype, conaffinity,
@@ -182,7 +183,7 @@ baseline set.
 
 ### Baselines on MuJoCo 4
 
-All published baselines were trained and are validated on MuJoCo 3.x. Only the ones below were evaluated on 4.0.1 and 4.1.0 (as in the table above, same results on both); the others, e.g. the directional, stand and torso checkpoints, were not.
+All published baselines were trained and are validated on MuJoCo 3.x. Only the ones below were evaluated on MuJoCo 4 (4.0.1 and 4.1.0 with the same results, unless a row names another version); the others, e.g. the directional, stand and torso checkpoints, were not.
 
 | Baseline | On MuJoCo 4 | Cause |
 | --- | --- | --- |
