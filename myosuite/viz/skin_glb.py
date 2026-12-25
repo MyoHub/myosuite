@@ -30,7 +30,7 @@ from typing import Any
 import mujoco
 import numpy as np
 
-from myosuite.viz.skin import Skin, SkinPose
+from myosuite.viz.skin import Skin, SkinPose, _rest
 
 # glTF is Y-up: MuJoCo (x, y, z) is glTF (x, z, -y).
 _TO_GLTF = np.array([[1, 0, 0], [0, 0, 1], [0, -1, 0]], np.float64)
@@ -38,24 +38,28 @@ _COMPONENTS = {5121: np.uint8, 5123: np.uint16, 5125: np.uint32, 5126: np.float3
 _WIDTH = {"SCALAR": 1, "VEC2": 2, "VEC3": 3, "VEC4": 4, "MAT4": 16}
 
 
-def _rest(model: mujoco.MjModel) -> mujoco.MjData:
-    data = mujoco.MjData(model)
-    data.qpos[:] = model.qpos0
-    mujoco.mj_forward(model, data)
-    return data
-
-
-def write_skin_glb(skin: Skin, model: mujoco.MjModel, path: Path | str) -> None:
+def write_skin_glb(
+    skin: Skin | SkinPose,
+    model: mujoco.MjModel,
+    path: Path | str,
+    *,
+    allow_approximate: bool = False,
+) -> None:
     """Write *skin* as a rigged ``.glb`` in *model*'s rest pose.
 
     Args:
-        skin: Parsed skin.
+        skin: Parsed skin, or a pose with explicit body scaling.
         model: Model whose bodies the skin bones are named after.
         path: Output ``.glb`` file.
+        allow_approximate: Allow a weighted common bind mesh when segment-local
+            offsets cannot be represented exactly; see :meth:`SkinPose.bake`.
 
     Raises:
-        ValueError: Some bone names are not bodies of *model*.
+        ValueError: Some bone names are not bodies of *model*, or the common
+            bind mesh cannot preserve the pose's offsets exactly.
     """
+    if isinstance(skin, SkinPose):
+        skin = skin.bake(model, allow_approximate=allow_approximate)
     pose = SkinPose.bind(skin, model)
     data = _rest(model)
     vert = pose.vertices(data).astype(np.float64)

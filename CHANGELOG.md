@@ -57,6 +57,7 @@ Changes since **v3.1.0** (2026-11-11).
 
 * **Computed muscle control** (`myosuite.biomechanics.computed_muscle_control`): `computed_muscle_control(model, qpos, qvel, qacc, dt)` (or `ComputedMuscleControl.reset` and `.step` per control step) finds the excitations that make a forward simulation track a motion (Thelen, Anderson & Delp 2003) with `StaticOptimizer` and its per-frame `min_activation`. Every step bounds each actuator by the activations its dynamics can reach, takes velocity-dependent forces (force-velocity, joint damping) at the velocity that delivers the desired acceleration over MuJoCo's Euler steps, inverts MuJoCo's own activation dynamics exactly (any `dyntype`, `tausmooth` included) and applies the reserves and residuals, as OpenSim does. For standing and walking the simulation has no contacts and the estimated ground reactions (`contact_forces=True`) are applied, as OpenSim applies measured ones. A 37-degree motion that the 2-dof elbow's muscles produced in simulation is tracked within 0.03 deg at 500 Hz control and 0.25 deg at 100 Hz; myoArm reaches at 100 Hz within 2.4 deg (RMS 0.19 deg); MyoLeg stands on its estimated ground reactions within 0.1 mm; retargeted KIT walks on MyoFullBody (354 muscles, 100 Hz, about 25 ms per step) within 1.5 mm at the root and 0.27 deg RMS at the joints (6-8 deg max), with the residuals that static optimization of the same clips already needs ([#644]).
 * **Inverse kinematics and marker retargeting:** `myosuite.physics.inverse_kinematics.solve_ik(model, targets)` (implemented in `myosuite.biomechanics.inverse_kinematics`) returns the `qpos` that places one or more sites at target positions and/or `wxyz` orientations on any `MjModel`. It iterates the differential IK of [mink](https://github.com/kevinzakka/mink), now a core dependency: each step is a quadratic program on MuJoCo's analytic Jacobians, applied with `mj_integratePos` (ball and free joints included). Hinge and slide joints stay within `jnt_range` and equality-coupled joints stay tied; a joint that follows another through a joint equality is set by its coupling, not its range, since MyoLeg's knee couplings leave their followers' ranges. `joints=` restricts which joints move, and unreachable targets raise `IKError` (`strict=False` returns the closest pose). It replaces `qpos_from_site_pose`, which still works but emits a `DeprecationWarning`. `myosuite.core.retargeting.retarget(model, markers)` fits a `.trc` or `.c3d` file (`.c3d` needs the new `capture` extra, `ezc3d`) or marker arrays frame by frame and returns a `MotionClip`; its new `metadata` field holds the per-frame marker error and sole height. Markers named like sites need no map, NaN samples are skipped, and a free-root clip is shifted so its sole touches the ground. Tutorial 3.2 uses `solve_ik` and shows mink's realtime IK, using mink's `daqp` QP backend alongside the MyoChallenge 2025 IK demos. New tutorial 3.7 retargets a two-link arm.
+* **Subject body scaling (`make_env(scales=...)` and `scale_model`, with the rules of `myo_sim`):** `myosuite.core.body_scaling.scale_spec` and `scale_model(spec, scales, *, total_mass=None)` delegate OpenSim Scale Tool geometry, muscle-length, and mass scaling to `myo_sim.scaling` (`MyoHub/myo_sim#149`), accepting body factors, OpenSim ScaleSet / `.osim` files, or per-body point correspondences. `make_env("myoLegWalk-v0", scales=..., total_mass=...)` (or `EnvConfig.task_kwargs`) builds the identical subject model on the CPU and on mjlab; other tasks raise an error. One factor for the whole body is the supported use; different factors per segment or axis are experimental. `write_manifest` records `scales`, `total_mass`, deployment model provenance, and a path-free model digest; `check_contract` compares them (`strict=True` rejects checkpoints for another body). Skin influences (`myosuite.viz.skin`, `skin_glb`) support segment-local anisotropic scaling ([#166], [#525]).
 * **Measured ground forces as generalized forces ([#1009]).** `myosuite.biomechanics.opensim_grf.opensim_grf_to_qfrc`
   turns the force plates of an OpenSim `ExternalLoads` file into `qfrc` along a motion, and `normalize_opensim_motion`
   reads the state paths that OpenSim 4 writes into `.sto` files. A loaded plate without a complete, finite point of
@@ -101,8 +102,6 @@ Changes since **v3.1.0** (2026-11-11).
 * **Standalone MuscleMimic policy runners refresh derived state after physics steps** (local and ONNX playback run a final `mj_forward`, as the CPU envs do). Integrated state and controls are unchanged; observations, tracking scores and rendered frames now describe the current state, so standalone playback scores can differ slightly ([#712]).
 * CPU `myoMimic-v0` steps share one tracking-feature computation between reward and observation within an unmodified step; outputs are unchanged ([#670]). Static optimization warm-starts same-size OSQP rebuilds from a previous solution that still satisfies the new problem ([#840]).
 * **Developer wiki moved into the Sphinx docs** as the Developer Guide (`docs/source/developer/`) ([#844]).
-* **`make_env` refuses a subject's `scales` and `total_mass` on every backend ([#1002]).** Envs whose constructor accepts
-  any keyword used to ignore them and build the nominal body.
 * **Table Tennis, Bimanual, ChaseTag and Soccer steps take less time on the CPU**, with bit-identical results: 20 %
   less for Table Tennis P1, 25 % for Bimanual, 13 % and 10 % for ChaseTag P1 and P2, and 5 % for Soccer P2 (median,
   random actions, one core). Iterating `data.contact` costs 0.1 ms however few contacts there are, because `mujoco`
@@ -524,6 +523,8 @@ Changes since **v3.1.0** (2026-11-11).
 * Cap `torch<2.16` in the `mjlab` extra: 2.16 removes `torch.jit.script`, which mjlab 1.6.1 uses ([#1096]).
 * Cap `mjviser<0.0.17` while the core pins `mujoco<4`, since `mjviser` 0.0.17 depends on `mujoco-core>=4` ([#746]).
 
+[#166]: https://github.com/MyoHub/myosuite/issues/166
+[#525]: https://github.com/MyoHub/myosuite/pull/525
 [#630]: https://github.com/MyoHub/myosuite/pull/630
 [#644]: https://github.com/MyoHub/myosuite/pull/644
 [#670]: https://github.com/MyoHub/myosuite/pull/670
@@ -588,7 +589,6 @@ Changes since **v3.1.0** (2026-11-11).
 [#974]: https://github.com/MyoHub/myosuite/pull/974
 [#981]: https://github.com/MyoHub/myosuite/pull/981
 [#1000]: https://github.com/MyoHub/myosuite/pull/1000
-[#1002]: https://github.com/MyoHub/myosuite/pull/1002
 [#1009]: https://github.com/MyoHub/myosuite/pull/1009
 [#1010]: https://github.com/MyoHub/myosuite/pull/1010
 [#1012]: https://github.com/MyoHub/myosuite/pull/1012
