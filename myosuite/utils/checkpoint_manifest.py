@@ -376,7 +376,7 @@ def check_contract(
                 "digest_algorithm": recorded.get("algorithm"),
                 "mujoco_version": recorded.get("mujoco_version"),
             }
-            if not _comparable(expected, digest):
+            if expected["model_digest"] is None:
                 expected = _env_digest(env_id)
         comparable = _comparable(expected, digest)
         if not comparable or digest["model_digest"] != expected["model_digest"]:
