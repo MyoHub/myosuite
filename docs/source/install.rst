@@ -78,7 +78,7 @@ This happens when you upgrade a MyoSuite installed with a MuJoCo older than 3.11
 The ``mjlab`` and ``mjx`` extras keep MuJoCo 3; for mjlab on MuJoCo 4.2, see *GPU training* below.
 MuJoCo 4 moves some muscle paths and contacts, so several envs do not replay their MuJoCo 3 trajectories and
 some baselines score differently; see *Compatibility notes for MuJoCo 4* in ``docs/baseline_checkpoints.md``.
-CI tests 4.2.0 (CPU and mjlab), and for releases also 4.0.1 (CPU).
+CI runs the CPU tests on 4.2.0 after each merge to ``dev`` and for releases.
 
 GPU training (mjlab)
 ~~~~~~~~~~~~~~~~~~~~
@@ -99,7 +99,7 @@ On a CUDA 12 driver, also install the CUDA 12 build of Warp from its
 ``pip install --force-reinstall --no-deps https://github.com/NVIDIA/warp/releases/download/v1.18.0/warp_lang-1.18.0+cu12-py3-none-manylinux_2_28_x86_64.whl``.
 
 **MuJoCo 4.2 (experimental).** Released mjlab versions need MuJoCo 3. mjlab's development version supports
-MuJoCo 4.2. Use this commit, which the MyoSuite tests run on, in a fresh environment without the ``mjlab``
+MuJoCo 4.2. Use this commit in a fresh environment without the ``mjlab``
 extra (Python 3.11 or newer):
 
 .. code-block:: bash

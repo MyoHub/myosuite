@@ -59,12 +59,8 @@ def test_ci_and_docs_default_to_python_311_and_test_311_to_315() -> None:
     if not (workflow.is_file() and docs_wf.is_file() and rtd.is_file()):
         pytest.skip("needs a source checkout")
     text = workflow.read_text(encoding="utf-8")
-    lines = [line.strip() for line in text.splitlines()]
-    pr_matrix, rest = (
-        next(line for line in lines if line.startswith(f"{name}='[{{"))
-        for name in ("pr", "rest")
-    )
-    full_matrix = pr_matrix + rest
+    include_line = next(line for line in text.splitlines() if "include:" in line)
+    pr_matrix, full_matrix = include_line.split("||", maxsplit=1)
     assert '"python-version":"3.11"' in pr_matrix
     assert '"python-version":"3.10"' not in pr_matrix
     # CI starts at 3.11; 3.13 is the newest mjlab line and 3.15 the newest Python.
