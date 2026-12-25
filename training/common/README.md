@@ -13,7 +13,7 @@ MyoSuite never imports this package, and this package never imports a method.
 | Module | Contents | Needs |
 | :--- | :--- | :--- |
 | `adapters.py` | `VecEnvAdapter`: `(num_envs, num_obs)` tensors over `myosuite.make_env` for `backend="cpu"` (sync or async) and `"mjlab"`; pre-reset `terminal_obs` (a separate tensor whenever an environment was reset), `time_outs = truncated & ~terminated`, `[-1, 1]` policy actions mapped onto each env's action bounds | `torch` |
-| `buffer.py` | `SimpleReplayBuffer` (per-env circular, n-step returns that stop at terminations and bootstrap time-outs from the true final observation) `bootstrap_discount` for their critic targets, and `EmpiricalNormalization` | `torch` |
+| `buffer.py` | `SimpleReplayBuffer` (per-env circular, n-step returns that stop at terminations and bootstrap time-outs from the true final observation), `bootstrap_discount` for their critic targets, and `EmpiricalNormalization` | `torch` |
 | `evaluation.py` | `evaluate_policy_cpu`: seeded deterministic CPU episodes, final-step and any-step success, `myoMimic-v0` clip tracking | — |
 | `artifacts.py` | `DeterministicPolicy`, `export_onnx_bundle` (normalizer and action bounds folded in, native checkpoint embedded, parity-checked), `write_run_manifests` | `torch`, `onnx` for export |
 | `training_state.py` | `optimizer_step` (gradient clipping, AMP scaler) and `save_training_state` / `load_training_state` for `--resume`, which refuses changed learning settings (`resume_settings`); the replay buffer is not saved | `torch` |
@@ -74,8 +74,9 @@ or set `MYOSUITE_ROOT`.
 
 ```bash
 # PPO reference arm for one task, backend and seed
+# (--backend cpu: --env-steps must be a multiple of PPO's 2048-step rollout)
 myosuite-training-bench ppo --backend cpu --env-id myoElbowPose1D6MRandom-v0 \
-    --seed 1 --env-steps 100000 --eval-every-steps 20000 --out-dir logs/bench
+    --seed 1 --env-steps 102400 --eval-every-steps 20480 --out-dir logs/bench
 # Markdown table over <out-dir>/<backend>/<env-id>/<method>_s<seed>/summary.json
 myosuite-training-bench table logs/bench
 ```
