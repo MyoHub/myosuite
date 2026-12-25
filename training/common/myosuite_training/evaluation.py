@@ -59,7 +59,8 @@ def evaluate_policy_cpu(
 
     Returns:
         ``mean_return``, ``final_solved_rate``, ``any_step_solved_rate`` and
-        ``mean_episode_length``, plus ``mimic_eval`` when clips were evaluated.
+        ``mean_episode_length``, plus ``mimic_eval`` when clips were evaluated (without
+        the episode time limit, so every clip runs to its end).
     """
     from myosuite.envs.myo.tasks.mimic.tracking.metrics import (
         evaluate as evaluate_mimic,
@@ -114,9 +115,21 @@ def evaluate_policy_cpu(
             "mean_episode_length": float(np.mean(lengths)) if lengths else 0.0,
         }
         if mimic_clips != 0 and env_id == "myoMimic-v0":
-            total_clips = len(env.unwrapped.motion.names)
-            n_clips = total_clips if mimic_clips < 0 else min(mimic_clips, total_clips)
-            report = evaluate_mimic(_clipped_act, env, clips=range(n_clips))
+            kwargs = dict(task_kwargs or {})
+            # The clip metrics' protocol has no time limit.
+            kwargs["overrides"] = {
+                **(kwargs.get("overrides") or {}),
+                "episode_length_s": None,
+            }
+            clip_env = make_eval_env(env_id, kwargs)
+            try:
+                total_clips = len(clip_env.unwrapped.motion.names)
+                n_clips = (
+                    total_clips if mimic_clips < 0 else min(mimic_clips, total_clips)
+                )
+                report = evaluate_mimic(_clipped_act, clip_env, clips=range(n_clips))
+            finally:
+                clip_env.close()
             out["mimic_eval"] = {
                 "n_clips": n_clips,
                 "total_clips": total_clips,
