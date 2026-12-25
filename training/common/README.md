@@ -13,7 +13,7 @@ MyoSuite never imports this package, and this package never imports a method.
 | Module | Contents | Needs |
 | :--- | :--- | :--- |
 | `adapters.py` | `VecEnvAdapter`: `(num_envs, num_obs)` tensors over `myosuite.make_env` for `backend="cpu"` (sync or async) and `"mjlab"`; pre-reset `terminal_obs` (a separate tensor whenever an environment was reset), `time_outs = truncated & ~terminated`, `[-1, 1]` policy actions mapped onto each env's action bounds | `torch` |
-| `buffer.py` | `SimpleReplayBuffer` (per-env circular, n-step returns that stop at terminations and bootstrap time-outs from the true final observation) and `EmpiricalNormalization` | `torch` |
+| `buffer.py` | `SimpleReplayBuffer` (per-env circular, n-step returns that stop at terminations and bootstrap time-outs from the true final observation) `bootstrap_discount` for their critic targets, and `EmpiricalNormalization` | `torch` |
 | `evaluation.py` | `evaluate_policy_cpu`: seeded deterministic CPU episodes, final-step and any-step success, `myoMimic-v0` clip tracking | — |
 | `artifacts.py` | `DeterministicPolicy`, `export_onnx_bundle` (normalizer and action bounds folded in, native checkpoint embedded, parity-checked), `write_run_manifests` | `torch`, `onnx` for export |
 | `training_state.py` | `optimizer_step` (gradient clipping, AMP scaler) and `save_training_state` / `load_training_state` for `--resume`, which refuses changed learning settings (`resume_settings`); the replay buffer is not saved | `torch` |
@@ -22,12 +22,10 @@ MyoSuite never imports this package, and this package never imports a method.
 
 `import myosuite_training` loads no torch; submodules are imported on first use.
 
-The adapter, buffer, evaluation and ONNX export were moved from the SAC trainer
-(`training/sac` on `feat/training-sac` at `c9b7a7a1`, not yet on `dev`) with their behaviour kept, plus these changes:
-`artifacts.py` takes any deterministic actor module, the `mjlab` adapter copies
-`terminal_obs` before resetting finished environments and requires mjlab>=1.6, and
-evaluation draws `myoMimic-v0` starts uniformly (`EVAL_TASK_KWARGS`), so they don't
-depend on the evaluated policy.
+The adapter copies `terminal_obs` before resetting finished `mjlab` environments and
+requires mjlab>=1.6, and `artifacts.py` takes any deterministic actor module.
+Evaluation seeds every episode, and a seeded reset fully determines it (also for the
+adaptive starts of `myoMimic-v0`), so starts don't depend on the evaluated policy.
 
 ## Attribution
 
@@ -37,7 +35,7 @@ Pieter Abbeel, *FastTD3: Simple, Fast, and Capable Reinforcement Learning for Hu
 Control*, 2025, [arXiv:2505.22642](https://arxiv.org/abs/2505.22642),
 [younggyoseo/FastTD3](https://github.com/younggyoseo/FastTD3)) and
 [LeanRL](https://github.com/pytorch-labs/LeanRL), both MIT. The file also keeps the
-FastDSAC copyright line it carried in the SAC trainer (Xue, Wang et al., *FastDSAC*,
+FastDSAC copyright line (Xue, Wang et al., *FastDSAC*,
 2026, [arXiv:2603.12612](https://arxiv.org/abs/2603.12612),
 [EIT-EAST-Lab/FastDSAC_official](https://github.com/EIT-EAST-Lab/FastDSAC_official),
 MIT). The full notices are in [`LICENSE`](LICENSE); everything else is MyoSuite code

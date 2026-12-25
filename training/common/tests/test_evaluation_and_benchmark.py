@@ -254,6 +254,17 @@ def test_ppo_cpu_rejects_budgets_sb3_would_round(tmp_path: Path) -> None:
 
 
 @pytest.mark.tier1
+def test_cpu_ppo_arm_rejects_more_than_one_env(tmp_path: Path) -> None:
+    from myosuite_training.benchmark import run_ppo_baseline
+
+    with pytest.raises(ValueError, match="num_envs=4"):
+        run_ppo_baseline(
+            ELBOW, "cpu", seed=1, env_steps=2048, run_dir=tmp_path / "run", num_envs=4
+        )
+    assert not (tmp_path / "run").exists()
+
+
+@pytest.mark.tier1
 def test_installed_myosuite_has_the_required_apis() -> None:
     pytest.importorskip("torch")
     from myosuite_training.artifacts import require_myosuite_apis
@@ -281,16 +292,46 @@ else:
 
 
 @pytest.mark.tier2
-def test_mimic_eval_starts_do_not_depend_on_the_policy() -> None:
-    """Evaluation turns off myoMimic-v0's adaptive, failure-driven start states."""
+def test_mimic_eval_starts_do_not_depend_on_the_policy(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A seeded reset of a used env starts like a fresh one, despite adaptive starts."""
+    from myosuite.envs.myo.tasks.mimic.tracking.models import compiled_body
+    from myosuite.envs.myo.tasks.mimic.tracking.motion import write_synthetic_clip
+
     from myosuite_training.evaluation import make_eval_env
 
-    env = make_eval_env("myoMimic-v0")
-    try:
-        assert env.unwrapped.task.reset.mode == "uniform"
-        assert env.unwrapped.task.reset.fail_reset == 0.0
-    finally:
+    root = tmp_path / "kit"
+    root.mkdir()
+    write_synthetic_clip(
+        root / "walk.npz", compiled_body("myofullbody"), 6.0, 1.0, 0.3, 0
+    )
+    (root / "kit_train.txt").write_text("walk.npz\n", encoding="utf-8")
+    monkeypatch.setenv("MYOSUITE_KIT_ROOT", str(root))
+    monkeypatch.setattr(
+        "myosuite.envs.myo.tasks.mimic.tracking.kit_split",
+        lambda _split: root / "kit_train.txt",
+    )
+    seeds = range(10_001, 10_013)
+    fresh = []
+    for seed in seeds:
+        env = make_eval_env("myoMimic-v0")
+        fresh.append(env.reset(seed=seed)[0])
         env.close()
+
+    used = make_eval_env("myoMimic-v0")
+    try:
+        for _ in range(4):  # unseeded episodes adapt the start distribution
+            used.reset()
+            done = False
+            while not done:
+                _, _, term, trunc, _ = used.step(np.ones(used.action_space.shape))
+                done = term or trunc
+        used.reset()
+        for seed, obs in zip(seeds, fresh, strict=True):
+            np.testing.assert_array_equal(used.reset(seed=seed)[0], obs)
+    finally:
+        used.close()
 
 
 @pytest.mark.tier1

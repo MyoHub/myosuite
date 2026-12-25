@@ -4,9 +4,7 @@
 # LICENSE file in the root directory of this source tree.
 """PPO reference runs and result tables for the four-task benchmark.
 
-The PPO runner is moved from ``training/sac/scripts/benchmark_ppo.py``
-(``feat/training-sac`` at c9b7a7a1). It builds the
-same PPO as ``scripts/train_sb3.py --algo ppo`` (CPU) and ``scripts/train_mjlab.py``
+The PPO runner builds the same PPO as ``scripts/train_sb3.py --algo ppo`` (CPU) and ``scripts/train_mjlab.py``
 with the registered runner (GPU) by loading those scripts from a MyoSuite checkout,
 and scores every checkpoint with :func:`evaluate_policy_cpu`.
 """
@@ -163,7 +161,6 @@ def _run_ppo_cpu(
     run_dir: Path,
     myosuite_root: Path | None,
 ) -> dict[str, Any]:
-    from stable_baselines3 import PPO
     from stable_baselines3.common.callbacks import BaseCallback
     from stable_baselines3.common.utils import set_random_seed
 
@@ -212,8 +209,7 @@ def _run_ppo_cpu(
             return True
 
     try:
-        # Same construction as scripts/train_sb3.py --algo ppo (default hyperparameters).
-        model = PPO("MlpPolicy", vec_env, seed=seed, verbose=0, device="cpu")
+        model = train_sb3.build_model("ppo", vec_env, seed=seed, device="cpu")
         if env_steps % model.n_steps:
             raise ValueError(
                 f"env_steps={env_steps} is not a multiple of PPO's rollout of "
@@ -486,7 +482,7 @@ def run_ppo_baseline(
         run_dir: Output folder; receives ``summary.json`` and checkpoints. On ``mjlab``,
             earlier ``model_*.pt`` and TensorBoard files in it are deleted first; a
             non-empty folder not written by this function is refused.
-        num_envs: Parallel environments (``mjlab`` only; CPU PPO uses one).
+        num_envs: Parallel environments (``mjlab``; the CPU arm takes only 1).
         eval_every_steps: Learning-curve evaluation period in environment steps (``0``: final only).
         eval_episodes: Episodes per evaluation.
         mimic_clips: Clips for the final ``myoMimic-v0`` tracking evaluation.
@@ -499,6 +495,11 @@ def run_ppo_baseline(
 
     if backend not in ("cpu", "mjlab"):
         raise ValueError(f"Unsupported backend {backend!r}; expected 'cpu' or 'mjlab'")
+    if backend == "cpu" and num_envs != 1:
+        raise ValueError(
+            "CPU PPO trains on one environment, as scripts/train_sb3.py does by "
+            f"default; got num_envs={num_envs}."
+        )
     require_myosuite_apis(rsl_rl=backend == "mjlab")
     run_dir = Path(run_dir)
     run_dir.mkdir(parents=True, exist_ok=True)

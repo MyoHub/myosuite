@@ -13,6 +13,7 @@ torch = pytest.importorskip("torch")
 from myosuite_training.buffer import (  # noqa: E402
     EmpiricalNormalization,
     SimpleReplayBuffer,
+    bootstrap_discount,
 )
 
 
@@ -71,6 +72,29 @@ def test_nstep_returns_stop_at_episode_ends() -> None:
     assert seen[4] == (pytest.approx(5 + gamma * 6 + gamma**2 * 7), 3.0, 6.5, 0, 0)
     # Windows never start where they would run past the newest transition.
     assert max(seen) == 4
+
+
+@pytest.mark.tier1
+def test_bootstrap_discount_of_terminal_timeout_and_shortened_windows() -> None:
+    rb = SimpleReplayBuffer(
+        n_env=1, buffer_size=16, n_obs=1, n_act=1, n_steps=3, gamma=0.5
+    )
+    for step, (done, timeout) in enumerate(
+        [(0, 0), (1, 0), (0, 0), (1, 1), (0, 0), (0, 0), (0, 0)]
+    ):
+        _push(rb, step, done=done, timeout=timeout)
+    torch.manual_seed(0)
+    batch = rb.sample(batch_per_env=512)
+    bootstrap, discount = bootstrap_discount(batch["next"], 0.5)
+    got = {
+        int(obs): (float(b), float(d))
+        for obs, b, d in zip(batch["observations"][:, 0], bootstrap, discount)
+    }
+    assert got[0] == (0.0, 0.25)  # terminal, window cut to 2 steps
+    assert got[1] == (0.0, 0.5)  # terminal, 1 step
+    assert got[2] == (1.0, 0.25)  # time-out bootstraps, window cut to 2 steps
+    assert got[3] == (1.0, 0.5)  # time-out, 1 step
+    assert got[4] == (1.0, 0.125)  # full 3-step window
 
 
 @pytest.mark.tier1
