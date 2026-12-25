@@ -195,7 +195,8 @@ seeded CPU episodes with `myosuite_training.evaluation.evaluate_policy_cpu`. PPO
 Stable-Baselines3 PPO as `scripts/train_sb3.py --algo ppo` builds it (CPU) and RSL-RL with
 the registered `myo_ppo_runner_cfg` through `scripts/train_mjlab.py` (GPU).
 `myoChallengeRelocateP1-v0` and `myoFullBodyDirectional-v0` have no `mjlab` twin, so the
-GPU comparison covers `myoElbowPose1D6MRandom-v0` and `myoMimic-v0`.
+GPU comparison covers `myoElbowPose1D6MRandom-v0` and `myoMimic-v0`
+([agreed](https://github.com/MyoHub/myosuite/pull/971#issuecomment-8064042962)).
 
 **In one sentence:** with the same number of environment steps, TD3 tracks motions better
 than PPO (GPU `myoMimic-v0`: return 8.68 instead of 4.82, position error 128 instead of
