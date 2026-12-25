@@ -51,7 +51,7 @@ def test_hypersphere_dem_actor_zeta_and_unbounded_gaussian_critic() -> None:
     )
 
     torch.manual_seed(0)
-    hnorm = HypersphereNorm(16)
+    hnorm = HypersphereNorm()
     z = torch.randn(4, 16) * 9.0
     z_out = hnorm(z)
     rms = torch.sqrt(torch.mean(z_out * z_out, dim=-1)).numpy()

@@ -96,8 +96,9 @@ class SACConfig:
     compile: bool = False
     overlap: bool = True
     """Step the environments while the updates run in a second thread, on a second CUDA stream
-    (on by default; CUDA only, other devices step and update in turn). The updates then sample the buffer as it was before the step, so a transition
-    is first used one step later, and draw from their own seeded generator."""
+    (on by default; CUDA only, other devices step and update in turn). The updates then sample
+    the buffer as it was before the step, so a transition is first used one step later, and
+    draw from their own seeded generator."""
     eval_episodes: int = 4
     eval_every: int = 0
     eval_mimic_clips: int = 10  # -1 evaluates all clips in the motion library

@@ -24,9 +24,8 @@ def safe_tanh_log_det_jacobian(x: torch.Tensor) -> torch.Tensor:
 class HypersphereNorm(nn.Module):
     """RMS projection to the ``sqrt(d)``-sphere; ``nn.RMSNorm`` has no ONNX opset 17 export."""
 
-    def __init__(self, dim: int, eps: float = 1e-6) -> None:
+    def __init__(self, eps: float = 1e-6) -> None:
         super().__init__()
-        self.dim = int(dim)
         self.eps = float(eps)
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
@@ -166,7 +165,7 @@ class SACActor(nn.Module):
             nn.Linear(h1, h2, device=device),
             nn.ReLU(inplace=True),
             nn.Linear(h2, h3, device=device),
-            HypersphereNorm(h3),
+            HypersphereNorm(),
             nn.SiLU(),
         )
         self.fc_out = nn.Linear(h3, n_act * 3, device=device)  # mean, log std, DEM
@@ -308,7 +307,7 @@ class GaussianDistCritic(nn.Module):
         self.fc2 = _BatchedLinear(2, h1, h2, device=device)
         self.act2 = nn.ReLU(inplace=True)
         self.fc3 = _BatchedLinear(2, h2, h3, device=device)
-        self.post_norm = HypersphereNorm(h3)
+        self.post_norm = HypersphereNorm()
         self.act3 = nn.SiLU()
         self.fc_out = _BatchedLinear(2, h3, 2, device=device)
 
