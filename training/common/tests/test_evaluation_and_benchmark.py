@@ -16,7 +16,11 @@ from typing import Any
 import numpy as np
 import pytest
 
-from myosuite_training.benchmark import results_table, run_method_arm
+from myosuite_training.benchmark import (
+    results_table,
+    run_method_arm,
+    run_ppo_baseline,
+)
 from myosuite_training.evaluation import evaluate_policy_cpu, has_cpu_registration
 
 ELBOW = "myoElbowPose1D6MRandom-v0"
@@ -473,9 +477,20 @@ def test_method_arm_sets_the_protocol_and_passes_other_flags(
         (["--max-global-steps", "10"], "is set by the harness"),
         (["--max_global_steps", "10"], "is set by the harness"),
         (["--run-dir=x"], "is set by the harness"),
-        (["--num-envs", "3"], "must be a multiple"),
+        (["--num-envs", "3"], "must be a positive multiple"),
+        (["--env-steps", "0"], "must be a positive multiple"),
     ):
         with pytest.raises(SystemExit):
             run(*extra)
         assert message in capsys.readouterr().err
     assert len(seen) == 2
+
+
+@pytest.mark.tier1
+@pytest.mark.parametrize("backend", ["cpu", "mjlab"])
+def test_ppo_arm_refuses_an_empty_budget(tmp_path: Path, backend: str) -> None:
+    """Before anything of an earlier run is replaced."""
+    (tmp_path / "summary.json").write_text('{"method": "ppo"}')
+    with pytest.raises(ValueError, match="must be positive"):
+        run_ppo_baseline(ELBOW, backend, seed=1, env_steps=0, run_dir=tmp_path)
+    assert (tmp_path / "summary.json").read_text() == '{"method": "ppo"}'
