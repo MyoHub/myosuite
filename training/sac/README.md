@@ -248,7 +248,7 @@ myosuite-training-bench table logs/sac_bench
 
 > **Merge gates & artifact status (`training-guidelines.md`):**
 > 1. `myoChallengeRelocateP1-v0` and `myoFullBodyDirectional-v0` have no `mjlab` twin registered on `dev`, so GPU results cover the canonical tasks with registered `mjlab` twins plus 6 multi-DoF `mjlab` tasks (`39–354` muscles), while CPU training and evaluation cover all four canonical tasks ([agreed](https://github.com/MyoHub/myosuite/pull/973#issuecomment-8064043223)).
-> 2. Per [`AGENTS.md`](../../AGENTS.md) (*Model weights*), no `.pt` or `.onnx` weight files are committed to git. Checkpoints and evaluation logs require pinning to a `MyoHub` Hugging Face repository revision before final merge out of Draft.
+> 2. Per [`AGENTS.md`](../../AGENTS.md) (*Model weights*), no `.pt` or `.onnx` weight files are committed to git. The final SAC and PPO checkpoints of all 72 runs, with their settings and evaluation logs, are on Hugging Face at [`myohub/myosuite-training-benchmarks`](https://huggingface.co/myohub/myosuite-training-benchmarks/tree/d063972b9235ac5eb8004bd6270f7b9496d95a8b), revision `d063972b9235ac5eb8004bd6270f7b9496d95a8b` (tag `sac-ppo-2026-12`). Download one with `hf_hub_download("myohub/myosuite-training-benchmarks", "sac/mjlab/myoArmReachRandom-v0/s1/model_final.pt", revision="d063972b9235ac5eb8004bd6270f7b9496d95a8b")`.
 
 ## Tests
 
