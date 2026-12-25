@@ -542,3 +542,49 @@ def test_mjlab_run_with_overlapped_updates(tmp_path: Path, cuda_graph: bool) -> 
     assert summary["overlap"]
     assert summary["updates"] == 2 * 50
     assert np.isfinite(summary["last_qf_loss"])
+
+
+@pytest.mark.tier2
+def test_resume_writes_into_the_resumed_folder(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import myosuite_td3.train as td3_train
+
+    def config(**kwargs: object) -> td3_train.TD3Config:
+        kwargs.setdefault("max_global_steps", 4)
+        return td3_train.TD3Config(
+            num_envs=2,
+            batch_size=16,
+            learning_starts=2,
+            actor_hidden_dim=32,
+            critic_hidden_dim=32,
+            eval_episodes=0,
+            export_onnx=False,
+            **kwargs,
+        )
+
+    monkeypatch.chdir(tmp_path)
+    first, other = tmp_path / "first", tmp_path / "other"
+    td3_train.train_td3(config(run_dir=first))
+    for resume in (first, first / "training_state.pt"):
+        td3_train.train_td3(config(resume=resume))
+    assert not (tmp_path / "logs").exists()
+
+    # Another target folder: its old files go, but only once the state has loaded.
+    other.mkdir()
+    old = [other / "training_state.pt", other / "model_final.onnx"]
+    for path in old:
+        path.write_text("older run")
+    with pytest.raises(ValueError, match="gamma"):
+        td3_train.train_td3(config(run_dir=other, resume=first, gamma=0.5))
+    assert all(path.read_text() == "older run" for path in old)
+
+    def _boom(*_args: object, **_kwargs: object) -> None:
+        raise RuntimeError("env step failed")
+
+    monkeypatch.setattr(td3_train.VecEnvAdapter, "step", _boom)
+    with pytest.raises(RuntimeError, match="env step failed"):
+        td3_train.train_td3(config(run_dir=other, resume=first, max_global_steps=8))
+    assert not any(path.exists() for path in old)
+    assert (first / "training_state.pt").is_file()
+    assert (first / "model_final.pt").is_file()
