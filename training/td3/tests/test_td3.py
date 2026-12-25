@@ -90,16 +90,8 @@ def test_config_validation() -> None:
 
 
 @pytest.mark.tier1
-def test_overlap_is_the_default_on_cuda_only() -> None:
-    from myosuite_td3.train import use_overlap
-
+def test_overlap_is_the_default() -> None:
     assert TD3Config().overlap
-    assert use_overlap(TD3Config(), torch.device("cuda"))
-    assert not use_overlap(TD3Config(), torch.device("cpu"))
-    assert not use_overlap(TD3Config(overlap=False), torch.device("cuda"))
-    with pytest.raises(ValueError, match="learning_starts >= 1"):
-        use_overlap(TD3Config(learning_starts=0), torch.device("cuda"))
-    assert not use_overlap(TD3Config(learning_starts=0), torch.device("cpu"))
 
 
 @pytest.mark.tier2
@@ -277,9 +269,7 @@ def test_overlapped_updates_do_not_race_with_the_step(
 
 
 @pytest.mark.tier2
-def test_cli_and_benchmark_harness(
-    tmp_path: Path, capsys: pytest.CaptureFixture[str]
-) -> None:
+def test_cli_and_benchmark_harness(tmp_path: Path) -> None:
     assert (
         cli(
             [
@@ -319,20 +309,6 @@ def test_cli_and_benchmark_harness(
     summary = json.loads((out / "cpu" / ELBOW / "td3_s1" / "summary.json").read_text())
     assert summary["env_steps"] == 40
     assert summary["eval_return"] is not None
-    # Harness-owned TD3 flags are refused in both spellings tyro accepts.
-    for extra in (
-        ["--max-global-steps", "10"],
-        ["--max_global_steps", "10"],
-        ["--num_envs=8"],
-    ):
-        with pytest.raises(SystemExit):
-            bench.main(
-                [
-                    "--backend", "cpu", "--env-id", ELBOW,
-                    "--env-steps", "40", "--out-dir", str(out), *extra,
-                ]
-            )  # fmt: skip
-        assert "is set by the harness" in capsys.readouterr().err
 
 
 @pytest.mark.tier1

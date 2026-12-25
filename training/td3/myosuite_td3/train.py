@@ -41,7 +41,7 @@ from myosuite_training.buffer import (
     bootstrap_discount,
 )
 from myosuite_training.evaluation import evaluate_policy_cpu, has_cpu_registration
-from myosuite_training.overlap import OverlappedUpdates
+from myosuite_training.overlap import OverlappedUpdates, use_overlap
 from myosuite_training.training_state import (
     load_training_state,
     optimizer_step,
@@ -249,19 +249,6 @@ def use_cuda_graph(cfg: TD3Config, device: torch.device) -> bool:
     return True
 
 
-def use_overlap(cfg: TD3Config, device: torch.device) -> bool:
-    """Whether the updates run while the environments step (``cfg.overlap``, CUDA only).
-
-    Raises:
-        ValueError: If overlap would run with ``learning_starts < 1``.
-    """
-    if not cfg.overlap or device.type != "cuda":
-        return False
-    if cfg.learning_starts < 1:
-        raise ValueError("overlap needs learning_starts >= 1 (or --no-overlap)")
-    return True
-
-
 def train_td3(cfg: TD3Config) -> dict[str, Any]:
     """Train TD3 and write ``model_final.pt``, ``summary.json``, manifests and an ONNX bundle.
 
@@ -289,7 +276,7 @@ def train_td3(cfg: TD3Config) -> dict[str, Any]:
     if cfg.export_onnx:
         check_onnx_export_deps("pip install 'myosuite-td3[onnx]'")
     device = resolve_device(cfg.device, cfg.backend)
-    overlapped = use_overlap(cfg, device)
+    overlapped = use_overlap(cfg.overlap, cfg.learning_starts, device)
     if device.type == "cuda":
         torch.empty(0, device=device)  # initialise the CUDA context first
         torch.cuda.reset_peak_memory_stats(device)
