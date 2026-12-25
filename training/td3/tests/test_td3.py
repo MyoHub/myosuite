@@ -17,7 +17,14 @@ import torch
 
 from myosuite_td3.networks import Actor, Critic
 from myosuite_td3.reward import RewardNormalizer
-from myosuite_td3.train import TD3Config, cli, train_td3, use_cuda_graph
+from myosuite_td3.train import (
+    TD3Config,
+    cli,
+    critic_target,
+    train_td3,
+    use_cuda_graph,
+)
+from myosuite_training.buffer import bootstrap_discount
 
 ELBOW = "myoElbowPose1D6MRandom-v0"
 
@@ -340,6 +347,41 @@ def test_projection_keeps_mass_at_the_support_edges() -> None:
     )
     torch.testing.assert_close(q1.sum(dim=1), torch.ones(2))
     torch.testing.assert_close(critic.get_value(q1), torch.tensor([10.0, -10.0]))
+
+
+@pytest.mark.tier1
+@pytest.mark.parametrize(
+    ("done", "timeout", "n_steps", "expected"),
+    [
+        (1, 0, 3, 1.0),  # terminal: the reward alone
+        (1, 1, 3, 1.0 + 0.5**3 * 2.0),  # time-out: bootstraps
+        (0, 0, 2, 1.0 + 0.5**2 * 2.0),  # window shortened to 2 steps
+    ],
+)
+def test_critic_target(done: int, timeout: int, n_steps: int, expected: float) -> None:
+    """Next values of 2 and 4: the target takes the smaller critic."""
+    critic = Critic(
+        n_obs=2, n_act=1, num_atoms=101, v_min=-10.0, v_max=10.0, hidden_dim=16
+    )
+    with torch.no_grad():
+        for net, value in ((critic.qnet1, 4.0), (critic.qnet2, 2.0)):
+            net.net[-1].weight.zero_()
+            net.net[-1].bias.fill_(-100.0)
+            net.net[-1].bias[int(round((value + 10.0) / 0.2))] = 100.0
+    batch = {
+        "dones": torch.tensor([done]),
+        "truncations": torch.tensor([timeout]),
+        "effective_n_steps": torch.tensor([float(n_steps)]),
+    }
+    target = critic_target(
+        critic,
+        torch.zeros(1, 2),
+        torch.zeros(1, 1),
+        torch.tensor([1.0]),
+        *bootstrap_discount(batch, 0.5),
+    )
+    torch.testing.assert_close(target.sum(dim=1), torch.ones(1))
+    torch.testing.assert_close(critic.get_value(target), torch.tensor([expected]))
 
 
 def test_rejected_request_keeps_the_previous_summary(tmp_path: Path) -> None:

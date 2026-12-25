@@ -35,7 +35,11 @@ from myosuite_training.artifacts import (
     write_run_manifests,
 )
 from myosuite_training.benchmark import claim_summary, peak_rss_mb
-from myosuite_training.buffer import EmpiricalNormalization, SimpleReplayBuffer
+from myosuite_training.buffer import (
+    EmpiricalNormalization,
+    SimpleReplayBuffer,
+    bootstrap_discount,
+)
 from myosuite_training.evaluation import evaluate_policy_cpu, has_cpu_registration
 from myosuite_training.overlap import OverlappedUpdates
 from myosuite_training.training_state import (
@@ -206,6 +210,32 @@ def evaluate_actor(
     finally:
         if was_training:
             actor.train()
+
+
+def critic_target(
+    qnet_target: Critic,
+    next_obs: torch.Tensor,
+    next_act: torch.Tensor,
+    rewards: torch.Tensor,
+    bootstrap: torch.Tensor,
+    discount: torch.Tensor,
+) -> torch.Tensor:
+    """Target distribution of both critics: the projection with the smaller mean.
+
+    Args:
+        qnet_target: Target critic.
+        next_obs: Observations after the return window.
+        next_act: Smoothed actions there.
+        rewards: n-step rewards of the window.
+        bootstrap: 0 after a termination, else 1.
+        discount: ``gamma`` to the power of the window length.
+
+    Returns:
+        Atom probabilities ``(batch, num_atoms)``.
+    """
+    q1, q2 = qnet_target.projection(next_obs, next_act, rewards, bootstrap, discount)
+    smaller = qnet_target.get_value(q1) < qnet_target.get_value(q2)
+    return torch.where(smaller.unsqueeze(1), q1, q2)
 
 
 def use_cuda_graph(cfg: TD3Config, device: torch.device) -> bool:
@@ -391,18 +421,18 @@ def train_td3(cfg: TD3Config) -> dict[str, Any]:
                     # Target policy smoothing; as in FastTD3 the online actor proposes
                     # next actions (no target actor).
                     next_act = (actor(next_obs_b) + noise).clamp(-1.0, 1.0)
-                    q1_proj, q2_proj = qnet_target.projection(
-                        next_obs_b, next_act, rewards_b, bootstrap, discount
-                    )
-                    q1_val = qnet_target.get_value(q1_proj)
-                    q2_val = qnet_target.get_value(q2_proj)
-                    q1_proj = q2_proj = torch.where(
-                        (q1_val < q2_val).unsqueeze(1), q1_proj, q2_proj
+                    target = critic_target(
+                        qnet_target,
+                        next_obs_b,
+                        next_act,
+                        rewards_b,
+                        bootstrap,
+                        discount,
                     )
                 qf1, qf2 = qnet(obs_b, act_b)
                 qf_loss = (
-                    -(q1_proj * F.log_softmax(qf1.float(), dim=1)).sum(dim=1).mean()
-                    - (q2_proj * F.log_softmax(qf2.float(), dim=1)).sum(dim=1).mean()
+                    -(target * F.log_softmax(qf1.float(), dim=1)).sum(dim=1).mean()
+                    - (target * F.log_softmax(qf2.float(), dim=1)).sum(dim=1).mean()
                 )
             q_mean = qnet.get_value(F.softmax(qf1.detach().float(), dim=1)).mean()
             return qf_loss, q_mean
@@ -425,17 +455,15 @@ def train_td3(cfg: TD3Config) -> dict[str, Any]:
 
         def prepare(batch: dict[str, Any]) -> dict[str, torch.Tensor]:
             act_b = batch["actions"]
-            dones = batch["next"]["dones"].bool()
-            truncations = batch["next"]["truncations"].bool()
+            bootstrap, discount = bootstrap_discount(batch["next"], gamma)
             noise = torch.randn(act_b.shape, device=device, generator=update_rng)
             return {
                 "obs": batch["observations"],
                 "act": act_b,
                 "rewards": batch["next"]["rewards"],
                 "next_obs": batch["next"]["observations"],
-                # Time-outs bootstrap from the true final observation; terminations do not.
-                "bootstrap": (truncations | ~dones).float(),
-                "discount": gamma ** batch["next"]["effective_n_steps"],
+                "bootstrap": bootstrap,
+                "discount": discount,
                 "noise": (noise * cfg.policy_noise).clamp(
                     -cfg.noise_clip, cfg.noise_clip
                 ),
