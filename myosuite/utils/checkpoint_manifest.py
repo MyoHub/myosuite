@@ -378,8 +378,8 @@ def check_contract(
             }
             if not _comparable(expected, digest):
                 expected = _env_digest(env_id)
-        same = digest["model_digest"] == expected["model_digest"]
-        if not same:
+        comparable = _comparable(expected, digest)
+        if not comparable or digest["model_digest"] != expected["model_digest"]:
             if subject is not None:
                 subject = {**subject, **digest}
             body = _body(trained) if manifest else "no recorded body (nominal assumed)"
@@ -388,7 +388,7 @@ def check_contract(
                 f"env is built for {_body(subject)}: the bodies differ, so the policy "
                 "may not work."
             )
-            if not _comparable(expected, digest):
+            if not comparable:
                 message = (
                     f"The body of the checkpoint for {env_id} was recorded with MuJoCo "
                     f"{expected.get('mujoco_version')} and cannot be compared on "

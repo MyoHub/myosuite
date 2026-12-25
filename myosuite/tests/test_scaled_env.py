@@ -269,11 +269,16 @@ def test_a_feature_of_the_nominal_checkpoint_counts(tmp_path: Path) -> None:
             check_contract(ENV_ID, tmp_path, env=env, strict=True)
 
 
-def test_a_body_from_another_mujoco_version_is_not_accepted(tmp_path: Path) -> None:
+@pytest.mark.parametrize("same_digest", [False, True])
+def test_a_body_from_another_mujoco_version_is_not_accepted(
+    tmp_path: Path, same_digest: bool
+) -> None:
     write_manifest(tmp_path, ENV_ID, scales=SCALES)
     path = tmp_path / "manifest.json"
     manifest = read_manifest(tmp_path)
-    manifest["subject"].update(model_digest="0" * 64, mujoco_version="3.0.0")
+    manifest["subject"]["mujoco_version"] = "3.0.0"
+    if not same_digest:
+        manifest["subject"]["model_digest"] = "0" * 64
     path.write_text(json.dumps(manifest))
     with pytest.raises(ValueError, match="recorded with MuJoCo 3.0.0"):
         check_contract(ENV_ID, tmp_path, scales=SCALES, strict=True)
