@@ -422,6 +422,42 @@ def test_failed_rerun_leaves_no_stale_summary(
 
 
 @pytest.mark.tier2
+def test_zero_eval_episodes_still_scores_mimic_clips(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from myosuite.envs.myo.tasks.mimic.tracking.models import compiled_body
+    from myosuite.envs.myo.tasks.mimic.tracking.motion import write_synthetic_clip
+
+    write_synthetic_clip(
+        tmp_path / "walk.npz", compiled_body("myofullbody"), 1.5, 1.0, 0.3, 0
+    )
+    (tmp_path / "kit_train.txt").write_text("walk.npz\n", encoding="utf-8")
+    monkeypatch.setenv("MYOSUITE_KIT_ROOT", str(tmp_path))
+    monkeypatch.setattr(
+        "myosuite.envs.myo.tasks.mimic.tracking.kit_split",
+        lambda _split: tmp_path / "kit_train.txt",
+    )
+    summary = train_td3(
+        TD3Config(
+            env_id="myoMimic-v0",
+            run_dir=tmp_path / "run",
+            num_envs=1,
+            max_global_steps=4,
+            batch_size=2,
+            learning_starts=2,
+            actor_hidden_dim=32,
+            critic_hidden_dim=32,
+            eval_episodes=0,
+            eval_mimic_clips=1,
+            log_every=0,
+            export_onnx=False,
+        )
+    )
+    assert summary["mimic_eval"]["n_clips"] == 1
+    assert summary["eval_return"] is None and summary["learning_curve"] == []
+
+
+@pytest.mark.tier2
 def test_resume_continues_the_run_and_the_wall_cap_stops_it(tmp_path: Path) -> None:
     from myosuite_td3.train import TD3Config, train_td3
 
