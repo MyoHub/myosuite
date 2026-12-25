@@ -840,9 +840,11 @@ def train_td3(cfg: TD3Config) -> dict[str, Any]:
         )
         return summary
     finally:
-        if overlap is not None:
-            overlap.close()
-        envs.close()
+        try:
+            if overlap is not None:
+                overlap.close()  # raises the error of a failed update
+        finally:
+            envs.close()
 
 
 def cli(argv: list[str] | None = None) -> int:
