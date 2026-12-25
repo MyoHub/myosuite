@@ -26,7 +26,7 @@ from myosuite_td3.graphs import UpdateGraphs
 from myosuite_td3.mirror import MirrorMap, mirror_batch
 from myosuite_td3.networks import Actor, Critic, SymmetricActor
 from myosuite_td3.reward import RewardNormalizer
-from myosuite_training.adapters import VecEnvAdapter, resolve_device, scale_unit_actions
+from myosuite_training.adapters import VecEnvAdapter, resolve_device
 from myosuite_training.artifacts import (
     DeterministicPolicy,
     require_myosuite_apis,
@@ -190,29 +190,22 @@ def evaluate_actor(
     Returns:
         The evaluation metrics.
     """
-    was_training = actor.training
-    actor.eval()
-    act_lo = action_low.to(device=device, dtype=torch.float32)
-    act_hi = action_high.to(device=device, dtype=torch.float32)
+    # The same module as the ONNX export, so the scored policy is the exported one.
+    policy = DeterministicPolicy(actor, obs_normalizer, action_low, action_high)
+    policy.to(device)
 
     def _act_fn(obs_np: np.ndarray) -> np.ndarray:
-        obs_t = torch.as_tensor(obs_np, dtype=torch.float32, device=device).unsqueeze(0)
-        if obs_normalizer is not None:
-            obs_t = obs_normalizer(obs_t, update=False)
-        return scale_unit_actions(actor(obs_t), act_lo, act_hi)[0].cpu().numpy()
+        obs_t = torch.as_tensor(obs_np, dtype=torch.float32, device=device)
+        return policy(obs_t.unsqueeze(0))[0].cpu().numpy()
 
-    try:
-        return evaluate_policy_cpu(
-            env_id,
-            _act_fn,
-            episodes=episodes,
-            seed=seed,
-            mimic_clips=mimic_clips,
-            task_kwargs=task_kwargs,
-        )
-    finally:
-        if was_training:
-            actor.train()
+    return evaluate_policy_cpu(
+        env_id,
+        _act_fn,
+        episodes=episodes,
+        seed=seed,
+        mimic_clips=mimic_clips,
+        task_kwargs=task_kwargs,
+    )
 
 
 def critic_target(
