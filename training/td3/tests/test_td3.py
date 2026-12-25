@@ -411,9 +411,11 @@ def test_failed_rerun_leaves_no_stale_summary(
 
     monkeypatch.setattr(td3_train.VecEnvAdapter, "step", _boom)
     (tmp_path / "summary.json").write_text('{"method": "td3"}')
+    (tmp_path / "training_state.pt").write_text("older run")
     with pytest.raises(RuntimeError, match="env step failed"):
         td3_train.train_td3(td3_train.TD3Config(run_dir=tmp_path, export_onnx=False))
     assert not (tmp_path / "summary.json").exists()
+    assert not (tmp_path / "training_state.pt").exists()
 
     (tmp_path / "summary.json").write_text('{"method": "ppo"}')
     with pytest.raises(FileExistsError):
