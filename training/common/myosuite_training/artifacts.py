@@ -11,6 +11,7 @@ package.
 from __future__ import annotations
 
 import copy
+import dataclasses
 import importlib
 import importlib.util
 import inspect
@@ -208,8 +209,15 @@ def export_onnx_bundle(
     return output_path.resolve()
 
 
+def _type_name(value: Any) -> str:
+    """Stand-in for a value JSON cannot hold; its ``str`` may contain a local path."""
+    return type(value).__name__
+
+
 def _without_folders(value: Any) -> Any:
-    """``value`` with every local file path in it reduced to the file name."""
+    """``value`` as JSON data, with every local file path in it reduced to the file name."""
+    if dataclasses.is_dataclass(value) and not isinstance(value, type):
+        value = dataclasses.asdict(value)
     if isinstance(value, dict):
         return {k: _without_folders(v) for k, v in value.items()}
     if isinstance(value, (list, tuple)):
@@ -274,7 +282,7 @@ def write_run_manifests(
         if k not in ("scales", "total_mass")
     }
     note = (
-        f"Trained with task arguments {json.dumps(_without_folders(noted), default=str)}."
+        f"Trained with task arguments {json.dumps(_without_folders(noted), default=_type_name)}."
         if noted
         else None
     )

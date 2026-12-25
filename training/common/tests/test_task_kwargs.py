@@ -7,6 +7,7 @@
 from __future__ import annotations
 
 import json
+from dataclasses import dataclass
 from pathlib import Path
 
 import pytest
@@ -94,6 +95,19 @@ def test_scale_file_is_recorded_without_its_path(tmp_path: Path) -> None:
     assert '"frame_skip": 5' in json.loads(text)["note"]
 
 
+@dataclass
+class _Motion:
+    clips: str
+
+
+class _Opaque:
+    def __init__(self, path: str) -> None:
+        self.path = path
+
+    def __repr__(self) -> str:
+        return self.path
+
+
 @pytest.mark.tier1
 def test_paths_in_task_arguments_are_noted_by_name(tmp_path: Path) -> None:
     pytest.importorskip("torch")
@@ -105,6 +119,8 @@ def test_paths_in_task_arguments_are_noted_by_name(tmp_path: Path) -> None:
         "motion.root": "~/private_folder/clips",
         "motion.split": "train/walk",
         "scale": 0.5,
+        "motion": _Motion(clips=str(clip)),
+        "object": _Opaque(str(clip)),
     }
     path = write_run_manifests(
         tmp_path,
@@ -125,4 +141,6 @@ def test_paths_in_task_arguments_are_noted_by_name(tmp_path: Path) -> None:
         "motion.root": "clips",
         "motion.split": "train/walk",
         "scale": 0.5,
+        "motion": {"clips": "walk.npz"},
+        "object": "_Opaque",
     }
