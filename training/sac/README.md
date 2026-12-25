@@ -51,7 +51,7 @@ python -m myosuite.utils.export_onnx verify --onnx logs/sac/myoHandReachRandom-v
 | `--max-grad-norm 5.0` | clips the critic and actor gradient norms (off by default) |
 | `--max-wall-minutes 30` | stops training after this wall time, then evaluates and exports; `summary.json` records the steps done and `stopped_by_wall` |
 | `--checkpoint-every 1000` | writes `training_state.pt` every 1000 vector steps (always at the end) |
-| `--resume RUN_DIR` | continues from that file; `--max-global-steps` is the total budget |
+| `--resume RUN_DIR` | continues from that file, in its folder unless `--run-dir` is given; `--max-global-steps` is the total budget |
 
 `training_state.pt` holds networks, optimizers, normalizers and random states, but not the
 replay buffer: a resumed run starts new episodes and refills the buffer for

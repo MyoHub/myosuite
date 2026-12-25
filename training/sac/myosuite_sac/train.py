@@ -29,6 +29,7 @@ from myosuite_training.training_state import (
     load_training_state,
     optimizer_step,
     remove_stale_outputs,
+    resume_run_dir,
     resume_settings,
     save_training_state,
 )
@@ -111,7 +112,8 @@ class SACConfig:
     """Write ``training_state.pt`` every this many vector steps (it is always written at the end)."""
     resume: Path | None = None
     """``training_state.pt`` (or its run folder) to continue from. ``max_global_steps`` stays
-    the total budget. The replay buffer is not saved and refills over ``learning_starts`` steps."""
+    the total budget. The replay buffer is not saved and refills over ``learning_starts`` steps.
+    Without ``run_dir``, the run writes into the resumed folder."""
 
 
 class DeterministicActor(nn.Module):
@@ -242,11 +244,12 @@ def train_sac(cfg: SACConfig) -> dict[str, Any]:
     if resolved_num_updates < 1:
         raise ValueError(f"Expected num_updates >= 1, got {resolved_num_updates}")
 
-    run_dir = (
-        Path(cfg.run_dir)
-        if cfg.run_dir is not None
-        else Path("logs/sac") / f"{cfg.env_id}_{cfg.backend}_s{cfg.seed}"
-    )
+    if cfg.run_dir is not None:
+        run_dir = Path(cfg.run_dir)
+    elif cfg.resume is not None:
+        run_dir = resume_run_dir(cfg.resume)
+    else:
+        run_dir = Path("logs/sac") / f"{cfg.env_id}_{cfg.backend}_s{cfg.seed}"
     require_myosuite_apis()
     run_dir.mkdir(parents=True, exist_ok=True)
     claim_summary(run_dir, "sac", remove=False)

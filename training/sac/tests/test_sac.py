@@ -741,3 +741,49 @@ def test_resume_continues_the_run_and_the_wall_cap_stops_it(tmp_path: Path) -> N
     train_sac(config(5, lr_end_factor=0.1))
     with pytest.raises(ValueError, match="max_global_steps: 5 -> 10"):
         train_sac(config(10, resume=tmp_path, lr_end_factor=0.1))
+
+
+@pytest.mark.tier2
+def test_resume_writes_into_the_resumed_folder(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import myosuite_sac.train as sac_train
+
+    def config(**kwargs: object) -> sac_train.SACConfig:
+        kwargs.setdefault("max_global_steps", 4)
+        return sac_train.SACConfig(
+            num_envs=2,
+            batch_size=16,
+            learning_starts=2,
+            actor_hidden_dim=32,
+            critic_hidden_dim=32,
+            eval_episodes=0,
+            export_onnx=False,
+            **kwargs,
+        )
+
+    monkeypatch.chdir(tmp_path)
+    first, other = tmp_path / "first", tmp_path / "other"
+    sac_train.train_sac(config(run_dir=first))
+    for resume in (first, first / "training_state.pt"):
+        sac_train.train_sac(config(resume=resume))
+    assert not (tmp_path / "logs").exists()
+
+    # Another target folder: its old files go, but only once the state has loaded.
+    other.mkdir()
+    old = [other / "training_state.pt", other / "model_final.onnx"]
+    for path in old:
+        path.write_text("older run")
+    with pytest.raises(ValueError, match="gamma"):
+        sac_train.train_sac(config(run_dir=other, resume=first, gamma=0.5))
+    assert all(path.read_text() == "older run" for path in old)
+
+    def _boom(*_args: object, **_kwargs: object) -> None:
+        raise RuntimeError("env step failed")
+
+    monkeypatch.setattr(sac_train.VecEnvAdapter, "step", _boom)
+    with pytest.raises(RuntimeError, match="env step failed"):
+        sac_train.train_sac(config(run_dir=other, resume=first, max_global_steps=8))
+    assert not any(path.exists() for path in old)
+    assert (first / "training_state.pt").is_file()
+    assert (first / "model_final.pt").is_file()
