@@ -15,9 +15,10 @@ import importlib
 import importlib.util
 import inspect
 import json
+import os
 import shutil
 import tempfile
-from pathlib import Path
+from pathlib import Path, PurePosixPath, PureWindowsPath
 from typing import Any
 
 import torch
@@ -207,6 +208,24 @@ def export_onnx_bundle(
     return output_path.resolve()
 
 
+def _without_folders(value: Any) -> Any:
+    """``value`` with every local file path in it reduced to the file name."""
+    if isinstance(value, dict):
+        return {k: _without_folders(v) for k, v in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [_without_folders(v) for v in value]
+    if isinstance(value, os.PathLike):
+        return Path(value).name
+    if isinstance(value, str) and (
+        value.startswith("~")
+        or PurePosixPath(value).is_absolute()
+        or PureWindowsPath(value).is_absolute()
+        or (Path(value).name != value and os.path.exists(value))
+    ):
+        return PureWindowsPath(value).name  # splits at both kinds of slashes
+    return value
+
+
 def write_run_manifests(
     run_dir: Path,
     env_id: str,
@@ -238,7 +257,7 @@ def write_run_manifests(
         step_dt: Control period of the ``mjlab`` env, used without a CPU registration.
         task_kwargs: Task arguments the policy was trained with; the CPU contract is
             read from the environment built with them, and the manifest's note names them
-            (except the body scaling, which the manifest records itself).
+            (file paths by their name only; body scaling is recorded by the manifest itself).
 
     Returns:
         Path of the written ``manifest.json``.
@@ -255,7 +274,7 @@ def write_run_manifests(
         if k not in ("scales", "total_mass")
     }
     note = (
-        f"Trained with task arguments {json.dumps(noted, default=str)}."
+        f"Trained with task arguments {json.dumps(_without_folders(noted), default=str)}."
         if noted
         else None
     )

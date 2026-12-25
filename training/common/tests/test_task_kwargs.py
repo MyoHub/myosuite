@@ -92,3 +92,37 @@ def test_scale_file_is_recorded_without_its_path(tmp_path: Path) -> None:
     assert "private_folder" not in text
     assert "subject.xml" in text
     assert '"frame_skip": 5' in json.loads(text)["note"]
+
+
+@pytest.mark.tier1
+def test_paths_in_task_arguments_are_noted_by_name(tmp_path: Path) -> None:
+    pytest.importorskip("torch")
+    from myosuite_training.artifacts import write_run_manifests
+
+    clip = tmp_path / "private_folder" / "walk.npz"
+    overrides = {
+        "motion.clips": [str(clip), clip, "C:\\private_folder\\run.npz"],
+        "motion.root": "~/private_folder/clips",
+        "motion.split": "train/walk",
+        "scale": 0.5,
+    }
+    path = write_run_manifests(
+        tmp_path,
+        "myoMimic-v0",
+        obs_dim=1,
+        act_dim=1,
+        env_steps=1,
+        success_pct=None,
+        onnx_path=None,
+        has_cpu_env=False,
+        task_kwargs={"overrides": overrides},
+    )
+    note = json.loads(path.read_text())["note"]
+    assert "private_folder" not in note
+    noted = json.loads(note.removeprefix("Trained with task arguments ").rstrip("."))
+    assert noted["overrides"] == {
+        "motion.clips": ["walk.npz", "walk.npz", "run.npz"],
+        "motion.root": "clips",
+        "motion.split": "train/walk",
+        "scale": 0.5,
+    }
