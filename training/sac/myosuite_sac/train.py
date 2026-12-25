@@ -24,7 +24,7 @@ from torch.amp import autocast
 
 from myosuite_sac.networks import GaussianDistCritic, SACActor, ZetaNoiseSampler
 from myosuite_training.adapters import VecEnvAdapter, resolve_device, scale_unit_actions
-from myosuite_training.overlap import OverlappedUpdates
+from myosuite_training.overlap import OverlappedUpdates, use_overlap
 from myosuite_training.training_state import (
     load_training_state,
     optimizer_step,
@@ -195,19 +195,6 @@ def soft_critic_target(
     return rewards + discount * bootstrap * (next_q - alpha * next_log_pi)
 
 
-def use_overlap(cfg: SACConfig, device: torch.device) -> bool:
-    """Whether the updates run while the environments step (``cfg.overlap``, CUDA only).
-
-    Raises:
-        ValueError: If overlap would run with ``learning_starts < 1``.
-    """
-    if not cfg.overlap or device.type != "cuda":
-        return False
-    if cfg.learning_starts < 1:
-        raise ValueError("overlap needs learning_starts >= 1 (or --no-overlap)")
-    return True
-
-
 def train_sac(cfg: SACConfig) -> dict[str, Any]:
     """Run SAC training and save native ``.pt`` (and optional ``.onnx``) artifacts."""
     t_start = time.perf_counter()
@@ -260,7 +247,7 @@ def train_sac(cfg: SACConfig) -> dict[str, Any]:
     if cfg.export_onnx:
         check_onnx_export_deps("pip install 'myosuite-sac[onnx]'")
     device = resolve_device(cfg.device, cfg.backend)
-    overlapped = use_overlap(cfg, device)
+    overlapped = use_overlap(cfg.overlap, cfg.learning_starts, device)
     if device.type == "cuda":
         torch.empty(0, device=device)
         torch.cuda.reset_peak_memory_stats(device)
