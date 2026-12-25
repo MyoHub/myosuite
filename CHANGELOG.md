@@ -103,6 +103,10 @@ Changes since **v3.1.0** (2026-11-11).
 * **Developer wiki moved into the Sphinx docs** as the Developer Guide (`docs/source/developer/`) ([#844]).
 * **`make_env` refuses a subject's `scales` and `total_mass` on every backend ([#1002]).** Envs whose constructor accepts
   any keyword used to ignore them and build the nominal body.
+* **Table Tennis, Bimanual, ChaseTag and Soccer steps take less time on the CPU**, with bit-identical results: 20 %
+  less for Table Tennis P1, 25 % for Bimanual, 13 % and 10 % for ChaseTag P1 and P2, and 5 % for Soccer P2 (median,
+  random actions, one core). Iterating `data.contact` costs 0.1 ms however few contacts there are, because `mujoco`
+  ends the loop with a C++ exception; the contact labels now read `data.contact.geom`.
 
 ### Fixed
 
@@ -512,6 +516,10 @@ Changes since **v3.1.0** (2026-11-11).
 
 ### Dependencies
 
+* **`myo-sim` 0.3.0 (was 0.2.5).** Body masses and muscle parameters are unchanged, and the CPU envs give the same
+  observations up to rounding, so published checkpoints and parity baselines stay valid. Default classes of left arms and
+  hands now end in `_l`; code that selects left-side elements by class needs the new names. MuJoCo stays below 4. See
+  *Compatibility notes for 3.2.0* in `docs/baseline_checkpoints.md`.
 * Support `gymnasium>=1.0,<2` (CI resolves gymnasium 1.4) and NumPy 2.5 with Python 3.13 CI coverage ([#904]).
 * Cap `torch<2.16` in the `mjlab` extra: 2.16 removes `torch.jit.script`, which mjlab 1.6.1 uses ([#1096]).
 * Cap `mjviser<0.0.17` while the core pins `mujoco<4`, since `mjviser` 0.0.17 depends on `mujoco-core>=4` ([#746]).

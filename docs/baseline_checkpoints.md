@@ -4,6 +4,8 @@
 
 MyoSuite 3.2 development builds retain all 228 CPU IDs from 3.1.0 with `myo-sim==0.2.5`. The registry contains 78 base IDs and 150 muscle condition variants. All 35 published default policies loaded on both revisions. For 30 policies, the episode lengths, returns and final success flags matched on all three tested seeds. The five differences occurred in walking tasks.
 
+**`myo-sim` 0.3.0.** MyoSuite now pins `myo-sim==0.3.0`; the results in this section were measured with 0.2.5. Body masses and muscle parameters are the same in both. In a CPU comparison with MuJoCo 3.11.0, 227 of the 228 registered envs gave the same observations over six seeded steps, up to rounding (at most 1.3e-7). `myoMimic-v0` could not run on either version because its clips were not installed. The version change alone needs no retraining. mjlab was not part of this comparison.
+
 **Walking requires new evaluation.** The flat and terrain tasks now use whole body centre of mass velocity. Flat, terrain and directional walking now require the last second on target for success. MyoSuite 3.2 therefore has new default policies for the flat, rough and hilly walks and for the forward and random directional walks (tag `v3.2.0`, table below). Retrain your own flat and terrain policies and reevaluate directional ones before comparing them. The replays below show how the 3.1 policies behave on 3.2.
 
 | CPU environment | 3.1 checkpoint | Steps on 3.1.0 | Steps on 3.2 development build | Episodes solved on 3.1.0 | Episodes solved on 3.2 development build |
@@ -90,7 +92,7 @@ run with `python scripts/train_mjlab.py <env_id> --agent.resume True --agent.loa
 | myoTorsoExoPoseFixed-v0      | `model_188.pt`   | 100.0%                        |
 | myoTorsoPoseFixed-v0         | `model_103.pt`   | 100.0%                        |
 
-¹ Trained for MyoSuite 3.2 with the corrected centre-of-mass velocity and the sustained success criterion; 256 mjlab episodes with mean actions. On the CPU, the flat walk and the registered (single-start) hilly walk are solved, the forward walk solves 50 of 50 episodes and the random-direction walk 94 of 100. The rough-terrain policy solves 78% of 300 CPU episodes, where every episode draws a new terrain. With random hill heights the hilly policy solves 89%. The 3.1 and 3.0 policies stay under the tags `v3.1.0` and `v3.0`.
+¹ Trained for MyoSuite 3.2 with the corrected centre-of-mass velocity and the sustained success criterion; 256 mjlab episodes with mean actions. On the CPU, the registered (single-start) hilly walk is solved. The registered flat walk is a single trajectory that is sensitive to rounding: it lasts all 1000 steps, but whether its last second is on target differs between machines (80 of 89 runs with a slightly perturbed first action end solved). On the CPU, the forward walk solves 50 of 50 episodes and the random-direction walk 94 of 100. The rough-terrain policy solves 78% of 300 CPU episodes, where every episode draws a new terrain. With random hill heights the hilly policy solves 89%. The 3.1 and 3.0 policies stay under the tags `v3.1.0` and `v3.0`.
 
 ² `myoLegDirectionalForward-v0` and `myoLegDirectionalBackward-v0` swapped names after 3.0.0: the model faces `-y`, so the task that
 walks along `-y` is now the forward one. Each checkpoint moved with its task definition; a checkpoint downloaded under the old
