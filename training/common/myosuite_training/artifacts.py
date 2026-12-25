@@ -237,7 +237,8 @@ def write_run_manifests(
         has_cpu_env: Whether ``env_id`` has a CPU Gymnasium registration.
         step_dt: Control period of the ``mjlab`` env, used without a CPU registration.
         task_kwargs: Task arguments the policy was trained with; the CPU contract is
-            read from the environment built with them, and the manifest's note names them.
+            read from the environment built with them, and the manifest's note names them
+            (except the body scaling, which the manifest records itself).
 
     Returns:
         Path of the written ``manifest.json``.
@@ -247,9 +248,15 @@ def write_run_manifests(
     """
     from myosuite.utils.checkpoint_manifest import write_manifest
 
+    # The body (scales, total_mass) is recorded by write_manifest, without file paths.
+    noted = {
+        k: v
+        for k, v in (task_kwargs or {}).items()
+        if k not in ("scales", "total_mass")
+    }
     note = (
-        f"Trained with task arguments {json.dumps(task_kwargs, default=str)}."
-        if task_kwargs
+        f"Trained with task arguments {json.dumps(noted, default=str)}."
+        if noted
         else None
     )
     if not has_cpu_env:

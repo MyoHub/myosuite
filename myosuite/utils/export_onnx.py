@@ -314,6 +314,16 @@ def export_policy(
     Uses the TorchScript exporter (``dynamo=False``): torch's default dynamo exporter
     writes the weights to a separate ``.onnx.data`` file, so the ``.onnx`` alone does
     not load, and prints progress that a non-UTF-8 stdout cannot encode.
+
+    Args:
+        policy: Module that maps observations to actions; moved to the CPU.
+        obs_dim: Observation dimension.
+        output: Path of the ``.onnx`` file to write.
+        opset: ONNX opset version.
+        verify: Compare the exported model with ``policy`` before writing it.
+        write_spec: Also write ``<output stem>.policy_spec.json``.
+        checkpoint: Checkpoint named in the spec.
+        framework: Training framework named in the spec.
     """
     _torch = _require_torch()
     output = Path(output)
