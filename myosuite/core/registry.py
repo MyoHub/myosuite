@@ -36,6 +36,8 @@ if TYPE_CHECKING:
 _ENV_REGISTRY: dict[str, dict[str, Any]] = {}
 # env_id -> module that registered it; only that module may change its spec
 _REGISTERED_BY: dict[str, str] = {}
+# The only task kwargs the mjlab backend forwards to a twin.
+_TWIN_KWARGS = ("action_transform",)
 # MJX twins of register_task(..., backends={"mjx"}): env_id -> (task_config, overrides)
 _MJX_TASKS: dict[str, tuple[TaskConfig, dict[str, Any]]] = {}
 _MJ_INSTABILITY_WRAPPER_ENTRY_POINT = (
@@ -396,6 +398,8 @@ def make_env(
             ``seed`` etc. on mjlab, ``config_overrides`` on "mjx".
             ``ctrl_dt`` and a string ``model`` set the :class:`EnvConfig` fields of that
             name; any other ``model`` value is passed on as an env constructor kwarg.
+            ``action_transform`` (:mod:`myosuite.terms.base_action`) sets the muscle
+            action transform on the CPU and on mjlab alike.
 
     Returns:
         An environment instance appropriate for the backend.
@@ -538,14 +542,24 @@ def _make_mjlab(config: EnvConfig, overrides: dict[str, Any]) -> Any:
     # something else imported the backend first.
     import myosuite.envs.myo.backends.mjlab  # noqa: F401, PLC0415
 
-    if config.task_kwargs and not _ENV_REGISTRY.get(config.env_id, {}).get(
+    # Every twin takes the action transform: it is rebuilt from the CPU registration.
+    # Other task kwargs pass through only where the registration sets ``mjlab_task_kwargs``.
+    options = {**config.backend_options, **overrides}
+    given = {**config.task_kwargs, **options}
+    forwarded = {name: given[name] for name in _TWIN_KWARGS if name in given}
+    options = {name: v for name, v in options.items() if name not in _TWIN_KWARGS}
+    other_kwargs = {
+        name: value
+        for name, value in config.task_kwargs.items()
+        if name not in _TWIN_KWARGS
+    }
+    if other_kwargs and not _ENV_REGISTRY.get(config.env_id, {}).get(
         "mjlab_task_kwargs", False
     ):
         raise NotImplementedError(
             "EnvConfig.task_kwargs are CPU env constructor kwargs; the mjlab twin reads "
-            "them from the registration."
+            "them from the registration (only action_transform passes through)."
         )
-    options = {**config.backend_options, **overrides}
     if config.num_envs is not None:
         options["num_envs"] = config.num_envs
     env_id = config.env_id
@@ -559,6 +573,7 @@ def _make_mjlab(config: EnvConfig, overrides: dict[str, Any]) -> Any:
             or config.task_kwargs
             or config.max_episode_steps is not None
             or config.ctrl_dt is not None
+            or forwarded
         )
     ):
         return mjlab.envs.make(env_id, **options)
@@ -583,7 +598,9 @@ def _make_mjlab(config: EnvConfig, overrides: dict[str, Any]) -> Any:
     # The registered cfg is built once at import; features and ctrl_dt rebuild it from
     # the CPU registration (extra wrappers, ``frame_skip``).
     cfg = load_env_cfg(env_id)
-    task_kwargs: dict[str, Any] = dict(config.task_kwargs)
+    task_kwargs: dict[str, Any] = {**other_kwargs, **forwarded}
+    # The twin-rebuild modules are imported only when needed: a plain call works with
+    # any mjlab build that provides tasks.registry.
     if config.features or task_kwargs or config.ctrl_dt is not None:
         from myosuite.envs.myo.backends.mjlab.tasks.registration import (  # noqa: PLC0415
             rebuild_twin_cfg,

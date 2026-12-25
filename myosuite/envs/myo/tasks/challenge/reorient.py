@@ -16,8 +16,8 @@ import numpy as np
 
 from myosuite.core.model_builder import ModelBuilder
 from myosuite.envs.gymnasium_env import CpuEnvAccessor, MyoGymnasiumEnv
+from myosuite.envs.myo.tasks.basic.muscle_mixin import MuscleActionMixin
 from myosuite.envs.myo.tasks.challenge.challenge_common import (
-    MuscleActionMixin,
     mean_effort,
     solved_step_count,
 )
@@ -28,6 +28,8 @@ from myosuite.utils.mujoco_geom_utils import refresh_geom_derived_fields
 
 class ReorientEnv(MuscleActionMixin, MyoGymnasiumEnv, EzPickle):
     """Die reorientation task with parity-focused behavior."""
+
+    clip_action_to_float64 = True
 
     DEFAULT_OBS_KEYS = [
         "hand_qpos_noMD5",
@@ -151,17 +153,7 @@ class ReorientEnv(MuscleActionMixin, MyoGymnasiumEnv, EzPickle):
         self._accessor = CpuEnvAccessor(self.model, self.data, self._ctrl_dt)
         obs = self._obs_dict_to_vec(self._get_obs_dict(self._accessor))
         self.observation_space = self._unbounded_obs_space(obs.size)
-        act_low = (
-            -np.ones(self.model.nu, dtype=np.float32)
-            if normalize_act
-            else self.model.actuator_ctrlrange[:, 0].astype(np.float32)
-        )
-        act_high = (
-            np.ones(self.model.nu, dtype=np.float32)
-            if normalize_act
-            else self.model.actuator_ctrlrange[:, 1].astype(np.float32)
-        )
-        self.action_space = gym.spaces.Box(act_low, act_high, dtype=np.float32)
+        self.action_space = self._build_normalized_action_space(normalize_act)
 
     def _get_obs_dict(self, accessor: CpuEnvAccessor) -> dict[str, np.ndarray]:
         obs_dict: dict[str, np.ndarray] = {}
@@ -301,7 +293,7 @@ class ReorientEnv(MuscleActionMixin, MyoGymnasiumEnv, EzPickle):
     def step(
         self, action: np.ndarray
     ) -> tuple[np.ndarray, float, bool, bool, dict[str, Any]]:
-        self.apply_action(action)
+        self._apply_action(action)
         self._step_physics()
         self._accessor = CpuEnvAccessor(self.model, self.data, self._ctrl_dt)
         obs_dict = self._get_obs_dict(self._accessor)

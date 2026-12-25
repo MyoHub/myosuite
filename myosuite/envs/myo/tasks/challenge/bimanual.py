@@ -10,7 +10,6 @@ import collections
 import enum
 from typing import Any
 
-import gymnasium as gym
 from gymnasium.utils import EzPickle
 import mujoco
 import numpy as np
@@ -18,12 +17,11 @@ from scipy.spatial.transform import Rotation as R
 
 from myosuite.core.model_builder import ModelBuilder
 from myosuite.envs.gymnasium_env import CpuEnvAccessor, MyoGymnasiumEnv
+from myosuite.envs.myo.tasks.basic.muscle_mixin import MuscleActionMixin
 from myosuite.envs.myo.tasks.challenge.challenge_common import (
-    MuscleActionMixin,
     mean_effort,
     solved_step_count,
 )
-from myosuite.terms.base_action import sigmoid_muscle_activation
 from myosuite.utils import seed_envs
 from myosuite.utils.mujoco_geom_utils import refresh_geom_derived_fields
 from myosuite.physics.quat_math import mat2euler
@@ -46,6 +44,9 @@ def _as_mj_int(value: Any) -> int:
 
 class BimanualEnv(MuscleActionMixin, MyoGymnasiumEnv, EzPickle):
     """Native Gymnasium implementation for the bimanual challenge task."""
+
+    clip_action_to_float64 = True
+    scale_motors_beside_muscles = True
 
     render_camera = "front_view"  # both arms and the pillars
 
@@ -184,17 +185,7 @@ class BimanualEnv(MuscleActionMixin, MyoGymnasiumEnv, EzPickle):
         self._accessor = CpuEnvAccessor(self.model, self.data, self._ctrl_dt)
         obs = self._obs_dict_to_vec(self._get_obs_dict(self._accessor))
         self.observation_space = self._unbounded_obs_space(obs.size)
-        act_low = (
-            -np.ones(self.model.nu, dtype=np.float32)
-            if self.normalize_act
-            else self.model.actuator_ctrlrange[:, 0].astype(np.float32)
-        )
-        act_high = (
-            np.ones(self.model.nu, dtype=np.float32)
-            if self.normalize_act
-            else self.model.actuator_ctrlrange[:, 1].astype(np.float32)
-        )
-        self.action_space = gym.spaces.Box(act_low, act_high, dtype=np.float32)
+        self.action_space = self._build_normalized_action_space(self.normalize_act)
 
     def _center_box_mesh(self) -> None:
         """Express the visual box mesh in the collision box's frame.
@@ -405,27 +396,6 @@ class BimanualEnv(MuscleActionMixin, MyoGymnasiumEnv, EzPickle):
         if hasattr(self, "rwd_dict") and self.rwd_dict and self.rwd_dict["solved"]:
             return 1
         return 0
-
-    def _process_controls(self, action: np.ndarray) -> np.ndarray:
-        ctrl = np.asarray(action, dtype=np.float64).copy()
-        ctrl = np.clip(ctrl, self.action_space.low, self.action_space.high)
-        if self.normalize_act:
-            robotic_act_ind = self.model.actuator_dyntype != mujoco.mjtDyn.mjDYN_MUSCLE
-            ctrl[robotic_act_ind] = (
-                np.mean(self.model.actuator_ctrlrange[robotic_act_ind], axis=-1)
-                + ctrl[robotic_act_ind]
-                * (
-                    self.model.actuator_ctrlrange[robotic_act_ind, 1]
-                    - self.model.actuator_ctrlrange[robotic_act_ind, 0]
-                )
-                / 2.0
-            )
-            if self.model.na > 0:
-                ctrl[self._muscle_act_ind] = sigmoid_muscle_activation(
-                    ctrl[self._muscle_act_ind], np
-                )
-        ctrl = self._run_ctrl_stages(ctrl)
-        return ctrl
 
     def _place_pillars(self) -> None:
         """Move the start/goal pillars to this episode's sampled positions."""

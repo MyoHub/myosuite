@@ -11,20 +11,16 @@ from typing import Any
 import mujoco
 import numpy as np
 
-import gymnasium as gym
 from gymnasium.utils import EzPickle
 
-from myosuite.envs.muscle_stages import CtrlStageHost
 from myosuite.envs.gymnasium_env import CpuEnvAccessor, MyoGymnasiumEnv
+from myosuite.envs.myo.tasks.basic.muscle_mixin import MuscleActionMixin
 from myosuite.utils.reach_workspace import reachable_target_points
 from myosuite.core.model_builder import ModelBuilder, build_from_recipe
-from myosuite.terms.base_action import (
-    sigmoid_muscle_activation,
-)
 from myosuite.terms.base_reward import multi_site_reach_reward
 
 
-class ReachEnvV0(CtrlStageHost, MyoGymnasiumEnv, EzPickle):
+class ReachEnvV0(MuscleActionMixin, MyoGymnasiumEnv, EzPickle):
     """Reaching task for musculoskeletal (or motor) MuJoCo models.
 
     The agent must move one or more fingertip sites to randomly sampled
@@ -154,13 +150,7 @@ class ReachEnvV0(CtrlStageHost, MyoGymnasiumEnv, EzPickle):
 
         # ── Action space ───────────────────────────────────────────────────
         self.normalize_act = normalize_act
-        if normalize_act:
-            act_low = -np.ones(self.model.nu, dtype=np.float32)
-            act_high = np.ones(self.model.nu, dtype=np.float32)
-        else:
-            act_low = self.model.actuator_ctrlrange[:, 0].astype(np.float32)
-            act_high = self.model.actuator_ctrlrange[:, 1].astype(np.float32)
-        self.action_space = gym.spaces.Box(act_low, act_high, dtype=np.float32)
+        self.action_space = self._build_normalized_action_space(normalize_act)
 
         # ── Initial state ──────────────────────────────────────────────────
         mujoco.mj_forward(self.model, self.data)
@@ -194,31 +184,6 @@ class ReachEnvV0(CtrlStageHost, MyoGymnasiumEnv, EzPickle):
         self._accessor = CpuEnvAccessor(self.model, self.data, self._ctrl_dt)
         obs = self._obs_dict_to_vec(self.get_obs_dict(self._accessor))
         self.observation_space = self._unbounded_obs_space(obs.size)
-
-    # ── Private helpers ────────────────────────────────────────────────────
-
-    def _apply_action(self, action: np.ndarray) -> None:
-        """Map action to MuJoCo ctrl and write to data.ctrl.
-
-        Args:
-            action: Action vector in the action-space (already clipped).
-        """
-        ctrl = action.copy()  # preserve float32
-
-        if self.model.na > 0 and self.normalize_act:
-            ctrl[self._muscle_act_ind] = sigmoid_muscle_activation(
-                ctrl[self._muscle_act_ind], np
-            )
-        elif self.normalize_act:
-            ctrl_range = self.model.actuator_ctrlrange
-            ctrl = (
-                np.mean(ctrl_range, axis=-1)
-                + ctrl * (ctrl_range[:, 1] - ctrl_range[:, 0]) / 2.0
-            )
-
-        ctrl = self._run_ctrl_stages(ctrl)
-
-        self.data.ctrl[:] = ctrl
 
     # ── MyoGymnasiumEnv interface ──────────────────────────────────────────
 

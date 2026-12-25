@@ -16,7 +16,7 @@ from __future__ import annotations
 
 import types
 import warnings
-from collections.abc import Callable, Collection, Iterable
+from collections.abc import Callable, Collection, Iterable, Mapping
 from typing import TYPE_CHECKING, Any
 
 import gymnasium as gym
@@ -30,6 +30,7 @@ from myosuite.utils.path_utils import evaluate_success as _evaluate_success
 from myosuite.utils.policy_utils import examine_policy as _examine_policy
 
 if TYPE_CHECKING:  # pragma: no cover
+    from myosuite.terms.base_action import ActionTransform
     from myosuite.viz.mj_renderer import MJRenderer
 
 _REQUIRED_RWD_KEYS = frozenset({"dense", "done"})
@@ -280,6 +281,42 @@ class CpuEnvAccessor:
 # get_body_com() — matching MujocoEnv's public API without the inheritance burden.
 
 
+def resolve_env_action_transform(
+    env_cls: type[MyoGymnasiumEnv], kwargs: Mapping[str, Any]
+) -> ActionTransform | None:
+    """Validate the ``action_transform`` kwarg of *env_cls*.
+
+    Shared by the CPU constructor and the mjlab twins (``cpu_task_spec``), so both
+    accept and reject the same registrations.
+
+    Args:
+        env_cls: The CPU env class.
+        kwargs: Its constructor kwargs.
+
+    Returns:
+        The resolved transform, or ``None`` if the kwarg is not given.
+
+    Raises:
+        TypeError: If the env has no selectable action transform.
+        ValueError: If ``normalize_act`` is off or the transform is invalid.
+    """
+    from myosuite.terms.base_action import resolve_action_transform  # noqa: PLC0415
+
+    if "action_transform" not in kwargs:
+        return None
+    if not env_cls.supports_action_transform:
+        raise TypeError(
+            f"{env_cls.__name__} does not take action_transform: it has no "
+            "selectable action transform."
+        )
+    if not kwargs.get("normalize_act", True):
+        raise ValueError(
+            "action_transform needs normalize_act=True: with normalize_act=False "
+            "actions are written to ctrl unchanged."
+        )
+    return resolve_action_transform(kwargs["action_transform"])
+
+
 class MyoGymnasiumEnv(gym.Env):
     """Base class for all MyoSuite CPU (Gymnasium) environments.
 
@@ -307,11 +344,30 @@ class MyoGymnasiumEnv(gym.Env):
     render_camera: str | None = None
     """Name of the model camera ``render()`` shows by default (``None``: the free camera)."""
 
+    action_transform: str | ActionTransform = "sigmoid"
+    """Action transform of ``normalize_act=True`` envs: a name (``"sigmoid"``,
+    ``"linear"``, ``"buchanan"``) as the class default. The ``action_transform``
+    constructor kwarg sets it per instance and also takes ``fn(action, xp) -> excitation``."""
+
+    supports_action_transform: bool = False
+    """Whether the env maps muscle actions through ``action_transform``
+    (``MuscleActionMixin``); only such envs accept the kwarg."""
+
+    motor_action_range: tuple[float, float] = (-1.0, 1.0)
+    """Action range of the non-muscle actuators when ``normalize_act=True``."""
+
+    _action_transform_fn: ActionTransform | None = None
+
     def __new__(cls, *args: Any, **kwargs: Any) -> MyoGymnasiumEnv:
         """Reject constructor kwargs that would be ignored: replaced by wrappers, or a subject's body."""
         reject_removed_kwargs(cls, kwargs)
         reject_personalisation_kwargs(cls, kwargs)
-        return super().__new__(cls)
+        inst = super().__new__(cls)
+        resolved = resolve_env_action_transform(cls, kwargs)
+        if resolved is not None:
+            inst.action_transform = kwargs["action_transform"]
+            inst._action_transform_fn = resolved
+        return inst
 
     def __init__(
         self,
@@ -583,6 +639,35 @@ class MyoGymnasiumEnv(gym.Env):
             The observation space.
         """
         return gym.spaces.Box(-np.inf, np.inf, shape=(obs_dim,), dtype=np.float32)
+
+    def _build_normalized_action_space(
+        self,
+        normalize_act: bool = True,
+        *,
+        n_actuators: int | None = None,
+    ) -> gym.spaces.Box:
+        """Build the float32 ``action_space`` for ``normalize_act`` and ``action_transform``."""
+        import mujoco
+
+        from myosuite.terms.base_action import normalized_action_bounds
+
+        if (
+            normalize_act
+            and self._action_transform_fn is not None
+            and not np.any(self.model.actuator_dyntype == mujoco.mjtDyn.mjDYN_MUSCLE)
+        ):
+            raise ValueError(
+                f"{type(self).__name__} was given action_transform but its model has "
+                "no muscle actuators, so it would have no effect."
+            )
+        low, high = normalized_action_bounds(
+            self.model,
+            normalize_act=normalize_act,
+            action_transform=self.action_transform,
+            motor_range=self.motor_action_range,
+            n_actuators=n_actuators,
+        )
+        return gym.spaces.Box(low, high, dtype=np.float32)
 
     def _set_success_indicator(self, site_id: int, solved: bool) -> None:
         """Colour a success indicator site green while solved and red otherwise.

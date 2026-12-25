@@ -74,7 +74,8 @@ def rebuild_twin_cfg(
     Args:
         env_id: A CPU-twin id registered through :func:`register_cpu_twins`.
         features: ``EnvConfig.features`` (wrapper specs) added to the CPU registration.
-        task_kwargs: CPU constructor kwargs (``frame_skip``) replacing the registered ones.
+        task_kwargs: CPU constructor kwargs (``frame_skip``, ``action_transform``)
+            replacing the registered ones.
         play: Build the play (evaluation) variant of the config.
 
     Returns:

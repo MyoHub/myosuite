@@ -9,11 +9,6 @@ from __future__ import annotations
 import mujoco
 import numpy as np
 
-from myosuite.envs.muscle_stages import CtrlStageHost
-from myosuite.terms.base_action import (
-    sigmoid_muscle_activation,
-)
-
 
 def solved_step_count(path: dict) -> float:
     """Number of steps of a rollout path on which the task was solved."""
@@ -42,33 +37,3 @@ def joint_limit_forces(model: mujoco.MjModel, data: mujoco.MjData) -> np.ndarray
     qfrc = np.zeros(model.nv)
     mujoco.mj_mulJacTVec(model, data, qfrc, limit_force)
     return qfrc
-
-
-class MuscleActionMixin(CtrlStageHost):
-    """Shared action mapping of the challenge muscle envs.
-
-    Noise, fatigue and reafferentation are wrapper-installed stages that run
-    after the map (:mod:`myosuite.envs.muscle_stages`).
-    """
-
-    model: any
-    data: any
-    normalize_act: bool
-    np_random: np.random.Generator
-    action_space: any
-    _muscle_act_ind: np.ndarray
-
-    def apply_action(self, action: np.ndarray) -> None:
-        """Project and write control action into MuJoCo ctrl buffer."""
-        ctrl = np.clip(action, self.action_space.low, self.action_space.high).astype(
-            np.float64
-        )
-        if self.model.na > 0 and self.normalize_act:
-            ctrl[self._muscle_act_ind] = sigmoid_muscle_activation(
-                ctrl[self._muscle_act_ind], np
-            )
-        elif self.normalize_act and self.model.nu > 0:
-            cr = self.model.actuator_ctrlrange
-            ctrl = np.mean(cr, axis=-1) + ctrl * (cr[:, 1] - cr[:, 0]) / 2.0
-        ctrl = self._run_ctrl_stages(ctrl)
-        self.data.ctrl[:] = ctrl
