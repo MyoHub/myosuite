@@ -19,7 +19,7 @@ force differences are unchanged. Strict mode still reports export names, missing
 and the default solver options.
 
 **Matched 128-step trajectories.** The contact margins that 1.8.0 dropped are kept, so
-``Leg`` now passes. ``Full body`` still exceeds the ``qpos`` bound from step 31. The table
+``Leg`` now passes on CPU MuJoCo. ``Full body`` still exceeds the ``qpos`` bound from step 31. The table
 also lists Newton main (``ec0c3c9a``, ``mujoco-core==4.2.0``), where the static muscle
 force differences fall to at most 0.00067 N.
 
@@ -74,8 +74,9 @@ The ``Full body`` error comes from the centre of mass of four bodies without geo
 (``Full Body``, ``head_attach``, ``bimanual_attachment``, ``cervical_spine``). They get
 their mass from the compiler ``boundmass``. MuJoCo then uses the authored body position as
 the centre of mass, and Newton uses the body origin. With this corrected on Newton main
-(`branch <https://github.com/M-Colley/newton/tree/fix/mjcf-bound-mass-inertial-frame>`__),
-all six models pass, and the ``Full body`` errors fall to 1.69e-6 and 0.0073 N.
+(`Newton PR 6251 <https://github.com/newton-physics/newton/pull/6251>`__, commit
+`d0e35e40 <https://github.com/M-Colley/newton/commit/d0e35e405e74f9db5a1db5611882592bb347e640>`__),
+all six models pass on CPU MuJoCo, and the ``Full body`` errors fall to 1.69e-6 and 0.0073 N.
 
 .. list-table:: Newton 1.9.0 and the corrected branch on CUDA MuJoCo-Warp (128 steps, 2 poses)
    :header-rows: 1
@@ -131,13 +132,56 @@ all six models pass, and the ``Full body`` errors fall to 1.69e-6 and 0.0073 N.
      - 1.69e-5
      - 0.0380
 
-The branch is based on Newton main and uses ``mujoco-core`` and ``mujoco-warp`` 4.2.0, so the
+The branch (commit ``d0e35e40``) is based on Newton main and uses ``mujoco-core`` and ``mujoco-warp`` 4.2.0, so the
 two CUDA columns differ in more than the centre of mass. The parent commit of the correction
 (``ec0c3c9a``), run with the same packages, fails on ``Full body`` with 2.99e-4 and 2.71 N, so
 the correction itself removes that error. ``Leg`` first exceeds the force
 bound at steps 43 and 44, at the capsule--hfield contact of the foot. MuJoCo-Warp 4.1.0 and
 4.2.0 without Newton, run on the CPU device, also exceed it at step 44 from the default
-pose. With contacts disabled, 4.2.0 stays within the bounds for all 128 steps.
+pose. With contacts disabled, 4.2.0 stays within the bounds for all 128 steps. Save this
+script as ``.github/newton_probe/leg_without_newton.py`` to repeat the check in the
+environment described under `Reproduce and download`_. Pass ``--no-contacts`` to disable
+contacts:
+
+.. code-block:: python
+
+   import sys
+   import tempfile
+   from pathlib import Path
+
+   import mujoco
+   import mujoco_warp as mjw
+   import numpy as np
+   import warp as wp
+
+   from newton_compat_probe import authored_xml
+
+   wp.set_device("cpu")
+   xml = authored_xml("myoLegWalk-v0", Path(tempfile.mkdtemp()))
+   model = mujoco.MjModel.from_xml_path(str(xml))
+   if "--no-contacts" in sys.argv:
+       model.opt.disableflags |= int(mujoco.mjtDisableBit.mjDSBL_CONTACT)
+   data = mujoco.MjData(model)
+   warp_model = mjw.put_model(model)
+   warp_data = mjw.put_data(model, data, nconmax=2048, njmax=8192)
+   for step in range(128):
+       ctrl = 0.15 + 0.1 * np.sin(np.arange(model.nu) * 0.3 + step * 0.1)
+       data.ctrl[:] = ctrl
+       warp_data.ctrl.assign(ctrl[None].astype(np.float32))
+       mujoco.mj_step(model, data)
+       mjw.step(warp_model, warp_data)
+       qpos = warp_data.qpos.numpy()[0]
+       force = warp_data.actuator_force.numpy()[0]
+       if not (
+           np.allclose(qpos, data.qpos, rtol=1e-4, atol=1e-4)
+           and np.allclose(force, data.actuator_force, rtol=1e-3, atol=0.05)
+       ):
+           print("first step out of bounds:", step + 1)
+           print("max qpos error:", np.abs(qpos - data.qpos).max())
+           print("max force error (N):", np.abs(force - data.actuator_force).max())
+           break
+   else:
+       print("within bounds for 128 steps")
 
 Released Newton 1.8.0 (2026-11-15)
 ----------------------------------
