@@ -482,7 +482,7 @@ def run_ppo_baseline(
         run_dir: Output folder; receives ``summary.json`` and checkpoints. On ``mjlab``,
             earlier ``model_*.pt`` and TensorBoard files in it are deleted first; a
             non-empty folder not written by this function is refused.
-        num_envs: Parallel environments (``mjlab`` only; CPU PPO uses one).
+        num_envs: Parallel environments (``mjlab``; the CPU arm takes only 1).
         eval_every_steps: Learning-curve evaluation period in environment steps (``0``: final only).
         eval_episodes: Episodes per evaluation.
         mimic_clips: Clips for the final ``myoMimic-v0`` tracking evaluation.
@@ -495,6 +495,11 @@ def run_ppo_baseline(
 
     if backend not in ("cpu", "mjlab"):
         raise ValueError(f"Unsupported backend {backend!r}; expected 'cpu' or 'mjlab'")
+    if backend == "cpu" and num_envs != 1:
+        raise ValueError(
+            "CPU PPO trains on one environment, as scripts/train_sb3.py does by "
+            f"default; got num_envs={num_envs}."
+        )
     require_myosuite_apis(rsl_rl=backend == "mjlab")
     run_dir = Path(run_dir)
     run_dir.mkdir(parents=True, exist_ok=True)

@@ -254,6 +254,17 @@ def test_ppo_cpu_rejects_budgets_sb3_would_round(tmp_path: Path) -> None:
 
 
 @pytest.mark.tier1
+def test_cpu_ppo_arm_rejects_more_than_one_env(tmp_path: Path) -> None:
+    from myosuite_training.benchmark import run_ppo_baseline
+
+    with pytest.raises(ValueError, match="num_envs=4"):
+        run_ppo_baseline(
+            ELBOW, "cpu", seed=1, env_steps=2048, run_dir=tmp_path / "run", num_envs=4
+        )
+    assert not (tmp_path / "run").exists()
+
+
+@pytest.mark.tier1
 def test_installed_myosuite_has_the_required_apis() -> None:
     pytest.importorskip("torch")
     from myosuite_training.artifacts import require_myosuite_apis
