@@ -22,7 +22,7 @@ from myosuite.envs.gymnasium_env import CpuEnvAccessor, MyoGymnasiumEnv
 from myosuite.envs.heightfields import ChaseTagField
 from myosuite.envs.myo.tasks.challenge.challenge_common import MuscleActionMixin
 from myosuite.envs.myo.tasks.mimic.chasetag_obs import chasetag_obs_blocks
-from myosuite.physics.quat_math import euler2quat, quat2euler, quat2mat
+from myosuite.physics.quat_math import euler2quat, quat2euler, quat2mat, quat2yaw
 from myosuite.terms.base_action import sigmoid_muscle_activation
 from myosuite.utils.colored_noise import ColoredNoiseProcess
 
@@ -81,7 +81,7 @@ class ChallengeOpponent:
 
     def get_opponent_pose(self) -> np.ndarray:
         """Return opponent pose as [x, y, angle]."""
-        angle = quat2euler(self.mj_data.mocap_quat[0, :])[-1]
+        angle = quat2yaw(self.mj_data.mocap_quat[0, :])
         return np.concatenate([self.mj_data.mocap_pos[0, :2], [angle]])
 
     def set_opponent_pose(self, pose: list) -> None:
