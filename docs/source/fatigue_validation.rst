@@ -61,6 +61,29 @@ Under random excitations drawn uniformly from ``[0, 1]`` every 20 ms, of which
 (``Default`` row), 0.46 to 0.56 (``Elbow``), 0.37 to 0.48 (``Knee``) and 0.53 to
 0.77 (``Shoulder``) compared with the old rule.
 
+Comparing fatigued and unfatigued movement
+------------------------------------------
+
+Compare against the same env with zero initial fatigue, not against the env without
+a fatigue stage. The active compartment follows the command at the muscles' own
+activation rates and is then written to ``ctrl``, so MuJoCo's activation dynamics
+filter it a second time. Muscles therefore relax more slowly even at ``MF = 0``: after
+full excitation is switched off, every muscle of ``myoArmReachFixed-v0`` keeps an
+activation of 0.63 after one 20 ms control step, against 0.45 without the fatigue
+stage, and falls below 0.1 after 160 ms instead of 100 ms.
+
+``fatigue_reset_vec`` sets the initial fatigued fraction of every muscle, so a fixed
+policy can be tested at several fatigue levels::
+
+   import numpy as np
+   from myosuite import make_env
+   from myosuite.envs.wrappers import FatigueWrapper
+
+   env = FatigueWrapper(make_env("myoArmReachFixed-v0"))
+   for mf in (0.0, 0.3, 0.6):  # 0.0 is the unfatigued reference
+       env.fatigue_reset_vec = np.full(env.unwrapped.model.nu, mf)
+       obs, _ = env.reset(seed=0)
+
 Parameters and sources
 ----------------------
 

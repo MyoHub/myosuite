@@ -62,7 +62,8 @@ ChaseTag student (`onnx/chasetag_supermimic_student.onnx`, and a self-play refin
   Hugging Face dataset of retargeted clips in `$MYOSUITE_MIMIC_DATASET` (`myosuite.envs.myo.tasks.mimic.tracking.kit_root`).
   The AMASS licence (non-commercial research) applies to the clips and to anything derived from them.
 - **Tracker.** Train one with `training/supermimic` (its fast recipe; a 30-minute run was the teacher of the results
-  below). The tracker must be trained on the same myo_sim version as the FBVs body (`check_same_body`).
+  below). The tracker's body must match the FBVs players: same joints and muscles, in the same order, with the same muscle
+  parameters, joint ranges and body masses (`check_same_body`). A myo_sim patch release that leaves the body unchanged is fine.
 
 The motion data of the 860 locomotion clips is built once and cached in `$CHASETAG_TEACHER_CACHE` (default
 `~/.cache/myosuite/chasetag_teacher`, about 100 MB) as NumPy arrays without pickles. The cache is keyed by the bytes

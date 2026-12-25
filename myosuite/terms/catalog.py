@@ -19,8 +19,10 @@ from __future__ import annotations
 import argparse
 import dataclasses
 import importlib
+import importlib.util
 import inspect
 import json
+import pkgutil
 import re
 import sys
 from collections.abc import Sequence
@@ -40,6 +42,7 @@ TERM_MODULES: dict[str, tuple[str, ...]] = {
     "reward": (
         "myosuite.terms.base_reward",
         "myosuite.terms.mimic_reward",
+        "myosuite.terms.distribution_reward",
     ),
     "action": ("myosuite.terms.base_action",),
     "event": ("myosuite.terms.base_event",),
@@ -191,6 +194,8 @@ def _extract_callable_params(fn: Any) -> tuple[ParamSpec, ...]:
 def _extract_dataclass_params(cls: type[Any]) -> tuple[ParamSpec, ...]:
     specs: list[ParamSpec] = []
     for f in dataclasses.fields(cls):
+        if not f.init:
+            continue  # internal state, not a constructor parameter
         has_val = f.default is not dataclasses.MISSING
         has_fac = f.default_factory is not dataclasses.MISSING
         default_str: str | None = None
@@ -282,11 +287,24 @@ def _scan_features() -> list[CatalogEntry]:
     return entries
 
 
+# Shared mjlab MDP terms (one module per term kind); scanned only with include_mjlab.
+_MJLAB_MDP_PACKAGE = "myosuite.envs.myo.backends.mjlab.tasks.mdp"
+
+
 def _scan_mjlab_optional() -> list[CatalogEntry]:
-    try:
-        return _scan_module("myosuite.envs.myo.backends.mjlab.mdp", "mjlab")
-    except ImportError:
+    # Skip only when mjlab itself is missing; any other import error is a bug to surface.
+    if importlib.util.find_spec("mjlab") is None:
         return []
+    package = importlib.import_module(_MJLAB_MDP_PACKAGE)
+    entries: list[CatalogEntry] = []
+    for module in sorted(
+        pkgutil.iter_modules(package.__path__, package.__name__ + "."),
+        key=lambda m: m.name,
+    ):
+        if module.ispkg or module.name.rsplit(".", 1)[-1].startswith("_"):
+            continue
+        entries.extend(_scan_module(module.name, "mjlab"))
+    return entries
 
 
 def catalog(

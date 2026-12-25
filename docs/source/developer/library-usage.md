@@ -11,6 +11,7 @@ Use the library version. Writing a custom re-implementation of a library feature
 | Motor / position actuators from XML | `XmlActuatorCfg` | Custom `*ActionCfg` + `*Action` pair (muscles: see the exceptions below) |
 | Observation composition | `ObservationTermCfg` + `ObservationManager` | Manual obs dicts in `__init__` |
 | Reward composition | `RewardTermCfg` + `RewardManager` | Inline reward outside term functions |
+| Reward for reproducing the distribution of a movement feature | `myosuite.terms.distribution_reward` with `DistributionMatchingWrapper` (CPU) or `mdp.DistributionMatchingReward` (mjlab); see [the guide](distribution-matching-reward.md) | Per-task KL or log-likelihood rewards |
 | Reset / event logic | `EventTermCfg` + `EventManager` | Custom reset methods on env class |
 | Body / tendon / actuator ID lookup | `entity.find_bodies()`, `find_tendons()`, `find_actuators()` | `id(env)` caches |
 | Scene entity access | `env.scene["name"]` | Manual `mujoco.mj_name2id` per call |
@@ -39,8 +40,10 @@ See [docs/source/developer/mjlab-design-guide.md](mjlab-design-guide.md) for the
 | Site IK / marker fitting | `myosuite.biomechanics.inverse_kinematics.solve_ik`, `myosuite.core.retargeting.retarget` | Per-task IK loops or finite-difference Jacobians |
 | Muscle activations for a motion (static optimization), excitations that make a simulation track it (CMC) | `myosuite.biomechanics.static_optimization.StaticOptimizer`, `myosuite.biomechanics.computed_muscle_control.computed_muscle_control` | Optimizer loops copied from tutorials 3.3 / 3.4 |
 | OpenSim `.mot` / `.sto` coordinates (free root included) as model `qpos` | `myosuite.biomechanics.opensim_motion.opensim_motion_to_qpos` | Hand-written readers and pelvis mappings in tutorials |
+| OpenSim force plates (`ExternalLoads` with its `.mot`) as generalized forces | `myosuite.biomechanics.opensim_grf.opensim_grf_to_qfrc` | A loop over plates with `mujoco.mj_applyFT` |
 | Coupled joints (`mjEQ_JOINT`) on their polynomials | `myo_sim.physics.joint_coupling.project_joint_couplings`, re-exported as `myosuite.physics.joint_coupling` (in place, NumPy or Torch; CPU envs: `MyoGymnasiumEnv._project_joint_couplings`); `projected_joint_couplings` (out of place, differentiable with Torch; `JointCouplings.as_torch`) | Hand-rolled `eq_data` polynomial evaluation |
 | AMASS SMPL+H motion onto a body model | `myosuite.biomechanics.retarget_smplh` (one SMPL+H -> model table, `smplh_source`; `scripts/mimic/retarget_amass.py`), FK in `myosuite.biomechanics.smplh`, landmark IK on the couplings in `myosuite.biomechanics.retarget` | Another SMPL FK or IK loop, `smplx`/torch at runtime, or projecting coupled joints of clips fitted on another body |
+| A model scaled to a person | `myosuite.core.body_scaling.scale_model`, `make_env(..., scales=..., total_mass=...)` (the rules live in `myo_sim.scaling`) | Editing body, geom or tendon sizes by hand |
 | Muscle effort of recorded rollouts (squared activations, co-contraction, saturation) | `myosuite.biomechanics.effort` (NumPy or torch, `(..., T, M)`) | Per-script effort or co-contraction formulas |
 
 **Unified dispatcher (preferred for new code):**
