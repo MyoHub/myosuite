@@ -24,6 +24,7 @@ mjlab = ["myosuite[mjlab]", "mjlab>=1.6", "tensorboard"]
 test = [
     "pytest",
     "torch",
+    "tyro",
 ]
 
 [project.scripts]

@@ -32,6 +32,7 @@ _EXPORTS = {
     "write_run_manifests": "artifacts",
     "require_myosuite_apis": "artifacts",
     "OverlappedUpdates": "overlap",
+    "use_overlap": "overlap",
     "load_training_state": "training_state",
     "resume_settings": "training_state",
     "optimizer_step": "training_state",
@@ -39,6 +40,7 @@ _EXPORTS = {
     "FOUR_BENCHMARK_TASKS": "benchmark",
     "peak_rss_mb": "benchmark",
     "results_table": "benchmark",
+    "run_method_arm": "benchmark",
     "run_ppo_baseline": "benchmark",
 }
 
