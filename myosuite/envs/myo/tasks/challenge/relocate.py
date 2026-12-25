@@ -104,6 +104,15 @@ class RelocateEnv(MuscleActionMixin, MyoGymnasiumEnv, EzPickle):
             self.palm_sid = self.model.site("S_grasp_r").id
         self.object_sid = self.model.site("object_o").id
         self.object_bid = self.model.body("Object").id
+        # Reset rejection sampling only looks at contacts of these bodies, so
+        # permanent contacts inside the arm do not force resampling.
+        self._reset_contact_bids = np.array(
+            [
+                self.model.body(name).id
+                for name in ("Object", "table", "target")
+                if mujoco.mj_name2id(self.model, mujoco.mjtObj.mjOBJ_BODY, name) >= 0
+            ]
+        )
         # The hand joints precede the object's joints (3 slides + 3 hinges).
         self._obj_qposadr = int(
             self.model.jnt_qposadr[self.model.body_jntadr[self.object_bid]]
@@ -316,6 +325,14 @@ class RelocateEnv(MuscleActionMixin, MyoGymnasiumEnv, EzPickle):
         score = np.mean([solved_step_count(p) > successful_steps for p in paths])
         return {"score": float(score), "effort": mean_effort(paths)}
 
+    def _has_task_contact(self) -> bool:
+        """Whether any contact touches the object, the table or the bin."""
+        n = int(self.data.ncon)
+        if n == 0:
+            return False
+        bodies = self.model.geom_bodyid[self.data.contact.geom[:n]]
+        return bool(np.isin(bodies, self._reset_contact_bids).any())
+
     def reset(
         self,
         seed: int | None = None,
@@ -339,10 +356,11 @@ class RelocateEnv(MuscleActionMixin, MyoGymnasiumEnv, EzPickle):
         self.data.qvel[:] = self._init_qvel
         self._project_joint_couplings()
         mujoco.mj_forward(self.model, self.data)
-        # P2eval object/geom randomization can leave residual contacts. Cap
-        # rejection sampling so reset cannot spin forever (SB3 hang).
+        # P2eval object/geom randomization can leave residual contacts with the
+        # object, table or bin. Cap rejection sampling so reset cannot spin
+        # forever (SB3 hang).
         for _ in range(200):
-            if int(self.data.ncon) == 0:
+            if not self._has_task_contact():
                 break
             self._task_state = self.reset_task(self.np_random)
             if self.qpos_noise_range is not None:
