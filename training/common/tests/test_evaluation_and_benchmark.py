@@ -9,12 +9,14 @@ from __future__ import annotations
 import json
 import subprocess
 import sys
+from dataclasses import dataclass
 from pathlib import Path
+from typing import Any
 
 import numpy as np
 import pytest
 
-from myosuite_training.benchmark import results_table
+from myosuite_training.benchmark import results_table, run_method_arm
 from myosuite_training.evaluation import evaluate_policy_cpu, has_cpu_registration
 
 ELBOW = "myoElbowPose1D6MRandom-v0"
@@ -410,3 +412,70 @@ def test_save_only_writes_the_named_checkpoints(tmp_path: Path) -> None:
     assert (tmp_path / "model_1.pt").read_text() == "own"
     assert not (tmp_path / "model_2.pt").exists()
     assert OwnSave.__dict__["save"] is own
+
+
+@dataclass
+class _ArmConfig:
+    env_id: str = ""
+    backend: str = "cpu"
+    run_dir: Path | None = None
+    seed: int = 1
+    num_envs: int = 1
+    max_global_steps: int = 1
+    eval_episodes: int = 1
+    eval_every: int = 0
+    eval_mimic_clips: int = 1
+    batch_size: int | None = None
+    log_every: int = 100
+
+
+@pytest.mark.tier1
+def test_method_arm_sets_the_protocol_and_passes_other_flags(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    pytest.importorskip("tyro")
+    seen: list[_ArmConfig] = []
+
+    def train(cfg: _ArmConfig) -> dict[str, Any]:
+        seen.append(cfg)
+        return {"eval_return": 1.0}
+
+    def run(*extra: str) -> int:
+        base = ["--backend", "cpu", "--env-id", ELBOW, "--env-steps", "400"]
+        return run_method_arm(
+            "sac",
+            _ArmConfig,
+            train,
+            [*base, "--out-dir", str(tmp_path), *extra],
+            defaults=lambda backend, steps: {"log_every": steps // 50},
+        )
+
+    assert run("--eval-every-steps", "40", "--batch-size", "8") == 0
+    assert seen == [
+        _ArmConfig(
+            env_id=ELBOW,
+            run_dir=tmp_path / "cpu" / ELBOW / "sac_s1",
+            num_envs=4,
+            max_global_steps=100,
+            eval_episodes=20,
+            eval_every=10,
+            eval_mimic_clips=10,
+            batch_size=8,
+            log_every=2,
+        )
+    ]
+    assert run("--log-every", "7") == 0
+    assert (seen[1].log_every, seen[1].eval_every) == (7, 0)
+
+    capsys.readouterr()
+    # Harness-owned fields are refused in both spellings tyro accepts, like uneven budgets.
+    for extra, message in (
+        (["--max-global-steps", "10"], "is set by the harness"),
+        (["--max_global_steps", "10"], "is set by the harness"),
+        (["--run-dir=x"], "is set by the harness"),
+        (["--num-envs", "3"], "must be a multiple"),
+    ):
+        with pytest.raises(SystemExit):
+            run(*extra)
+        assert message in capsys.readouterr().err
+    assert len(seen) == 2

@@ -9,7 +9,7 @@ from __future__ import annotations
 import pytest
 import torch
 
-from myosuite_training.overlap import OverlappedUpdates
+from myosuite_training.overlap import OverlappedUpdates, use_overlap
 
 cuda = pytest.mark.skipif(not torch.cuda.is_available(), reason="needs CUDA")
 
@@ -18,6 +18,17 @@ cuda = pytest.mark.skipif(not torch.cuda.is_available(), reason="needs CUDA")
 def test_overlap_needs_cuda() -> None:
     with pytest.raises(ValueError, match="CUDA"):
         OverlappedUpdates(torch.device("cpu"), seed=0)
+
+
+@pytest.mark.tier1
+def test_use_overlap_on_cuda_only() -> None:
+    cpu, gpu = torch.device("cpu"), torch.device("cuda")
+    assert use_overlap(True, 16, gpu)
+    assert not use_overlap(True, 16, cpu)
+    assert not use_overlap(False, 16, gpu)
+    with pytest.raises(ValueError, match="learning_starts >= 1"):
+        use_overlap(True, 0, gpu)
+    assert not use_overlap(True, 0, cpu)
 
 
 @pytest.mark.tier1
