@@ -33,7 +33,7 @@ Reinforcement Learning*, ICML 2017. FastTD3 builds on
 | `myosuite_td3/reward.py` | Adapted from FastTD3 `fast_td3/fast_td3_utils.py` (MIT): `RewardNormalizer`. |
 | `myosuite_td3/train.py` | Critic and actor update equations adapted from FastTD3 `fast_td3/train.py` (MIT); configuration, loop wiring, evaluation and CLI are MyoSuite code (Apache-2.0). |
 | `myosuite_td3/graphs.py`, `myosuite_td3/mirror.py` | MyoSuite code (Apache-2.0). |
-| `scripts/benchmark_ppo.py`, `tests/` | MyoSuite code (Apache-2.0). |
+| `scripts/benchmark_td3.py`, `tests/` | MyoSuite code (Apache-2.0). |
 
 The vector-environment adapter, replay buffer, evaluation, ONNX export and PPO reference
 arm come from [`training/common`](../common) (`myosuite-training`). [`LICENSE`](LICENSE)
@@ -276,13 +276,13 @@ training time in seconds.
 Reproduce one arm, for example (the CPU runs used `OMP_NUM_THREADS=4`):
 
 ```bash
-python training/td3/scripts/benchmark_ppo.py --backend cpu \
+python training/td3/scripts/benchmark_td3.py --backend cpu \
     --env-id myoElbowPose1D6MRandom-v0 --num-envs 4 --env-steps 196608 \
     --eval-every-steps 49152 --eval-episodes 20 --seed 1 --out-dir logs/td3_bench
 myosuite-training-bench ppo --backend cpu \
     --env-id myoElbowPose1D6MRandom-v0 --env-steps 196608 \
     --eval-every-steps 49152 --eval-episodes 20 --seed 1 --out-dir logs/td3_bench
-python training/td3/scripts/benchmark_ppo.py --backend mjlab \
+python training/td3/scripts/benchmark_td3.py --backend mjlab \
     --env-id myoMimic-v0 --num-envs 256 --env-steps 1966080 --eval-every-steps 491520 \
     --eval-episodes 14 --batch-size 8192 --buffer-size 2048 --num-updates 2 \
     --seed 1 --out-dir logs/td3_bench

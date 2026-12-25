@@ -303,8 +303,8 @@ def test_cli_and_benchmark_harness(
 
     import importlib.util
 
-    script = Path(__file__).resolve().parents[1] / "scripts" / "benchmark_ppo.py"
-    spec = importlib.util.spec_from_file_location("td3_benchmark_ppo", script)
+    script = Path(__file__).resolve().parents[1] / "scripts" / "benchmark_td3.py"
+    spec = importlib.util.spec_from_file_location("benchmark_td3", script)
     assert spec is not None and spec.loader is not None
     bench = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(bench)
