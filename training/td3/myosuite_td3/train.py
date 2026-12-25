@@ -110,7 +110,7 @@ class TD3Config:
     """Step the environments while the updates run in a second thread, on a second CUDA stream
     (on by default; CUDA only, other devices step and update in turn).
     The updates then sample the buffer as it was before the step, so a transition is first used
-    one step later."""
+    one step later. It can slow runs whose time is mostly updates (``--no-overlap``)."""
     cuda_graph: bool = False
     """Capture the update step as a CUDA graph (CUDA only): the same kernels,
     launched once instead of one by one. It changes the speed only."""
