@@ -309,3 +309,21 @@ class SimpleReplayBuffer(nn.Module):
                 "effective_n_steps": effective_n_steps,
             },
         }
+
+
+def bootstrap_discount(
+    next_batch: Mapping[str, torch.Tensor], gamma: float
+) -> tuple[torch.Tensor, torch.Tensor]:
+    """Bootstrap mask and discount of the critic target of a sampled batch.
+
+    Args:
+        next_batch: ``batch["next"]`` of :meth:`SimpleReplayBuffer.sample`.
+        gamma: Per-step discount.
+
+    Returns:
+        ``(bootstrap, discount)``: 0 after a termination and 1 otherwise (time-outs
+        included), and ``gamma`` to the power of the steps the return window covers.
+    """
+    dones = next_batch["dones"].bool()
+    truncations = next_batch["truncations"].bool()
+    return (truncations | ~dones).float(), gamma ** next_batch["effective_n_steps"]

@@ -13,7 +13,7 @@ MyoSuite never imports this package, and this package never imports a method.
 | Module | Contents | Needs |
 | :--- | :--- | :--- |
 | `adapters.py` | `VecEnvAdapter`: `(num_envs, num_obs)` tensors over `myosuite.make_env` for `backend="cpu"` (sync or async) and `"mjlab"`; pre-reset `terminal_obs` (a separate tensor whenever an environment was reset), `time_outs = truncated & ~terminated`, `[-1, 1]` policy actions mapped onto each env's action bounds | `torch` |
-| `buffer.py` | `SimpleReplayBuffer` (per-env circular, n-step returns that stop at terminations and bootstrap time-outs from the true final observation) and `EmpiricalNormalization` | `torch` |
+| `buffer.py` | `SimpleReplayBuffer` (per-env circular, n-step returns that stop at terminations and bootstrap time-outs from the true final observation) `bootstrap_discount` for their critic targets, and `EmpiricalNormalization` | `torch` |
 | `evaluation.py` | `evaluate_policy_cpu`: seeded deterministic CPU episodes, final-step and any-step success, `myoMimic-v0` clip tracking | — |
 | `artifacts.py` | `DeterministicPolicy`, `export_onnx_bundle` (normalizer and action bounds folded in, native checkpoint embedded, parity-checked), `write_run_manifests` | `torch`, `onnx` for export |
 | `training_state.py` | `optimizer_step` (gradient clipping, AMP scaler) and `save_training_state` / `load_training_state` for `--resume`, which refuses changed learning settings (`resume_settings`); the replay buffer is not saved | `torch` |
