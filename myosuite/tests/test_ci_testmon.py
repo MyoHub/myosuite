@@ -18,7 +18,8 @@ import yaml
 pytestmark = pytest.mark.tier1
 
 _WORKFLOW = Path(__file__).resolve().parents[2] / ".github/workflows/python-app.yml"
-_STEPS = yaml.safe_load(_WORKFLOW.read_text(encoding="utf-8"))["jobs"]["core"]["steps"]
+_JOBS = yaml.safe_load(_WORKFLOW.read_text(encoding="utf-8"))["jobs"]
+_STEPS = _JOBS["plan"]["steps"] + _JOBS["core"]["steps"]
 _SUITE = "Pytest — full suite (tier 1–3, all backends; excludes @slow)"
 _REQUIRED = {
     "test_model_builder.py",
@@ -136,6 +137,69 @@ def test_registration_changes_run_full_job(
     result = _run("Detect changed paths", tmp_path, shell_env)
     assert result.returncode == 0, result.stderr
     assert "only_python=false" in Path(shell_env["GITHUB_OUTPUT"]).read_text()
+
+
+@pytest.mark.parametrize(
+    ("path", "expected"),
+    [
+        ("pyproject.toml", "true"),
+        (".github/workflows/python-app.yml", "true"),
+        ("myosuite/terms/waypoint.py", "false"),
+        ("training/dynsyn/pyproject.toml", "false"),
+    ],
+)
+def test_dependency_changes_are_detected(
+    tmp_path: Path, shell_env: dict[str, str], path: str, expected: str
+) -> None:
+    Path(shell_env["CHANGED_FILE"]).write_text(path, encoding="utf-8")
+    result = _run("Detect changed paths", tmp_path, shell_env)
+    assert result.returncode == 0, result.stderr
+    assert f"dependencies={expected}\n" in Path(shell_env["GITHUB_OUTPUT"]).read_text()
+
+
+_PR = {"cpu", "mjlab"}
+_NEWEST = {"cpu-mujoco4.2.0", "mjlab-mujoco4.2.0"}
+
+
+@pytest.mark.parametrize(
+    ("event", "ref", "into_dev", "dependencies", "groups", "count"),
+    [
+        ("pull_request", "refs/pull/1/merge", "true", "false", _PR, 2),
+        ("pull_request", "refs/pull/1/merge", "true", "true", _PR | _NEWEST, 4),
+        ("push", "refs/heads/dev", "false", "false", _PR | _NEWEST | {"all"}, 9),
+        *(
+            (*run, "false", "false", _PR | _NEWEST | {"all", "cpu-mujoco4.0.1"}, 10)
+            for run in (
+                ("push", "refs/heads/main"),
+                ("pull_request", "refs/pull/1/merge"),
+                ("workflow_dispatch", "refs/heads/dev"),
+            )
+        ),
+    ],
+)
+def test_core_jobs_of_each_event(
+    tmp_path: Path,
+    shell_env: dict[str, str],
+    event: str,
+    ref: str,
+    into_dev: str,
+    dependencies: str,
+    groups: set[str],
+    count: int,
+) -> None:
+    if shutil.which("jq") is None:
+        pytest.skip("the job selection requires jq")
+    shell_env.update(
+        GITHUB_EVENT_NAME=event,
+        GITHUB_REF=ref,
+        INTO_DEV=into_dev,
+        DEPENDENCIES=dependencies,
+    )
+    result = _run("Select the Core jobs", tmp_path, shell_env)
+    assert result.returncode == 0, result.stderr
+    output = Path(shell_env["GITHUB_OUTPUT"]).read_text()
+    jobs = json.loads(output.removeprefix("include="))
+    assert len(jobs) == count and {job["group"] for job in jobs} == groups
 
 
 @pytest.mark.parametrize(

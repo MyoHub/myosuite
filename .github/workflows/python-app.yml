@@ -97,9 +97,9 @@ jobs:
       # (<3.14); 3.15 (ONNX-free native CPU path) covers the newest Python. Both run
       # on Linux only, since dependency resolution and Python-level
       # incompatibilities are OS-independent.
-      # MuJoCo 4 (CPU group, without mjlab, which needs MuJoCo 3): the newest supported
-      # version after a merge to dev and on PRs that change the dependencies, the oldest
-      # one too for main and manual runs.
+      # MuJoCo 4: the newest supported version after a merge to dev and on PRs that change
+      # the dependencies, the oldest one too for main and manual runs. Released mjlab needs
+      # MuJoCo 3, so the mjlab group runs on 4.2 with a pinned mjlab commit.
       - name: Select the Core jobs
         id: matrix
         env:
@@ -109,7 +109,7 @@ jobs:
           pr='[{"os":"ubuntu-latest","python-version":"3.11","group":"cpu"},{"os":"ubuntu-latest","python-version":"3.11","group":"mjlab"}]'
           rest='[{"os":"macos-latest","python-version":"3.11","group":"all"},{"os":"windows-latest","python-version":"3.11","group":"all"},{"os":"ubuntu-latest","python-version":"3.13","group":"cpu"},{"os":"ubuntu-latest","python-version":"3.13","group":"mjlab"},{"os":"ubuntu-latest","python-version":"3.15","group":"all"}]'
           oldest='[{"os":"ubuntu-latest","python-version":"3.11","group":"cpu-mujoco4.0.1","mujoco":"4.0.1"}]'
-          newest='[{"os":"ubuntu-latest","python-version":"3.11","group":"cpu-mujoco4.2.0","mujoco":"4.2.0"}]'
+          newest='[{"os":"ubuntu-latest","python-version":"3.11","group":"cpu-mujoco4.2.0","mujoco":"4.2.0"},{"os":"ubuntu-latest","python-version":"3.11","group":"mjlab-mujoco4.2.0","mujoco":"4.2.0"}]'
           if [ "$INTO_DEV" = "true" ]; then
             if [ "$DEPENDENCIES" = "true" ]; then sets="$pr $newest"; else sets="$pr"; fi
           elif [ "$GITHUB_REF" = "refs/heads/dev" ] && [ "$GITHUB_EVENT_NAME" = "push" ]; then
@@ -203,22 +203,34 @@ jobs:
               --prerelease=allow \
               h5py
           fi
-          # MuJoCo 4: no [mjlab] (it pins MuJoCo 3); its rsl-rl-lib and ONNX packages, which the
-          # policy-loading and export tests need, are installed on their own.
+          # MuJoCo 4: no [mjlab] (it pins MuJoCo 3). The mjlab group takes mjlab's MuJoCo 4.2 commit
+          # (also in docs/source/install.rst); the CPU group only rsl-rl-lib and the ONNX packages,
+          # which the policy-loading and export tests need.
           if [ -n "${{ matrix.mujoco }}" ]; then
+            case "${{ matrix.group }}" in
+              mjlab*) extra=("mjlab @ git+https://github.com/mujocolab/mjlab@ee7df0329cac999e9dec69415ee2346151fc9be9") ;;
+              *)      extra=("rsl-rl-lib==5.4.2" "onnxscript>=0.5.4") ;;
+            esac
             uv pip install -e ".[rl]" "mujoco==${{ matrix.mujoco }}"
-            uv pip install pytest pytest-xvfb pytest-benchmark ffmpeg torch ipython "musclemimic_models==1.0.6" usd-core "rsl-rl-lib==5.4.2" onnx "onnxscript>=0.5.4" "mujoco==${{ matrix.mujoco }}"
-            exit 0
+            uv pip install pytest pytest-xvfb pytest-benchmark ffmpeg torch ipython "musclemimic_models==1.0.6" usd-core onnx "${extra[@]}" "mujoco==${{ matrix.mujoco }}"
+          else
+            case "${{ matrix.python-version }}" in
+              3.14|3.15) uv pip install -e ".[mjlab,rl]" "mujoco==3.14.0" ;;
+              *)         uv pip install -e ".[mjlab,rl]" ;;
+            esac
+            uv pip install pytest pytest-xvfb pytest-benchmark ffmpeg torch ipython "musclemimic_models==1.0.6" "usd-core; python_version < '3.15'" "pytest-testmon; python_version < '3.15'"
           fi
-          case "${{ matrix.python-version }}" in
-            3.14|3.15) uv pip install -e ".[mjlab,rl]" "mujoco==3.14.0" ;;
-            *)         uv pip install -e ".[mjlab,rl]" ;;
-          esac
-          uv pip install pytest pytest-xvfb pytest-benchmark ffmpeg torch ipython "musclemimic_models==1.0.6" "usd-core; python_version < '3.15'" "pytest-testmon; python_version < '3.15'"
 
       - name: Check and report resolved dependencies
         run: |
-          uv pip check
+          # The mjlab commit needs a newer mjviser than the core package allows for MuJoCo 3.
+          case "${{ matrix.group }}" in
+            mjlab-mujoco*)
+              uv pip check 2>&1 | tee check.txt || true
+              grep -q "Found 1 incompatibility" check.txt
+              grep -q "requires .mjviser" check.txt ;;
+            *) uv pip check ;;
+          esac
           uv pip list
           if [ -n "${{ matrix.mujoco }}" ]; then
             uv run python -c "import mujoco; assert mujoco.__version__ == '${{ matrix.mujoco }}', mujoco.__version__"
@@ -246,7 +258,7 @@ jobs:
         if: ${{ runner.os == 'Linux' }}
         timeout-minutes: 25
         env:
-          SELECT: ${{ (matrix.group == 'cpu' || matrix.mujoco) && 'not slow and not mjlab' || matrix.group == 'mjlab' && 'not slow and mjlab' || 'not slow' }}
+          SELECT: ${{ startsWith(matrix.group, 'cpu') && 'not slow and not mjlab' || startsWith(matrix.group, 'mjlab') && 'not slow and mjlab' || 'not slow' }}
           # select: PR into dev with Python-only changes and a recorded baseline.
           # record: push to dev (the baseline for later PRs). Otherwise run everything.
           TESTMON: ${{ (github.base_ref == 'dev' && needs.plan.outputs.only_python == 'true' && steps.testmon.outputs.cache-matched-key != '') && 'select' || (github.event_name == 'push' && github.ref == 'refs/heads/dev' && matrix.python-version == '3.11' && matrix.group != 'all' && !matrix.mujoco) && 'record' || 'off' }}

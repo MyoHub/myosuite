@@ -55,7 +55,8 @@ Changes since **v3.1.0** (2026-11-11).
   keeps `requires-python = ">=3.10"` (tested on Linux CI) until the MuJoCo 4 transition, and the full CI matrix adds
   Python 3.15 on Linux for the ONNX-free native CPU path.
 * **MuJoCo 4.0 to 4.2 are allowed for the CPU backend ([#972]).** Python 3.10, the `mjx` extra and
-  mjlab stay on MuJoCo 3. A plain install on Python 3.11 or newer now resolves MuJoCo 4; add `"mujoco<4"` to stay on
+  released mjlab versions stay on MuJoCo 3; mjlab on MuJoCo 4.2 works with a pinned development commit (see the
+  install guide). A plain install on Python 3.11 or newer now resolves MuJoCo 4; add `"mujoco<4"` to stay on
   MuJoCo 3. Upgrading MuJoCo 3 to 4 in place with `pip` breaks it; use a fresh environment or see the install guide. Some shoulder and elbow muscle paths differ in rare postures, and contact-rich episodes (rough terrain,
   hand and object) drift, so several envs do not replay their MuJoCo 3 trajectories; see *Compatibility notes for
   MuJoCo 4* in `docs/baseline_checkpoints.md`.

@@ -20,6 +20,8 @@ from typing import TYPE_CHECKING, Any
 import numpy as np
 import torch
 
+from myosuite.physics.quat_math_torch import frame_xmat
+
 if TYPE_CHECKING:
     from myosuite.integrations.musclemimic.fullbody_local_policy import (
         FullbodyObsAdapter,
@@ -234,7 +236,7 @@ class TorchFullbodyObsAdapter:
         site_rpos, site_rangles, site_rvel = _relative_site_quantities(
             site_ids=self._site_ids,
             site_xpos=data.site_xpos,
-            site_xmat=data.site_xmat,
+            site_xmat=frame_xmat(data, "site"),
             cvel_parent=data.cvel,
             subtree_com_root=data.subtree_com,
             site_bodyid=self._sim_site_bodyid,

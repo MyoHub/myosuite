@@ -75,10 +75,10 @@ This happens when you upgrade a MyoSuite installed with a MuJoCo older than 3.11
 
 ``uv sync`` follows ``uv.lock`` and stays on MuJoCo 3.
 
-mjlab and MJX keep MuJoCo 3. MuJoCo 4 moves some muscle paths and contacts, so several envs do not
-replay their MuJoCo 3 trajectories and some baselines score differently; see *Compatibility notes
-for MuJoCo 4* in ``docs/baseline_checkpoints.md``. CI runs the CPU tests on 4.2.0, and for releases
-also on 4.0.1.
+The ``mjlab`` and ``mjx`` extras keep MuJoCo 3; for mjlab on MuJoCo 4.2, see *GPU training* below.
+MuJoCo 4 moves some muscle paths and contacts, so several envs do not replay their MuJoCo 3 trajectories and
+some baselines score differently; see *Compatibility notes for MuJoCo 4* in ``docs/baseline_checkpoints.md``.
+CI tests 4.2.0 (CPU and mjlab), and for releases also 4.0.1 (CPU).
 
 GPU training (mjlab)
 ~~~~~~~~~~~~~~~~~~~~
@@ -97,6 +97,19 @@ On a CUDA 12 driver, also install the CUDA 12 build of Warp from its
 `releases <https://github.com/NVIDIA/warp/releases>`_ (otherwise mjlab fails with
 ``Invalid device identifier: cuda:0``), e.g. on Linux
 ``pip install --force-reinstall --no-deps https://github.com/NVIDIA/warp/releases/download/v1.18.0/warp_lang-1.18.0+cu12-py3-none-manylinux_2_28_x86_64.whl``.
+
+**MuJoCo 4.2 (experimental).** Released mjlab versions need MuJoCo 3. mjlab's development version supports
+MuJoCo 4.2. Use this commit, which the MyoSuite tests run on, in a fresh environment without the ``mjlab``
+extra (Python 3.11 or newer):
+
+.. code-block:: bash
+
+   uv pip install -e ".[rl]"
+   uv pip install --torch-backend=auto "mujoco==4.2.0" \
+     "mjlab @ git+https://github.com/mujocolab/mjlab@ee7df0329cac999e9dec69415ee2346151fc9be9"
+
+The published GPU policies were trained on MuJoCo 3. ``uv pip check`` reports the newer ``mjviser`` that this
+mjlab needs; that is expected.
 
 Musculoskeletal models ship in the ``myo-sim`` pip package; the few MPL, YCB and
 furniture assets MyoSuite uses are bundled in the package. No git submodule checkout is required.

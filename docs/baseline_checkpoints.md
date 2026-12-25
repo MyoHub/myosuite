@@ -134,8 +134,8 @@ CPU `myoLegStandRandom-v0` (`LegReachEnvV0._generate_qpos`) now perturbs and cli
 
 ## Compatibility notes for MuJoCo 4
 
-MyoSuite allows MuJoCo 4.0 to 4.2 for the CPU backend (Python 3.11+), with `myo-sim` 0.3. mjlab
-(released versions pin MuJoCo 3) and MJX stay on MuJoCo 3. Every checkpoint above was trained and measured on
+MyoSuite allows MuJoCo 4.0 to 4.2 for the CPU backend (Python 3.11+), with `myo-sim` 0.3. Released
+mjlab versions and MJX stay on MuJoCo 3; mjlab on MuJoCo 4.2 needs a pinned development commit (see the install guide). Every checkpoint above was trained and measured on
 MuJoCo 3. Observation and action shapes and registration are unchanged. Checkpoints load as before, except those with a
 deployment manifest written on MuJoCo 3: `load_policy` refuses them unless you pass `allow_provenance_mismatch=True`. In all 224
 registered CPU envs (compared on 4.0.1 with `myo-sim` 0.2.5) the compiled models have the same sizes, options and geom contact settings (contype, conaffinity,

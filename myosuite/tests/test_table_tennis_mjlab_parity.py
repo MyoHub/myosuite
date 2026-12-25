@@ -30,6 +30,7 @@ from myosuite.envs.myo.tasks.challenge.tabletennis import (  # noqa: E402
     evaluate_pingpong_trajectory,
 )
 from myosuite import make_env  # noqa: E402
+from myosuite.physics.quat_math_torch import frame_xmat  # noqa: E402
 
 _P0, _P2 = "myoChallengeTableTennisP0-v0", "myoChallengeTableTennisP2-v0"
 # Reward of a step that pays ``done`` (-10) is clearly negative; every other
@@ -109,7 +110,7 @@ def _hit_face(
     """
     gid = _geom_id(env, geom)
     centre = env.sim.data.geom_xpos[0, gid].numpy().copy()
-    rot = env.sim.data.geom_xmat[0, gid].numpy().reshape(3, 3)
+    rot = frame_xmat(env.sim.data, "geom")[0, gid].numpy().reshape(3, 3)
     size = env.sim.mj_model.geom_size[gid]
     if int(env.sim.mj_model.geom_type[gid]) == 5:  # cylinder: flat face along local z
         half = float(size[1])
@@ -243,7 +244,12 @@ def _win_rally(env: ManagerBasedRlEnv) -> tuple[list[float], list[bool]]:
     for target in ("pad", "air", "coll_opponent_half", "air", "air"):
         if target == "pad":  # onto the pad face that points along its local z
             pad = _geom_id(env, "pad")
-            normal = env.sim.data.geom_xmat[0, pad].numpy().reshape(3, 3)[:, 2].copy()
+            normal = (
+                frame_xmat(env.sim.data, "geom")[0, pad]
+                .numpy()
+                .reshape(3, 3)[:, 2]
+                .copy()
+            )
             _hit_face(env, "pad", normal, gap=0.0)
         elif target == "air":
             _place_ball(env, np.array([-0.5, 0.0, 1.8]))

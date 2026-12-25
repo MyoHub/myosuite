@@ -12,6 +12,7 @@ and the other backends.
 """
 
 import math
+from typing import Any
 
 import torch
 
@@ -161,6 +162,21 @@ def quat2mat(quat: torch.Tensor) -> torch.Tensor:
 
     eye = torch.eye(3, dtype=torch.float32, device=quat.device)
     return torch.where(valid[..., None, None].expand_as(mat), mat, eye.expand_as(mat))
+
+
+def frame_xmat(data: Any, kind: str, ids: Any = slice(None)) -> torch.Tensor:
+    """World rotation matrices of sites or geoms, ``(N, n, 3, 3)``, from mjlab's batched data.
+
+    MuJoCo Warp 4.1 replaced ``site_xmat`` and ``geom_xmat`` by quaternions.
+
+    Args:
+        data: mjlab / MuJoCo Warp data with torch fields.
+        kind: ``"site"`` or ``"geom"``.
+        ids: Site or geom ids (default: all).
+    """
+    if hasattr(data, f"{kind}_xmat"):
+        return getattr(data, f"{kind}_xmat")[:, ids]
+    return quat2mat(getattr(data, f"{kind}_xquat")[:, ids])
 
 
 def mat2quat(mat: torch.Tensor) -> torch.Tensor:
