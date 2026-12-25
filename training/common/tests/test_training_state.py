@@ -89,3 +89,27 @@ def test_resume_settings_cover_learning_but_not_budget_fields(tmp_path: Path) ->
     assert resume_settings("test", moved) == before
     moved.mirror_map.write_bytes(b"b")
     assert resume_settings("test", moved) != before
+
+
+@pytest.mark.tier1
+def test_stale_outputs_are_removed_except_in_the_resumed_folder(tmp_path: Path) -> None:
+    from myosuite_training.training_state import (
+        RUN_OUTPUTS,
+        remove_stale_outputs,
+        resume_run_dir,
+    )
+
+    run, other = tmp_path / "run", tmp_path / "other"
+    for folder in (run, other):
+        folder.mkdir()
+        for name in RUN_OUTPUTS:
+            (folder / name).write_text("old")
+    assert resume_run_dir(run) == resume_run_dir(run / "training_state.pt") == run
+    remove_stale_outputs(run, run)
+    remove_stale_outputs(run, run / "training_state.pt")
+    assert all((run / name).exists() for name in RUN_OUTPUTS)
+    remove_stale_outputs(run, other)
+    assert not any((run / name).exists() for name in RUN_OUTPUTS)
+    assert all((other / name).exists() for name in RUN_OUTPUTS)
+    remove_stale_outputs(other, None)
+    assert not list(other.iterdir())

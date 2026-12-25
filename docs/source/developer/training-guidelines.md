@@ -14,6 +14,8 @@ Each method should be a self-contained Python project with its own `pyproject.to
 
 Do not add method-specific training dependencies to the root MyoSuite `pyproject.toml`.
 
+Code that several methods share lives in `training/common/` (`myosuite-training`). Dependencies point one way: a method may depend on `training/common`, never the reverse, and nothing in `myosuite/` imports `training/`.
+
 ## Canonical method names and iterative evolution
 
 For new general-purpose learning algorithms under `training/`, use generic family-level directory names rather than paper-specific or MyoSuite-prefixed names — for example `training/sac/`, `training/td3/`, and `training/ppo/` (rather than `training/flash_sac/`, `training/fast_dsac/`, `training/fast_td3/`, or `training/myo_sac/`). Existing directories (such as `training/dynsyn/` and `training/supermimic/`) keep their paths to preserve install URLs, and fundamentally distinct paradigms or task-specific pipelines whose training loop, model structure, or dependencies do not fit an existing family may use a dedicated `training/<method>/` directory. Family merges do not go into the PPO reference entry points (`scripts/train_sb3.py`, `scripts/train_mjlab.py`, and `myo_ppo_runner_cfg`; see [Existing training entry points and extras](#existing-training-entry-points-and-extras) and [Benchmark against PPO](#benchmark-against-ppo)).
@@ -33,6 +35,12 @@ Each method should be independently installable, for example:
 ```bash
 pip install myosuite
 pip install "git+https://github.com/MyoHub/myosuite.git@dev#subdirectory=training/<method>"
+```
+
+A method that depends on the shared package (not on PyPI) needs it installed before the method:
+
+```bash
+pip install "git+https://github.com/MyoHub/myosuite.git@dev#subdirectory=training/common"
 ```
 
 Use separate virtual environments when dependency stacks conflict.

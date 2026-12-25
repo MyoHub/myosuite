@@ -167,7 +167,7 @@ def _run_ppo_cpu(
     train_sb3 = load_repo_script("train_sb3", myosuite_root)
     claim_summary(run_dir, "ppo", remove=False)
     set_random_seed(seed)
-    vec_env = train_sb3._make_vec_env(env_id, n_envs=1, seed=seed, vec_env="dummy")
+    vec_env = train_sb3.make_vec_env(env_id, n_envs=1, seed=seed, vec_env="dummy")
     curve: list[dict[str, Any]] = []
     eval_wall = 0.0
     t0 = time.perf_counter()
