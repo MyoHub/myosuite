@@ -4,7 +4,7 @@
 
 MyoSuite 3.2 development builds retain all 228 CPU IDs from 3.1.0 with `myo-sim==0.2.5`. The registry contains 78 base IDs and 150 muscle condition variants. All 35 published default policies loaded on both revisions. For 30 policies, the episode lengths, returns and final success flags matched on all three tested seeds. The five differences occurred in walking tasks.
 
-**Walking requires new evaluation.** The flat and terrain tasks now use whole body centre of mass velocity. Flat, terrain and directional walking now require the last second on target for success. The published walking scores in the default policy table use the earlier definitions. Retrain the flat and terrain policies before comparing walking speeds. Reevaluate the directional policies with the sustained success criterion.
+**Walking requires new evaluation.** The flat and terrain tasks now use whole body centre of mass velocity. Flat, terrain and directional walking now require the last second on target for success. MyoSuite 3.2 therefore has new default policies for the flat, rough and hilly walks and for the forward and random directional walks (tag `v3.2.0`, table below). Retrain your own flat and terrain policies and reevaluate directional ones before comparing them. The replays below show how the 3.1 policies behave on 3.2.
 
 | CPU environment | 3.1 checkpoint | Steps on 3.1.0 | Steps on 3.2 development build | Episodes solved on 3.1.0 | Episodes solved on 3.2 development build |
 | --- | --- | --- | --- | --- | --- |
@@ -30,7 +30,7 @@ The CPU replays used [3.1.0](https://github.com/MyoHub/myosuite/tree/v3.1.0) and
 Every mjlab-registered env id with a default `scripts/train_mjlab.py` run (Sarc/Fati/Reaf
 muscle-condition variants excluded here; they use the same checkpoint as their base env).
 
-**Deterministic success** measures the success rate of the mean action policy. The hilly terrain row reports CPU measurements. The other rows report mjlab measurements from `scripts/eval_mjlab_policy.py --backend mjlab`.
+**Deterministic success** measures the success rate of the mean action policy. All rows report mjlab measurements from `scripts/eval_mjlab_policy.py --backend mjlab`.
 
 A `-` in both columns indicates that the collection lacks a default policy for this task. The notes below describe the available evaluations.
 
@@ -80,27 +80,25 @@ run with `python scripts/train_mjlab.py <env_id> --agent.resume True --agent.loa
 | myoHandReachFixed-v0         | `model_97.pt`    | 100.0%                        |
 | myoHandReachRandom-v0        | `model_1912.pt`  | 96.9%                         |
 | myoLegDirectionalBackward-v0 | `model_681.pt`   | 100.0%²                       |
-| myoLegDirectionalForward-v0  | `model_583.pt`   | 96.9%²                        |
-| myoLegDirectionalRandom-v0   | `model_2000.pt`  | 53.8%                         |
-| myoLegHillyTerrainWalk-v0    | `model_4999.pt`  | CPU 0%³ ⁵ (20.7% with random hill heights) |
-| myoLegRoughTerrainWalk-v0    | `model_4176.pt`  | 91.0%¹ ⁵                      |
+| myoLegDirectionalForward-v0  | `model_555.pt`   | 94.5%¹ ²                      |
+| myoLegDirectionalRandom-v0   | `model_4087.pt`  | 93.0%¹                        |
+| myoLegHillyTerrainWalk-v0    | `model_3326.pt`  | 95.3%¹                        |
+| myoLegRoughTerrainWalk-v0    | `model_3203.pt`  | 96.9%¹                        |
 | myoLegStairTerrainWalk-v0    | -                  | -                             |
 | myoLegStandRandom-v0         | `model_3500.pt`  | 34.1%                         |
-| myoLegWalk-v0                | `model_1360.pt`  | 100.0%⁴                       |
+| myoLegWalk-v0                | `model_2056.pt`  | 96.9%¹                        |
 | myoTorsoExoPoseFixed-v0      | `model_188.pt`   | 100.0%                        |
 | myoTorsoPoseFixed-v0         | `model_103.pt`   | 100.0%                        |
 
-¹ Resumed on MyoSuite 3.0.0 from a run trained with mjlab 1.3.
+¹ Trained for MyoSuite 3.2 with the corrected centre-of-mass velocity and the sustained success criterion; 256 mjlab episodes with mean actions. On the CPU, the flat walk and the registered (single-start) hilly walk are solved, the forward walk solves 50 of 50 episodes and the random-direction walk 94 of 100. The rough-terrain policy solves 78% of 300 CPU episodes, where every episode draws a new terrain. With random hill heights the hilly policy solves 89%. The 3.1 and 3.0 policies stay under the tags `v3.1.0` and `v3.0`.
 
 ² `myoLegDirectionalForward-v0` and `myoLegDirectionalBackward-v0` swapped names after 3.0.0: the model faces `-y`, so the task that
 walks along `-y` is now the forward one. Each checkpoint moved with its task definition; a checkpoint downloaded under the old
 name walks in the opposite direction of the new one.
 
-³ The registered env is deterministic: `variant="fixed"` (hill height 0.63) and a fixed start, so the mean-action policy plays a single trajectory, which fell at step 673 in the original CPU evaluation with the 3.1 start. The separate 3.1.0 replay on MuJoCo 3.17.0 above ended at step 704. With `task_kwargs={"variant": "random"}` (hill height drawn from U(0.53, 0.73) at every reset), 256 CPU episodes give 20.7% (95% Wilson interval 16.2-26.1%) from the 3.1 start and 9.4% (128 episodes) from the old start; sampled actions on the registered env give 43.0% (128 episodes). The earlier 26.6% (one draw of 64 episodes) and 15.3% (mean of seeds 1-3) were measured on the mjlab twin, whose variation between seeds is not explained yet; the released 3.0.0 code gives 18.4, 19.9 and 14.1% on the same seeds, so 3.1 did not regress.
+³ 3.1 baseline `model_4999.pt`. The registered env is deterministic: `variant="fixed"` (hill height 0.63) and a fixed start, so the mean-action policy plays a single trajectory, which fell at step 673 in the original CPU evaluation with the 3.1 start. The separate 3.1.0 replay on MuJoCo 3.17.0 above ended at step 704. With `task_kwargs={"variant": "random"}` (hill height drawn from U(0.53, 0.73) at every reset), 256 CPU episodes give 20.7% (95% Wilson interval 16.2-26.1%) from the 3.1 start and 9.4% (128 episodes) from the old start; sampled actions on the registered env give 43.0% (128 episodes). The earlier 26.6% (one draw of 64 episodes) and 15.3% (mean of seeds 1-3) were measured on the mjlab twin, whose variation between seeds is not explained yet; the released 3.0.0 code gives 18.4, 19.9 and 14.1% on the same seeds, so 3.1 did not regress.
 
-⁴ Trained on MyoSuite 3.1.0 from the coupled-knee reset (#630): 4096 envs, seed 42, stopped on success at iteration 1360. Mean-action success 100% (1000 of 1000 steps) on seeds 0-4, 64 mjlab episodes each and the CPU env. It replaces `model_3000.pt`, which was trained from the pre-3.1 start, falls from the 3.1 start (*Coupled knee joints at reset (leg tasks)* below) and stays under the `v3.0` tag for MyoSuite 3.0. Like that checkpoint, it was trained with the earlier `com_vel`: after the `com_vel` fix it falls at step 161 (CPU env, seed 0; *Centre-of-mass velocity of the walk tasks* below), so use `model_1360.pt` with 3.1.0 for reproduction.
-
-⁵ The hilly terrain CPU results and the rough terrain mjlab result predate the `com_vel` fix. The 3.2.0 compatibility notes report the subsequent CPU replays.
+⁴ 3.1 baseline `model_1360.pt`. Trained on MyoSuite 3.1.0 from the coupled-knee reset (#630): 4096 envs, seed 42, stopped on success at iteration 1360. Mean-action success 100% (1000 of 1000 steps) on seeds 0-4, 64 mjlab episodes each and the CPU env. It replaces `model_3000.pt`, which was trained from the pre-3.1 start, falls from the 3.1 start (*Coupled knee joints at reset (leg tasks)* below) and stays under the `v3.0` tag for MyoSuite 3.0. Like that checkpoint, it was trained with the earlier `com_vel`: after the `com_vel` fix it falls at step 161 (CPU env, seed 0; *Centre-of-mass velocity of the walk tasks* below), so use `model_1360.pt` with 3.1.0 for reproduction.
 
 CPU evaluations that pass a NumPy array as `FatigueWrapper.fatigue_reset_vec` now reuse the requested initial fatigue in every episode. Earlier versions mutated that array during stepping, which changed later episodes. Reevaluate checkpoints measured with this configuration.
 
@@ -163,9 +161,7 @@ What changes for checkpoints between MyoSuite 3.0.x and 3.1.0. The notes below t
 **Not all published policies converged to the standard 95% threshold**, and training for more
 iterations may well reach higher success rates: `myoHandPoseRandom-v0` (36%, plateaued),
 `myoArmReachRandom-v0` (80%), `myoFingerReachRandom-v0` (73%),
-`myoLegDirectionalRandom-v0` (54%), `myoLegStandRandom-v0` (34%) and `myoLegHillyTerrainWalk-v0`
-(15%). `myoLegDirectionalRandom-v0` succeeds with exploration noise (99% sampled success) but only about half of the time with the mean
-action; the checkpoint is the best one of the run.
+and `myoLegStandRandom-v0` (34%).
 
 Re-evaluate a checkpoint after any change to an env's observations with
 `python scripts/eval_mjlab_policy.py <env_id> --backend mjlab`; train it again if its success rate drops
@@ -178,14 +174,14 @@ within 0.5 m/s of the target velocity on every control step of the last second. 
 and the reset keyframe already moves at about the target speed: a zero-action episode that falls after about 0.2 s had
 7 to 10 solved steps, and `evaluate_success` (more than 5 solved steps) gave 100 %. The rates in the table are measured on
 the last step of an episode. An episode that ends in a fall failed before and fails now; an episode that reaches the
-time limit now also needs its whole last second on target. The published mjlab scores use the earlier flag. See the 3.2.0 compatibility notes for the CPU replays. Rates from `evaluate_success`, or from any rule that counts an episode with
+time limit now also needs its whole last second on target. The 3.2 policies in the table are scored with the new flag, the 3.1 ones were scored with the earlier flag. Rates from `evaluate_success`, or from any rule that counts an episode with
 one solved step, are not comparable with earlier versions. The success criterion alone leaves observations, actions, rewards and dynamics unchanged. The separate centre of mass velocity correction affects policy inputs and rewards. The per-step flag is still reported as `on_target` (CPU `info`) and
 `Episode_Metrics/on_target` (mjlab, share of an episode's steps).
 
 The directional walks (`myoLegDirectionalForward-v0`, `myoLegDirectionalBackward-v0`, `myoLegDirectionalRandom-v0`)
 use the same rule (one second is 200 of their 0.005 s control steps, of 500 per episode). Random actions that fall
-after about 1 s had 15 to 69 solved steps and scored 100 % with `evaluate_success`; they now score 0 %. Their rows
-(96.9 %, 100 % and 53.8 %) were measured on mjlab with the per-step flag. See the 3.2.0 compatibility notes for the CPU replays.
+after about 1 s had 15 to 69 solved steps and scored 100 % with `evaluate_success`; they now score 0 %. The row
+of the backward walk (100 %) was measured on mjlab with the per-step flag; its CPU replays in the 3.2.0 compatibility notes are solved with the new one.
 
 **Terrain and CPU evaluation.** A deterministic CPU evaluation is a single trajectory. The mjlab twins of the
 rough, hilly and stairs walk tasks bake one terrain into the height field (Warp shares one `hfield_data` between
@@ -299,11 +295,11 @@ backends. Up to 3.1.0 `com_vel` was the mass-weighted mean of the linear part of
 rotation of the segments: 0.20 to 0.27 m/s off on average and up to 1.06 m/s along the walking direction on
 random-action rollouts, and 1.30 instead of 1.76 m/s at the reset keyframe. Two of the 403 observation values, the
 velocity reward and the `solved` flag change; shapes, keys, actions, control step and dynamics do not, so the env
-contract hash in `manifest.json` does not warn and the checkpoints still load. Affected published checkpoints:
+contract hash in `manifest.json` does not warn and the checkpoints still load. Affected 3.1 checkpoints:
 `myoLegWalk-v0` `model_1360.pt` (falls at step 161 after the fix, footnote ⁴), `myoLegRoughTerrainWalk-v0` `model_4176.pt` and
 `myoLegHillyTerrainWalk-v0` `model_4999.pt`; the stairs walk has no checkpoint and the `myoSarc`/`myoFati` variants use
 the checkpoint of their base env. They were trained on the earlier value, as an input and as the quantity the
-1.2 m/s target applies to. The CPU replays in the 3.2.0 compatibility notes show shorter episodes on all three tasks. Retrain before comparing walking speeds or success rates with new runs.
+1.2 m/s target applies to. The CPU replays in the 3.2.0 compatibility notes show shorter episodes on all three tasks. MyoSuite 3.2 replaces them (footnote ¹). Retrain your own policies before comparing walking speeds or success rates.
 
 **Bounded action std in the PPO defaults (#566).** The mjlab PPO configs of the muscle tasks and of `motorFinger*`
 (whose actions are clipped before the linear map to `ctrlrange`) now keep the policy's action std in [0.05, 1.0]. The

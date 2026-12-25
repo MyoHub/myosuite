@@ -25,7 +25,7 @@ Default policies
 
 .. warning::
 
-   The 3.1.0 flat walking policy (``myoLegWalk-v0``, ``model_1360.pt``) falls after 161 steps on the 3.2 development build (CPU, seed 0). Its input shape still matches. Use 3.1.0 for the original rollout. Retrain flat and terrain walking policies with the corrected centre of mass velocity. Reevaluate directional walking with the new success criterion. See :ref:`env-model-compatibility` for task IDs and dimensions.
+   The flat and terrain walking policies of 3.1 no longer succeed on 3.2, although their input shapes match: the flat walk (``model_1360.pt``) falls after 161 steps. MyoSuite 3.2 downloads new default policies for the flat, rough, hilly and directional walks. Retrain your own flat and terrain walking policies, and reevaluate directional ones with the new success criterion. See :ref:`env-model-compatibility` for task IDs and dimensions.
 
 Default mjlab (RSL-RL) checkpoints are hosted on `myohub/myosuite-3-baselines <https://huggingface.co/myohub/myosuite-3-baselines>`_
 on Hugging Face, and are downloaded automatically (cached by ``huggingface_hub``) the first time

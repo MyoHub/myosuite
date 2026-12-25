@@ -28,7 +28,7 @@ Changes since **v3.1.0** (2026-11-11).
 >
 > **Policy re-training required**
 > * `myoLegWalk-v0` and the rough, hilly and stairs walks: the centre-of-mass velocity in the observation and reward was
->   wrong and is corrected.
+>   wrong and is corrected. New default policies are published for the flat, rough and hilly walks.
 > * `myoChallengeChaseTagP2-v0`, `myoChallengeChaseTagP2eval-v0` and `myoChallengeChaseTagFBP2-v0`: the opponent's velocity
 >   in the observation is corrected.
 > * SAR tasks (`myoMimicFullbody-SAR-v0`, `myoMimicBimanual-SAR-v0`, `myoFullBodyWalkSAR-v0`): actions now span the fitted
@@ -65,8 +65,6 @@ Changes since **v3.1.0** (2026-11-11).
 * **ONNX export:** exports are staged and committed atomically after an ONNX/PyTorch parity check (`verify_onnx_parity`, `--no-verify` to skip) and can write a `<stem>.policy_spec.json` I/O sidecar (`--policy-spec`) ([#828]). `export_recurrent_to_onnx` exports stateful GRU and LSTM policies with explicit-state inputs and checks them over multi-step playback ([#847]).
 * **Deployment manifests with physical model identity:** `myosuite.utils.deployment_manifest` records a path-independent hash of the compiled model, a separate kinematic fingerprint, ordered I/O, control timing, artifact hashes and runtime versions. Checkpoint manifests (schema 2) carry this provenance and `load_policy` validates it before deserialising a checkpoint (a reviewed difference needs an explicit override that warns). ONNX exports made with `--env` write a provenance sidecar that the CPU verification checks before ONNX Runtime loads the graph, and provenance export refuses unpinned `hf://` sources ([#724], [#725], [#726]).
 * **Mixtures of policy snapshots:** `myosuite.utils.policy_mixture` selects snapshots over the last part of a run and runs one per episode. `scripts/eval_mjlab_policy.py --mixture N` evaluates such a mixture; `scripts/train_sb3.py --snapshot-freq N` saves snapshots with SB3's `CheckpointCallback` to a folder that must be new or empty, and `find_vec_normalize` finds a snapshot's own normaliser.
-* **Distribution-matching reward ([#950]).** `myosuite.terms.distribution_reward` rewards a policy for reproducing the
-  variability of a target, given as a mean and covariance, a Gaussian mixture or samples. No registered env uses it yet.
 * **`myosuite-terms` CLI:** searches the catalog of MDP terms and feature wrappers (`myosuite.terms.catalog`) so existing terms are found before new ones are written; tests check that every term module is covered ([#823]).
 * **`scripts/train_sb3.py --vec-env subproc` runs each CPU env in its own process ([#1012]).** The default stays
   `dummy`.
@@ -80,6 +78,10 @@ Changes since **v3.1.0** (2026-11-11).
 * **Reserve weights per dof in static optimization ([#1107]).** `StaticOptimizationConfig.reserve_weight` scales the cost of
   each dof's reserve. A weight of 0 leaves the reserve out of the cost, for example for a joint reaction along a
   translational dof. The default does not change results.
+* **Distribution-matching reward ([#950], [#951]).** `myosuite.terms.distribution_reward` rewards a policy for
+  reproducing the variability of a target, given as a mean and covariance, a Gaussian mixture or samples.
+  `DistributionMatchingWrapper` adds it to a CPU env and `mdp.DistributionMatchingReward` to an mjlab task. No registered
+  env uses it. See `docs/source/developer/distribution-matching-reward.md`.
 
 ### Changed
 
@@ -90,7 +92,7 @@ Changes since **v3.1.0** (2026-11-11).
   mink 1.3 or newer is now required on every Python version, because its MuJoCo 3.10 floor no longer conflicts with
   mjlab; below Python 3.14 the lock moves from mink 1.1.0 to 1.3.0. Intel macOS support ends with this release.
   MuJoCo 3.11 publishes macOS wheels for Apple Silicon.
-* **`myoLegWalk-v0` baseline:** the 3.1 checkpoint (`model_3000.pt`) falls from the coupled-knee reset of 3.1.0 (0 % success); the `v3.1` / `v3.1.0` tags of the baselines repo now hold `model_1360.pt`, trained on 3.1.0. The hilly-terrain baseline is evaluated with `task_kwargs={"variant": "random"}`, since the registered fixed hill is a single deterministic trajectory. See `docs/baseline_checkpoints.md` ([#744], [#745], [#963]).
+* **`myoLegWalk-v0` baseline:** the 3.1 checkpoint (`model_3000.pt`) falls from the coupled-knee reset of 3.1.0 (0 % success); the `v3.1` / `v3.1.0` tags of the baselines repo now hold `model_1360.pt`, trained on 3.1.0. For 3.2, the tags `v3.2` / `v3.2.0` hold new policies for the flat, rough and hilly walks and the forward and random directional walks. The hilly-terrain baseline is evaluated with `task_kwargs={"variant": "random"}`, since the registered fixed hill is a single deterministic trajectory. See `docs/baseline_checkpoints.md` ([#744], [#745], [#963]).
 * **Python 3.11 default across CI, docs and install guides ([#808]).** Workflows (`python-app.yml`, `docs.yml`,
   `pipy_release.yml`), Read the Docs and `uv` setup examples now pin to Python 3.11 instead of 3.10. Package metadata
   keeps `requires-python = ">=3.10"` (tested on Linux CI) until the MuJoCo 4 transition, and the full CI matrix adds
@@ -573,6 +575,7 @@ Changes since **v3.1.0** (2026-11-11).
 [#928]: https://github.com/MyoHub/myosuite/pull/928
 [#944]: https://github.com/MyoHub/myosuite/pull/944
 [#950]: https://github.com/MyoHub/myosuite/pull/950
+[#951]: https://github.com/MyoHub/myosuite/pull/951
 [#963]: https://github.com/MyoHub/myosuite/pull/963
 [#974]: https://github.com/MyoHub/myosuite/pull/974
 [#981]: https://github.com/MyoHub/myosuite/pull/981
