@@ -4,6 +4,9 @@ A policy only works on the observations, actions and control step it was trained
 *contract* records exactly those; its short hash is stored in ``manifest.json`` next to the
 checkpoint and compared with the current env when a downloaded checkpoint is used.
 
+A policy trained on a subject (``make_env(env_id, scales=..., total_mass=...)``) also
+records that subject: its scales, total mass and the digest of the compiled model.
+
 A policy trained through an action map (:mod:`myosuite.utils.action_map`) does not command one
 action per muscle. Its checkpoint records the map under :data:`ACTION_MAP_FIELD` (in the
 checkpoint's ``infos`` and, if written, in ``manifest.json``); :func:`action_map_kind` finds
@@ -14,8 +17,10 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import subprocess
 import warnings
+from collections.abc import Mapping
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -92,6 +97,87 @@ def contract_from_env(env: Any) -> dict[str, Any]:
     return contract
 
 
+def subject_record(
+    scales: Mapping[str, Any] | str | os.PathLike[str] | None,
+    total_mass: float | None,
+) -> dict[str, Any] | None:
+    """The subject of an env as JSON data, or ``None`` for the nominal body.
+
+    Returns:
+        ``scales`` and ``total_mass``. A scale file is recorded by its name and content
+        hash, never by its path.
+    """
+    if scales is None and total_mass is None:
+        return None
+    from myosuite.core.body_scaling import _plain_scales  # noqa: PLC0415
+    from myosuite.utils.deployment_manifest import artifact_record  # noqa: PLC0415
+
+    if isinstance(scales, (str, os.PathLike)):
+        record: Any = {"file": Path(scales).name, **artifact_record(scales)}
+    else:
+        record = None if scales is None else _nan_to_none(_plain_scales(scales))
+    return {
+        "scales": record,
+        "total_mass": None if total_mass is None else float(total_mass),
+    }
+
+
+def _model_digest(env: Any) -> dict[str, str]:
+    """Hash of the env's compiled model without file paths, and what it depends on."""
+    from myosuite.utils.deployment_manifest import model_identity  # noqa: PLC0415
+
+    identity = model_identity(env.unwrapped.model)
+    return {
+        "model_digest": identity["physical_sha256"],
+        "digest_algorithm": identity["algorithm"],
+        "mujoco_version": identity["mujoco_version"],
+    }
+
+
+def _comparable(a: Mapping[str, Any], b: Mapping[str, Any]) -> bool:
+    """Whether two digests come from the same algorithm and MuJoCo version."""
+    return all(a.get(k) == b.get(k) for k in ("digest_algorithm", "mujoco_version"))
+
+
+def _same_scales(a: Any, b: Any) -> bool:
+    """Whether two recorded ``scales`` agree; files are compared by content."""
+    if isinstance(a, dict) and isinstance(b, dict) and "sha256" in a and "sha256" in b:
+        return a["sha256"] == b["sha256"]
+    return a == b
+
+
+def _env_digest(
+    env_id: str,
+    scales: Mapping[str, Any] | str | os.PathLike[str] | None = None,
+    total_mass: float | None = None,
+) -> dict[str, str]:
+    """:func:`_model_digest` of a newly built env (the mjlab twin has the same model)."""
+    from myosuite import make_env  # noqa: PLC0415
+
+    subject = {"scales": scales, "total_mass": total_mass}
+    env = make_env(env_id, **{k: v for k, v in subject.items() if v is not None})
+    try:
+        return _model_digest(env)
+    finally:
+        env.close()
+
+
+def _nan_to_none(value: Any) -> Any:
+    """Missing measured points as ``null``: NaN is not valid JSON."""
+    if isinstance(value, dict):
+        return {k: _nan_to_none(v) for k, v in value.items()}
+    if isinstance(value, list):
+        return [_nan_to_none(v) for v in value]
+    return None if value != value else value
+
+
+def _body(subject: dict[str, Any] | None) -> str:
+    """A subject for messages: its model digest, or the nominal body."""
+    if subject is None:
+        return "the nominal body"
+    return f"the subject with model digest {str(subject.get('model_digest'))[:12]}"
+
+
 def contract_hash(contract: dict[str, Any]) -> str:
     """Return a 12-character hash of a contract (stable across runs and platforms)."""
     canonical = json.dumps(contract, sort_keys=True, separators=(",", ":"))
@@ -121,6 +207,8 @@ def write_manifest(
     success: float | None = None,
     steps: int | None = None,
     note: str | None = None,
+    scales: Mapping[str, Any] | str | os.PathLike[str] | None = None,
+    total_mass: float | None = None,
     action_map: dict[str, Any] | None = None,
     deployment: dict[str, Any] | None = None,
     env: Any | None = None,
@@ -134,11 +222,14 @@ def write_manifest(
         success: Deterministic success rate in percent, if measured.
         steps: Environment steps the policy was trained for, if known.
         note: Free text (for example how success is scored).
+        scales: The ``scales`` the env was built with, if a subject. Without ``env``, an
+            env is built for the subject to record its model.
+        total_mass: The ``total_mass`` the env was built with, if any.
         action_map: Manifest of the action map the policy acts through, if any.
         deployment: Explicit deployment provenance (actual model/I/O/reference data).
-        env: Actual CPU env, including configured physical edits. When no explicit
-            contract is supplied, a default env is constructed and recorded. Passing
-            a contract alone preserves the inexpensive legacy metadata-only path.
+        env: Actual CPU env, including configured physical edits. Its own subject is recorded;
+            other ``scales`` or ``total_mass`` raise ``ValueError``. For the nominal body,
+            passing a contract alone builds no env and records metadata only.
 
     Returns:
         Path of the written manifest. For envs whose body is built from ``musclemimic_models``
@@ -146,13 +237,31 @@ def write_manifest(
         releases while the contract does not, and loaders build the recorded one.
     """
     checkpoint_dir = Path(checkpoint_dir)
-    if deployment is None and (env is not None or contract is None):
+    if env is not None:
+        built = getattr(env.unwrapped, "subject", None) or {}
+        for name, value in (subject_record(scales, total_mass) or {}).items():
+            if value is not None and not _same_scales(value, built.get(name)):
+                raise ValueError(
+                    f"The env was built with {name}={built.get(name)!r}, not {value!r}."
+                )
+        subject = {**built, **_model_digest(env)} if built else None
+    else:
+        subject = subject_record(scales, total_mass)
+    if deployment is None and (
+        env is not None or contract is None or subject is not None
+    ):
         from myosuite import make_env
         from myosuite.utils.deployment_manifest import env_deployment_manifest
 
         owned_env = env is None
-        env = make_env(env_id) if owned_env else env
+        if owned_env:
+            kwargs: dict[str, Any] = {}
+            if scales is not None or total_mass is not None:
+                kwargs = {"scales": scales, "total_mass": total_mass}
+            env = make_env(env_id, **kwargs)
         try:
+            if subject is not None:
+                subject.update(_model_digest(env))
             if contract is None:
                 contract = contract_from_env(env)
             deployment = env_deployment_manifest(
@@ -195,6 +304,10 @@ def write_manifest(
     models_version = env_models_version(env_id)
     if models_version is not None:
         manifest[MANIFEST_FIELD] = models_version
+    if subject is not None:
+        if "model_digest" not in subject:
+            subject.update(_env_digest(env_id, scales, total_mass))
+        manifest["subject"] = subject
     path = checkpoint_dir / MANIFEST_NAME
     path.write_text(json.dumps(manifest, indent=2) + "\n")
     return path
@@ -206,21 +319,90 @@ def read_manifest(checkpoint_dir: str | Path) -> dict[str, Any] | None:
     return json.loads(path.read_text()) if path.is_file() else None
 
 
-def check_contract(env_id: str, checkpoint_dir: str | Path) -> bool:
-    """Warn when a checkpoint's recorded contract differs from the current env.
+def check_contract(
+    env_id: str,
+    checkpoint_dir: str | Path,
+    *,
+    scales: Mapping[str, Any] | str | os.PathLike[str] | None = None,
+    total_mass: float | None = None,
+    env: Any | None = None,
+    strict: bool = False,
+) -> bool:
+    """Warn when a checkpoint's recorded contract or subject differs from the current env.
 
     Args:
         env_id: Registered env id the checkpoint is about to be used on.
         checkpoint_dir: Folder with the checkpoint and its manifest.
+        scales: The ``scales`` of the env the checkpoint is used on, if a subject.
+        total_mass: The ``total_mass`` of that env, if any.
+        env: The CPU env itself, instead of ``scales`` and ``total_mass``. Needed for a
+            subject env with ``features`` that edit the model, which *env_id* alone does
+            not show.
+        strict: Raise instead of warning when the subjects differ or cannot be compared.
 
     Returns:
-        ``False`` when the contract hashes differ, ``True`` otherwise (also when the folder
-        has no manifest, or the manifest records no contract, as for the MuscleMimic policy).
+        ``False`` when the subjects (model digests) or the contract hashes differ, or when
+        the subject was recorded with another MuJoCo version. ``True`` otherwise, also when
+        the manifest records no contract (as for the MuscleMimic policy) or a nominal env is
+        used without a manifest. A checkpoint without a recorded subject counts as nominal. A nominal env with a nominal checkpoint is checked as
+        before.
+
+    Raises:
+        ValueError: With ``strict``, if the checkpoint's subject differs from the env's
+            (including a subject checkpoint on the nominal body, or the reverse), or if
+            both ``env`` and ``scales`` or ``total_mass`` are given.
     """
+    if env is not None and (scales is not None or total_mass is not None):
+        raise ValueError("Pass either env or scales and total_mass, not both.")
     manifest = read_manifest(checkpoint_dir)
+    trained = None if manifest is None else manifest.get("subject")
+    if env is None:
+        subject = subject_record(scales, total_mass)
+    else:
+        subject = getattr(env.unwrapped, "subject", None)
+    if trained is not None or subject is not None:
+        digest = (
+            _env_digest(env_id, scales, total_mass)
+            if env is None
+            else _model_digest(env)
+        )
+        if trained is not None:
+            expected = trained
+        else:
+            # Scales of one give the nominal body, so compare with the trained model.
+            recorded = ((manifest or {}).get("deployment") or {}).get("model") or {}
+            expected = {
+                "model_digest": recorded.get("physical_sha256"),
+                "digest_algorithm": recorded.get("algorithm"),
+                "mujoco_version": recorded.get("mujoco_version"),
+            }
+            if not _comparable(expected, digest):
+                expected = _env_digest(env_id)
+        comparable = _comparable(expected, digest)
+        if not comparable or digest["model_digest"] != expected["model_digest"]:
+            if subject is not None:
+                subject = {**subject, **digest}
+            body = _body(trained) if manifest else "no recorded body (nominal assumed)"
+            message = (
+                f"The checkpoint for {env_id} was trained on {body}, but the "
+                f"env is built for {_body(subject)}: the bodies differ, so the policy "
+                "may not work."
+            )
+            if not comparable:
+                message = (
+                    f"The body of the checkpoint for {env_id} was recorded with MuJoCo "
+                    f"{expected.get('mujoco_version')} and cannot be compared on "
+                    f"{digest['mujoco_version']}. Check it with the recorded version."
+                )
+            if strict:
+                raise ValueError(message)
+            warnings.warn(message, stacklevel=2)
+            return False
     if manifest is None or not manifest.get("contract"):
         return True
-    current = contract_hash(env_contract(env_id))
+    current = contract_hash(
+        env_contract(env_id) if env is None else contract_from_env(env)
+    )
     if current == manifest["contract_hash"]:
         return True
     warnings.warn(
