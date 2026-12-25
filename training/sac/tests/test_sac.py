@@ -591,9 +591,11 @@ def test_failed_rerun_leaves_no_stale_summary(
 
     monkeypatch.setattr(sac_train.VecEnvAdapter, "step", _boom)
     (tmp_path / "summary.json").write_text('{"method": "sac"}')
+    (tmp_path / "training_state.pt").write_text("older run")
     with pytest.raises(RuntimeError, match="env step failed"):
         sac_train.train_sac(sac_train.SACConfig(run_dir=tmp_path, export_onnx=False))
     assert not (tmp_path / "summary.json").exists()
+    assert not (tmp_path / "training_state.pt").exists()
 
     (tmp_path / "summary.json").write_text('{"method": "ppo"}')
     with pytest.raises(FileExistsError):

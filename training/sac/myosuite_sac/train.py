@@ -599,6 +599,8 @@ def train_sac(cfg: SACConfig) -> dict[str, Any]:
             learning_curve = counters["learning_curve"]
         # A rejected request keeps the previous result; a crash from here on leaves none.
         claim_summary(run_dir, "sac")
+        if cfg.resume is None:  # nor an older run's state for --resume to continue
+            (run_dir / "training_state.pt").unlink(missing_ok=True)
         start_updates = updates
         step_num = start_step
 
