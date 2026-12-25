@@ -22,7 +22,7 @@ def safe_tanh_log_det_jacobian(x: torch.Tensor) -> torch.Tensor:
 
 
 class HypersphereNorm(nn.Module):
-    """Project last-dimension features onto the ``sqrt(d)``-hypersphere (ONNX-native)."""
+    """RMS projection to the ``sqrt(d)``-sphere; ``nn.RMSNorm`` has no ONNX opset 17 export."""
 
     def __init__(self, dim: int, eps: float = 1e-6) -> None:
         super().__init__()
