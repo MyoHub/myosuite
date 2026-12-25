@@ -583,19 +583,21 @@ def test_rejected_request_keeps_the_previous_summary(tmp_path: Path) -> None:
 def test_failed_rerun_leaves_no_stale_summary(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """A rerun that crashes must not leave the previous run's summary.json behind."""
+    """A rerun that crashes must not leave the previous run's results behind."""
     import myosuite_sac.train as sac_train
+    from myosuite_training.training_state import RUN_OUTPUTS
 
     def _boom(*_args: object, **_kwargs: object) -> None:
         raise RuntimeError("env step failed")
 
     monkeypatch.setattr(sac_train.VecEnvAdapter, "step", _boom)
     (tmp_path / "summary.json").write_text('{"method": "sac"}')
-    (tmp_path / "training_state.pt").write_text("older run")
+    for name in RUN_OUTPUTS:
+        (tmp_path / name).write_text("older run")
     with pytest.raises(RuntimeError, match="env step failed"):
         sac_train.train_sac(sac_train.SACConfig(run_dir=tmp_path, export_onnx=False))
     assert not (tmp_path / "summary.json").exists()
-    assert not (tmp_path / "training_state.pt").exists()
+    assert not any((tmp_path / name).exists() for name in RUN_OUTPUTS)
 
     (tmp_path / "summary.json").write_text('{"method": "ppo"}')
     with pytest.raises(FileExistsError):
