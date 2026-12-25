@@ -342,7 +342,8 @@ def check_contract(
 
     Returns:
         ``False`` when the subjects (model digests) or the contract hashes differ, or when
-        the subject was recorded with another MuJoCo version. ``True`` otherwise, also when
+        the env or the checkpoint is scaled and the checkpoint was recorded with
+        another MuJoCo version. ``True`` otherwise, also when
         the manifest records no contract (as for the MuscleMimic policy) or a nominal env is
         used without a manifest. A checkpoint without a recorded subject counts as nominal. A nominal env with a nominal checkpoint is checked as
         before.

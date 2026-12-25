@@ -14,11 +14,10 @@ from __future__ import annotations
 
 import contextlib
 import contextvars
-import copy
 import functools
 import json
 import os
-from collections.abc import Callable, Iterable, Iterator, Mapping
+from collections.abc import Callable, Iterable, Iterator
 from dataclasses import dataclass
 from typing import Any
 
@@ -214,9 +213,9 @@ def cpu_task_spec(env_id: str) -> CpuTaskSpec:
             f"{env_id} has no max_episode_steps in either gymnasium or _ENV_REGISTRY."
         )
     kwargs = {**spec.kwargs, **_KWARGS.get()}
-    if isinstance(kwargs.get("scales"), Mapping):
-        # The spec is built later, so a caller's edits must not reach it.
-        kwargs["scales"] = copy.deepcopy(dict(kwargs["scales"]))
+    if kwargs.get("scales") is not None:
+        # The spec is built later, so a caller's edits to the factors must not reach it.
+        kwargs["scales"] = _plain_scales(kwargs["scales"])
     task = CpuTaskSpec(
         env_id=env_id,
         kwargs=kwargs,
