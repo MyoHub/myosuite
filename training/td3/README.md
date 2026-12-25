@@ -215,8 +215,8 @@ report the main process only (`ru_maxrss`) and torch's CUDA allocator only (MuJo
 buffers are not included).
 
 Budgets are whole PPO rollouts (CPU: 2048 steps; GPU: envs x 24 steps) and whole TD3
-vector steps, so both arms run exactly the same number of environment steps; the
-harness rejects budgets that would be rounded.
+vector steps, so both arms run exactly the same number of environment steps; both
+commands reject budgets that would be rounded.
 
 ### Results
 
@@ -274,13 +274,13 @@ training time in seconds.
 Reproduce one arm, for example (the CPU runs used `OMP_NUM_THREADS=4`):
 
 ```bash
-python training/td3/scripts/benchmark_ppo.py --method td3 --backend cpu \
+python training/td3/scripts/benchmark_ppo.py --backend cpu \
     --env-id myoElbowPose1D6MRandom-v0 --num-envs 4 --env-steps 196608 \
     --eval-every-steps 49152 --eval-episodes 20 --seed 1 --out-dir logs/td3_bench
-python training/td3/scripts/benchmark_ppo.py --method ppo --backend cpu \
+myosuite-training-bench ppo --backend cpu \
     --env-id myoElbowPose1D6MRandom-v0 --env-steps 196608 \
     --eval-every-steps 49152 --eval-episodes 20 --seed 1 --out-dir logs/td3_bench
-python training/td3/scripts/benchmark_ppo.py --method td3 --backend mjlab \
+python training/td3/scripts/benchmark_ppo.py --backend mjlab \
     --env-id myoMimic-v0 --num-envs 256 --env-steps 1966080 --eval-every-steps 491520 \
     --eval-episodes 14 --batch-size 8192 --buffer-size 2048 --num-updates 2 \
     --seed 1 --out-dir logs/td3_bench

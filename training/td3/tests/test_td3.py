@@ -311,7 +311,7 @@ def test_cli_and_benchmark_harness(
     out = tmp_path / "bench"
     bench.main(
         [
-            "--method", "td3", "--backend", "cpu", "--env-id", ELBOW,
+            "--backend", "cpu", "--env-id", ELBOW,
             "--num-envs", "2", "--env-steps", "40", "--eval-episodes", "1",
             "--out-dir", str(out), "--learning-starts", "5", "--no-export-onnx",
         ]
@@ -328,7 +328,7 @@ def test_cli_and_benchmark_harness(
         with pytest.raises(SystemExit):
             bench.main(
                 [
-                    "--method", "td3", "--backend", "cpu", "--env-id", ELBOW,
+                    "--backend", "cpu", "--env-id", ELBOW,
                     "--env-steps", "40", "--out-dir", str(out), *extra,
                 ]
             )  # fmt: skip
