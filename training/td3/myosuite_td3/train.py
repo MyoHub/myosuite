@@ -20,7 +20,7 @@ import torch
 import torch.nn.functional as F
 import torch.optim as optim
 import tyro
-from torch.amp import GradScaler, autocast
+from torch.amp import autocast
 
 from myosuite_td3.graphs import UpdateGraphs
 from myosuite_td3.mirror import MirrorMap, mirror_batch
@@ -95,12 +95,8 @@ class TD3Config:
     v_max: float = 10.0
     reward_normalization: bool = True
     """Scale rewards by the running return statistics so returns fit ``[v_min, v_max]`` (heuristic)."""
-    use_cdq: bool = True
-    """Clipped double Q: use the smaller of the two critics."""
-    obs_normalization: bool = True
     amp: bool = True
-    """Mixed precision on CUDA for effective batches of at least 512."""
-    amp_dtype: Literal["bfloat16", "float16"] = "bfloat16"
+    """bfloat16 mixed precision on CUDA for effective batches of at least 512."""
     compile: bool = False
     """Compile the critic and actor losses with ``torch.compile``: faster updates after a
     start-up cost, so it pays off for long GPU runs with large batches."""
@@ -110,7 +106,7 @@ class TD3Config:
     The updates then sample the buffer as it was before the step, so a transition is first used
     one step later."""
     cuda_graph: bool = False
-    """Capture the update step as a CUDA graph (CUDA only, ``amp_dtype`` ``bfloat16``): the same kernels,
+    """Capture the update step as a CUDA graph (CUDA only): the same kernels,
     launched once instead of one by one. It changes the speed only."""
     mirror_map: Path | None = None
     """``.npz`` with ``obs_index``, ``obs_sign`` and ``act_index`` (see ``myosuite_td3.mirror``) of the
@@ -120,7 +116,6 @@ class TD3Config:
     """With ``mirror_map``: make the actor exactly mirror equivariant."""
     mirror_replay: bool = True
     """With ``mirror_map``: add the mirror image of every sampled batch."""
-    obs_store_dtype: Literal["float32", "float16"] = "float32"
     eval_episodes: int = 4
     eval_every: int = 0
     """Learning-curve evaluation period in vector steps (``0``: final evaluation only)."""
@@ -217,16 +212,14 @@ def use_cuda_graph(cfg: TD3Config, device: torch.device) -> bool:
     """Whether the update step runs as a CUDA graph (``cfg.cuda_graph``).
 
     Raises:
-        ValueError: If the graph is requested without CUDA, with float16 scaling or with ``compile``.
+        ValueError: If the graph is requested without CUDA or with ``compile``.
     """
     if not cfg.cuda_graph:
         return False
     if device.type != "cuda":
         raise ValueError("cuda_graph needs a CUDA device")
-    if cfg.compile or (cfg.amp and cfg.amp_dtype == "float16"):
-        raise ValueError(
-            "cuda_graph needs amp_dtype bfloat16 (or --no-amp) and no --compile"
-        )
+    if cfg.compile:
+        raise ValueError("cuda_graph cannot be combined with --compile")
     return True
 
 
@@ -282,9 +275,7 @@ def train_td3(cfg: TD3Config) -> dict[str, Any]:
     effective_batch_size = batch_per_env * cfg.num_envs * (2 if mirror_replay else 1)
     use_amp = bool(cfg.amp and device.type == "cuda" and effective_batch_size >= 512)
     use_graph = use_cuda_graph(cfg, device)
-    amp_dtype = torch.bfloat16 if cfg.amp_dtype == "bfloat16" else torch.float16
     amp_dev = "cuda" if device.type == "cuda" else "cpu"
-    scaler = GradScaler(amp_dev, enabled=use_amp and amp_dtype == torch.float16)
 
     overlap: OverlappedUpdates | None = None
     envs = VecEnvAdapter(
@@ -308,11 +299,7 @@ def train_td3(cfg: TD3Config) -> dict[str, Any]:
         critic_hidden_dim = cfg.critic_hidden_dim or (512 if low_dof else 1024)
         gamma = cfg.gamma if cfg.gamma is not None else (0.97 if low_dof else 0.99)
 
-        obs_normalizer = (
-            EmpiricalNormalization(shape=n_obs, device=device)
-            if cfg.obs_normalization
-            else None
-        )
+        obs_normalizer = EmpiricalNormalization(shape=n_obs, device=device)
         reward_normalizer = (
             RewardNormalizer(
                 cfg.num_envs,
@@ -373,9 +360,6 @@ def train_td3(cfg: TD3Config) -> dict[str, Any]:
             n_steps=cfg.num_steps,
             gamma=gamma,
             device=device,
-            obs_dtype=(
-                torch.float16 if cfg.obs_store_dtype == "float16" else torch.float32
-            ),
         )
 
         # With overlap the updates draw from their own random state, the step from the global one.
@@ -386,7 +370,7 @@ def train_td3(cfg: TD3Config) -> dict[str, Any]:
         q_params = list(qnet.parameters())
         q_tgt_params = list(qnet_target.parameters())
 
-        _step = partial(optimizer_step, scaler=scaler, max_grad_norm=cfg.max_grad_norm)
+        _step = partial(optimizer_step, max_grad_norm=cfg.max_grad_norm)
 
         def critic_loss_fn(
             obs_b: torch.Tensor,
@@ -399,7 +383,7 @@ def train_td3(cfg: TD3Config) -> dict[str, Any]:
         ) -> tuple[torch.Tensor, torch.Tensor]:
             with autocast(
                 device_type=amp_dev,
-                dtype=amp_dtype,
+                dtype=torch.bfloat16,
                 enabled=use_amp,
                 cache_enabled=not use_graph,
             ):
@@ -410,12 +394,11 @@ def train_td3(cfg: TD3Config) -> dict[str, Any]:
                     q1_proj, q2_proj = qnet_target.projection(
                         next_obs_b, next_act, rewards_b, bootstrap, discount
                     )
-                    if cfg.use_cdq:
-                        q1_val = qnet_target.get_value(q1_proj)
-                        q2_val = qnet_target.get_value(q2_proj)
-                        q1_proj = q2_proj = torch.where(
-                            (q1_val < q2_val).unsqueeze(1), q1_proj, q2_proj
-                        )
+                    q1_val = qnet_target.get_value(q1_proj)
+                    q2_val = qnet_target.get_value(q2_proj)
+                    q1_proj = q2_proj = torch.where(
+                        (q1_val < q2_val).unsqueeze(1), q1_proj, q2_proj
+                    )
                 qf1, qf2 = qnet(obs_b, act_b)
                 qf_loss = (
                     -(q1_proj * F.log_softmax(qf1.float(), dim=1)).sum(dim=1).mean()
@@ -427,15 +410,14 @@ def train_td3(cfg: TD3Config) -> dict[str, Any]:
         def actor_loss_fn(obs_b: torch.Tensor) -> torch.Tensor:
             with autocast(
                 device_type=amp_dev,
-                dtype=amp_dtype,
+                dtype=torch.bfloat16,
                 enabled=use_amp,
                 cache_enabled=not use_graph,
             ):
                 qf1, qf2 = qnet(obs_b, actor(obs_b))
                 q1 = qnet.get_value(F.softmax(qf1.float(), dim=1))
                 q2 = qnet.get_value(F.softmax(qf2.float(), dim=1))
-                q = torch.minimum(q1, q2) if cfg.use_cdq else 0.5 * (q1 + q2)
-                return -q.mean()
+                return -torch.minimum(q1, q2).mean()
 
         if cfg.compile:
             critic_loss_fn = torch.compile(critic_loss_fn)
@@ -496,10 +478,7 @@ def train_td3(cfg: TD3Config) -> dict[str, Any]:
             "actor_optimizer": actor_optimizer,
             "q_optimizer": q_optimizer,
         }
-        if scaler.is_enabled():
-            components["scaler"] = scaler
-        if obs_normalizer is not None:
-            components["obs_normalizer"] = obs_normalizer
+        components["obs_normalizer"] = obs_normalizer
         if reward_normalizer is not None:
             components["reward_normalizer"] = reward_normalizer
         generators = {} if overlap is None else {"update": overlap.generator}
@@ -539,13 +518,12 @@ def train_td3(cfg: TD3Config) -> dict[str, Any]:
                 if mirror_replay:
                     batch = mirror_batch(batch, mirror_t)
                 with torch.no_grad():
-                    if obs_normalizer is not None:
-                        batch["observations"] = obs_normalizer(
-                            batch["observations"], update=False
-                        )
-                        batch["next"]["observations"] = obs_normalizer(
-                            batch["next"]["observations"], update=False
-                        )
+                    batch["observations"] = obs_normalizer(
+                        batch["observations"], update=False
+                    )
+                    batch["next"]["observations"] = obs_normalizer(
+                        batch["next"]["observations"], update=False
+                    )
                     if reward_normalizer is not None:
                         batch["next"]["rewards"] = reward_normalizer(
                             batch["next"]["rewards"]
@@ -585,16 +563,12 @@ def train_td3(cfg: TD3Config) -> dict[str, Any]:
             # A resumed run refills its empty buffer before the first update.
             learn = global_step >= start_step + cfg.learning_starts
             with torch.no_grad():
-                if obs_normalizer is not None and mirror_t is not None:
+                if mirror_t is not None:
                     # Statistics of the observations and their mirror images stay mirror symmetric.
                     obs_normalizer.update(
                         torch.cat([obs, obs[:, mirror_t[0]] * mirror_t[1]])
                     )
-                norm_obs = (
-                    obs_normalizer(obs, update=mirror_t is None)
-                    if obs_normalizer is not None
-                    else obs
-                )
+                norm_obs = obs_normalizer(obs, update=mirror_t is None)
                 if global_step < cfg.learning_starts:
                     actions = torch.empty(
                         (cfg.num_envs, n_act), dtype=torch.float32, device=device
@@ -703,9 +677,7 @@ def train_td3(cfg: TD3Config) -> dict[str, Any]:
                 "actor": actor.state_dict(),
                 "qnet": qnet.state_dict(),
                 "qnet_target": qnet_target.state_dict(),
-                "obs_normalizer": (
-                    obs_normalizer.state_dict() if obs_normalizer is not None else None
-                ),
+                "obs_normalizer": obs_normalizer.state_dict(),
                 "reward_normalizer": (
                     reward_normalizer.state_dict()
                     if reward_normalizer is not None

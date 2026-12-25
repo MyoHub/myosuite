@@ -205,10 +205,10 @@ def test_cuda_graph_updates_train_like_eager(
 
 
 @pytest.mark.tier1
-def test_cuda_graph_needs_cuda_and_bfloat16() -> None:
+def test_cuda_graph_needs_cuda_and_no_compile() -> None:
     with pytest.raises(ValueError, match="needs a CUDA device"):
         use_cuda_graph(TD3Config(cuda_graph=True), torch.device("cpu"))
-    with pytest.raises(ValueError, match="bfloat16"):
+    with pytest.raises(ValueError, match="--compile"):
         use_cuda_graph(TD3Config(cuda_graph=True, compile=True), torch.device("cuda:0"))
     assert not use_cuda_graph(TD3Config(), torch.device("cpu"))
 

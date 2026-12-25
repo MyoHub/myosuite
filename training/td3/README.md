@@ -119,7 +119,7 @@ draw by draw, because the updates use their own generator.
 
 `--cuda-graph` (off by default) records the update step (critic, delayed actor, target averaging) as CUDA
 graphs and replays them, which removes the Python dispatch of the many small kernels per update. It
-needs CUDA and bf16 (the default), and cannot be combined with `--compile`. The first two updates of each
+needs CUDA, and cannot be combined with `--compile`. The first two updates of each
 kind run eagerly, the graphs are recorded at the third; until then the environments wait, also with `--overlap`. The random numbers are drawn eagerly, so a seeded run
 trains like the eager one. Vector steps per second of the trainer alone (a stub environment without physics,
 999 observations, 573 actions, 512 environments, batch 3072, 6 updates per step, RTX 5090, 400 steps):
