@@ -5,8 +5,10 @@ variant of TD3: many parallel environments, a distributional (C51) twin critic w
 clipped double Q, target policy smoothing, delayed policy updates, n-step returns and
 per-environment exploration noise. Following
 [`training-guidelines.md`](../../docs/source/developer/training-guidelines.md) and
-[#961](https://github.com/MyoHub/myosuite/pull/961), this is the one TD3 implementation
-under the family name `td3`, with essential parameters and no per-task presets.
+[#961](https://github.com/MyoHub/myosuite/pull/961), this is the TD3 package under the
+family name `td3`, with essential parameters and no per-task presets.
+`scripts/train_sb3.py --algo td3` remains the plain Stable-Baselines3 TD3 on the CPU
+(no `mjlab`, no distributional critic).
 
 ## Attribution
 
@@ -161,8 +163,8 @@ differ from FastTD3's base settings:
   running std of the discounted return, at least by `max|G| / 10`. This heuristic keeps
   returns near the default support `[-10, 10]` whether a task pays `-3500` per episode
   (`myoChallengeRelocateP1-v0`) or a few units (`myoMimic-v0`); it is not a hard bound.
-  Evaluation of `myoMimic-v0` draws episode starts uniformly
-  (`myosuite_training.evaluation.EVAL_TASK_KWARGS`), so they don't depend on the policy. `--no-reward-normalization`
+  Evaluation seeds every episode, which fixes its start also for `myoMimic-v0`, so
+  starts don't depend on the policy. `--no-reward-normalization`
   with explicit `--v-min/--v-max` restores the upstream behaviour.
 - **Sizes from the action dimension**: up to 16 actuators use a
   256/512 actor/critic and `gamma = 0.97`, larger bodies 512/1024 and `gamma = 0.99`.
