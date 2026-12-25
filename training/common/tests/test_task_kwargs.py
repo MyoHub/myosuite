@@ -54,3 +54,41 @@ def test_task_kwargs_reach_evaluation_and_manifest(tmp_path: Path) -> None:
     assert '"frame_skip": 5' in manifest["note"]
     with pytest.warns(UserWarning, match="contract"):
         assert not check_contract(ELBOW, tmp_path)
+
+
+@pytest.mark.tier2
+def test_scale_file_is_recorded_without_its_path(tmp_path: Path) -> None:
+    """The manifest is published with checkpoints, so local paths must not reach it."""
+    pytest.importorskip("torch")
+    from myosuite_training.artifacts import write_run_manifests
+    from myosuite_training.evaluation import make_eval_env
+
+    scale_file = tmp_path / "private_folder" / "subject.xml"
+    scale_file.parent.mkdir()
+    scale_file.write_text(
+        "<OpenSimDocument><ScaleSet><objects><Scale><scales>1.05 1.05 1.05</scales>"
+        "<segment>femur_l</segment></Scale></objects></ScaleSet></OpenSimDocument>"
+    )
+    kwargs = {"scales": str(scale_file), "frame_skip": 5}
+    env = make_eval_env("myoLegWalk-v0", kwargs)
+    try:
+        obs_dim, act_dim = env.observation_space.shape[0], env.action_space.shape[0]
+    finally:
+        env.close()
+    run_dir = tmp_path / "run"
+    run_dir.mkdir()
+    path = write_run_manifests(
+        run_dir,
+        "myoLegWalk-v0",
+        obs_dim=obs_dim,
+        act_dim=act_dim,
+        env_steps=1,
+        success_pct=None,
+        onnx_path=None,
+        has_cpu_env=True,
+        task_kwargs=kwargs,
+    )
+    text = path.read_text()
+    assert "private_folder" not in text
+    assert "subject.xml" in text
+    assert '"frame_skip": 5' in json.loads(text)["note"]

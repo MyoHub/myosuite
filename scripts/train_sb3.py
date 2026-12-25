@@ -23,6 +23,7 @@ from typing import Literal
 
 import numpy as np
 from stable_baselines3 import PPO, SAC, TD3
+from stable_baselines3.common.base_class import BaseAlgorithm
 from stable_baselines3.common.callbacks import CheckpointCallback
 from stable_baselines3.common.monitor import Monitor
 from stable_baselines3.common.utils import set_random_seed
@@ -126,8 +127,20 @@ def build_model(
     verbose: int = 0,
     tensorboard_log: str | None = None,
     device: str = "auto",
-):
-    """The Stable-Baselines3 ``MlpPolicy`` model this script trains (default settings)."""
+) -> BaseAlgorithm:
+    """The Stable-Baselines3 ``MlpPolicy`` model this script trains (default settings).
+
+    Args:
+        algo: ``"ppo"``, ``"sac"`` or ``"td3"``.
+        env: Vectorized training environment.
+        seed: Seed of the model.
+        verbose: Stable-Baselines3 verbosity level.
+        tensorboard_log: Folder for TensorBoard logs, if any.
+        device: Torch device.
+
+    Returns:
+        The untrained model.
+    """
     return ALGOS[algo](
         "MlpPolicy",
         env,
