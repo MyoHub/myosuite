@@ -848,13 +848,14 @@ def train_sac(cfg: SACConfig) -> dict[str, Any]:
             )
 
         eval_solved: float | None = None
-        if cfg.eval_episodes > 0 and has_cpu_env:
-            mimic_c = cfg.eval_mimic_clips if cfg.env_id == "myoMimic-v0" else 0
+        mimic_c = cfg.eval_mimic_clips if cfg.env_id == "myoMimic-v0" else 0
+        # eval_episodes=0 still scores the Mimic clips; returns stay None then.
+        if has_cpu_env and (cfg.eval_episodes > 0 or mimic_c != 0):
             has_point = bool(learning_curve) and (
                 learning_curve[-1]["global_step"] == step_num
             )
             # A point restored by --resume may have used another eval_episodes.
-            if has_point and step_num > start_step:
+            if has_point and step_num > start_step and cfg.eval_episodes > 0:
                 ev_final = dict(learning_curve[-1])
                 if mimic_c != 0:
                     ev_m = evaluate_actor(
@@ -884,22 +885,24 @@ def train_sac(cfg: SACConfig) -> dict[str, Any]:
                     mimic_clips=mimic_c,
                     task_kwargs=envs.task_kwargs,
                 )
-                if has_point:
-                    learning_curve.pop()
-                learning_curve.append(
-                    {
-                        "global_step": step_num,
-                        "env_steps": total_env_steps,
-                        "train_wall_s": round(train_wall_s, 4),
-                        **{k: v for k, v in ev_final.items() if k != "mimic_eval"},
-                    }
-                )
+                if cfg.eval_episodes > 0:
+                    if has_point:
+                        learning_curve.pop()
+                    learning_curve.append(
+                        {
+                            "global_step": step_num,
+                            "env_steps": total_env_steps,
+                            "train_wall_s": round(train_wall_s, 4),
+                            **{k: v for k, v in ev_final.items() if k != "mimic_eval"},
+                        }
+                    )
             save_state(train_wall_s)  # now with the final curve point
-            eval_solved = ev_final["final_solved_rate"]
-            summary["eval_return"] = ev_final["mean_return"]
-            summary["eval_solved_rate"] = ev_final["final_solved_rate"]
-            summary["eval_any_step_solved_rate"] = ev_final["any_step_solved_rate"]
-            summary["eval_episode_length"] = ev_final["mean_episode_length"]
+            if cfg.eval_episodes > 0:
+                eval_solved = ev_final["final_solved_rate"]
+                summary["eval_return"] = ev_final["mean_return"]
+                summary["eval_solved_rate"] = ev_final["final_solved_rate"]
+                summary["eval_any_step_solved_rate"] = ev_final["any_step_solved_rate"]
+                summary["eval_episode_length"] = ev_final["mean_episode_length"]
             if "mimic_eval" in ev_final:
                 summary["mimic_eval"] = ev_final["mimic_eval"]
 

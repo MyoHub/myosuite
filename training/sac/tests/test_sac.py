@@ -324,6 +324,33 @@ def test_mimic_final_eval_preserves_curve_return(
 
 
 @pytest.mark.tier2
+def test_zero_eval_episodes_still_scores_mimic_clips(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from myosuite_sac.train import SACConfig, train_sac
+
+    _use_synthetic_mimic_clip(tmp_path, monkeypatch)
+    summary = train_sac(
+        SACConfig(
+            env_id="myoMimic-v0",
+            run_dir=tmp_path / "run",
+            num_envs=1,
+            max_global_steps=4,
+            batch_size=2,
+            learning_starts=2,
+            actor_hidden_dim=32,
+            critic_hidden_dim=32,
+            eval_episodes=0,
+            eval_mimic_clips=1,
+            log_every=0,
+            export_onnx=False,
+        )
+    )
+    assert summary["mimic_eval"]["n_clips"] == 1
+    assert summary["eval_return"] is None and summary["learning_curve"] == []
+
+
+@pytest.mark.tier2
 def test_zero_one_action_space_scaled_exactly_once_in_train_loop(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
