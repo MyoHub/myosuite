@@ -506,6 +506,8 @@ def run_ppo_baseline(
     """
     from myosuite_training.artifacts import require_myosuite_apis
 
+    if env_steps < 1:
+        raise ValueError(f"env_steps must be positive, got {env_steps}")
     if backend not in ("cpu", "mjlab"):
         raise ValueError(f"Unsupported backend {backend!r}; expected 'cpu' or 'mjlab'")
     if backend == "cpu" and num_envs != 1:
@@ -702,8 +704,10 @@ def run_method_arm(
     if clash:
         parser.error(f"{', '.join(clash)} is set by the harness; use its own flags")
     # Equal budgets: the PPO arm refuses budgets it would round, so this one does too.
-    if args.env_steps % args.num_envs:
-        parser.error(f"--env-steps must be a multiple of --num-envs ({args.num_envs})")
+    if args.env_steps < 1 or args.env_steps % args.num_envs:
+        parser.error(
+            f"--env-steps must be a positive multiple of --num-envs ({args.num_envs})"
+        )
 
     run_dir = args.out_dir / args.backend / args.env_id / f"{method}_s{args.seed}"
     steps = args.env_steps // args.num_envs
