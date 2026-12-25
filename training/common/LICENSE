@@ -5,14 +5,12 @@ helpers in this directory are licensed under the Apache License, Version 2.0
 (Copyright (c) MyoSuite Authors; full license text included below).
 
 `SimpleReplayBuffer` and `EmpiricalNormalization` in
-`myosuite_training/buffer.py` were moved unchanged in behaviour from
-`training/sac/myosuite_sac/buffer.py` (feat/training-sac at c9b7a7a1), which adapted them from
+`myosuite_training/buffer.py` are adapted from
 https://github.com/younggyoseo/FastTD3 and https://github.com/pytorch-labs/LeanRL
-and carries the notices below.
+and carry the notices below.
 
 --------------------------------------------------------------------------------
-`myosuite_training/buffer.py` keeps the FastDSAC copyright line that
-`training/sac/myosuite_sac/buffer.py` carries
+`myosuite_training/buffer.py` also carries the FastDSAC copyright line
 (https://github.com/EIT-EAST-Lab/FastDSAC_official):
 
 MIT License

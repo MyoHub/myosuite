@@ -117,6 +117,26 @@ def _make_vec_env(
     return _SpawnVecEnv(factories) if vec_env == "subproc" else DummyVecEnv(factories)
 
 
+def build_model(
+    algo: str,
+    env: VecEnv,
+    *,
+    seed: int,
+    verbose: int = 0,
+    tensorboard_log: str | None = None,
+    device: str = "auto",
+):
+    """The Stable-Baselines3 ``MlpPolicy`` model this script trains (default settings)."""
+    return ALGOS[algo](
+        "MlpPolicy",
+        env,
+        seed=seed,
+        verbose=verbose,
+        tensorboard_log=tensorboard_log,
+        device=device,
+    )
+
+
 def evaluate(
     model, env_id: str, episodes: int, seed: int, vecnorm=None
 ) -> tuple[float, float]:
@@ -158,8 +178,8 @@ def main(argv: list[str] | None = None) -> Path:
     try:
         if args.normalize:
             env = VecNormalize(env, norm_obs=True, norm_reward=False, clip_obs=10.0)
-        model = ALGOS[args.algo](
-            "MlpPolicy",
+        model = build_model(
+            args.algo,
             env,
             seed=args.seed,
             verbose=1,

@@ -4,9 +4,8 @@
 # LICENSE file in the root directory of this source tree.
 """Tensor vector-environment adapter over ``myosuite.make_env`` for CPU and ``mjlab``.
 
-Moved from ``training/sac/myosuite_sac/env.py`` (``feat/training-sac`` at c9b7a7a1, not
-yet on ``dev``) so off-policy methods can share one copy of the terminal-observation,
-time-out and action-bound handling.
+Off-policy methods share one copy of the terminal-observation, time-out and action-bound
+handling here.
 """
 
 from __future__ import annotations
