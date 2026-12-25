@@ -59,12 +59,12 @@ replay buffer: a resumed run starts new episodes and refills the buffer for
 
 ## Benchmark against PPO
 
-Per [`docs/source/developer/training-guidelines.md`](../../docs/source/developer/training-guidelines.md) (`#961`) and [`MyoHub/myosuite#953`](https://github.com/MyoHub/myosuite/issues/953), `myosuite-sac` was benchmarked side by side against PPO (Stable-Baselines3 `PPO("MlpPolicy")` on CPU via `scripts/train_sb3.py::_make_vec_env`; RSL-RL `myo_ppo_runner_cfg` on `mjlab` GPU via `scripts/train_mjlab.py::run_train`) on:
+Per [`docs/source/developer/training-guidelines.md`](../../docs/source/developer/training-guidelines.md) (`#961`) and [`MyoHub/myosuite#953`](https://github.com/MyoHub/myosuite/issues/953), `myosuite-sac` was benchmarked side by side against PPO (Stable-Baselines3 `PPO("MlpPolicy")` on CPU via `scripts/train_sb3.py::build_model`; RSL-RL `myo_ppo_runner_cfg` on `mjlab` GPU via `scripts/train_mjlab.py::run_train`) on:
 
 1. **Six multi-DoF GPU `mjlab` tasks** (`512` parallel envs, `1.23M` to `2.46M` steps, `39` to `354` muscles), where the simulation dominates the wall time and replay reuse matters;
 2. **the four canonical tasks** of `training-guidelines.md` (CPU, plus the registered `mjlab` twins).
 
-All runs use the environments' observations, actions and rewards unchanged, 3 matched seeds (`1, 2, 3`) and the same environment-step budget per task. Every checkpoint is evaluated deterministically on fresh seeded CPU episodes (`seed + 10000 + ep`) through `myosuite_training.evaluation`, which draws `myoMimic-v0` starts uniformly; final-step and any-step solved rates are both reported (`#953`).
+All runs use the environments' observations, actions and rewards unchanged, 3 matched seeds (`1, 2, 3`) and the same environment-step budget per task. Every checkpoint is evaluated deterministically on fresh seeded CPU episodes (`seed + 10000 + ep`) through `myosuite_training.evaluation` (a seeded reset fixes each start, also for `myoMimic-v0`); final-step and any-step solved rates are both reported (`#953`).
 
 **Summary** (24 December 2026):
 - **Reaching and posing (`39` to `50` muscles):** SAC ends far above PPO. `myoHandReachRandom-v0`: `644.42 ± 56.85` (`63.3%` final / `85.0%` any-step solved) vs `201.50 ± 124.62` (`0.0%` / `1.7%`). `myoArmReachRandom-v0`: `520.80 ± 83.69` (`46.7%` / `56.7%`) vs `-62.52 ± 5.33` (`0.0%`). `myoHandPoseRandom-v0`: `-165.37 ± 5.97` vs `-286.47 ± 4.78` (neither solves).
@@ -213,24 +213,34 @@ All Elbow runs end 100 % solved. Seeded runs with and without `--overlap` are no
 
 ```bash
 for seed in 1 2 3; do
-  for method in ppo sac; do
-    cpu_envs=$([ "$method" = "ppo" ] && echo 1 || echo 4)
+  ppo() { myosuite-training-bench ppo --seed "$seed" --out-dir logs/sac_bench "$@"; }
+  sac() { python training/sac/scripts/benchmark_ppo.py --seed "$seed" "$@"; }  # writes to logs/sac_bench
 
-    # 1. Realistic multi-million-step GPU mjlab tasks (512 envs, batch_size=4096, num_updates=8)
-    python training/sac/scripts/benchmark_ppo.py --method "$method" --backend mjlab --env-id myoHandReachRandom-v0 --num-envs 512 --env-steps 1228800 --eval-every-steps 307200 --batch-size 4096 --buffer-size 4096 --num-updates 8 --compile --eval-episodes 20 --seed "$seed"
-    python training/sac/scripts/benchmark_ppo.py --method "$method" --backend mjlab --env-id myoArmReachRandom-v0 --num-envs 512 --env-steps 1228800 --eval-every-steps 307200 --batch-size 4096 --buffer-size 4096 --num-updates 8 --compile --eval-episodes 20 --seed "$seed"
-    python training/sac/scripts/benchmark_ppo.py --method "$method" --backend mjlab --env-id myoHandPoseRandom-v0 --num-envs 512 --env-steps 1228800 --eval-every-steps 307200 --batch-size 4096 --buffer-size 4096 --num-updates 8 --compile --eval-episodes 20 --seed "$seed"
-    python training/sac/scripts/benchmark_ppo.py --method "$method" --backend mjlab --env-id myoLegRoughTerrainWalk-v0 --num-envs 512 --env-steps 2457600 --eval-every-steps 614400 --batch-size 4096 --buffer-size 4096 --num-updates 8 --compile --eval-episodes 12 --seed "$seed"
-    python training/sac/scripts/benchmark_ppo.py --method "$method" --backend mjlab --env-id myoChallengeTableTennisP0-v0 --num-envs 512 --env-steps 2457600 --eval-every-steps 614400 --batch-size 4096 --buffer-size 4096 --num-updates 8 --compile --eval-episodes 20 --seed "$seed"
-    python training/sac/scripts/benchmark_ppo.py --method "$method" --backend mjlab --env-id myoChallengeChaseTagFBP2-v0 --num-envs 512 --env-steps 2457600 --eval-every-steps 614400 --batch-size 4096 --buffer-size 4096 --num-updates 8 --compile --eval-episodes 16 --seed "$seed"
+  # 1. Realistic multi-million-step GPU mjlab tasks (512 envs, batch_size=4096, num_updates=8)
+  for task in "myoHandReachRandom-v0 1228800 307200 20" "myoArmReachRandom-v0 1228800 307200 20" \
+              "myoHandPoseRandom-v0 1228800 307200 20" "myoLegRoughTerrainWalk-v0 2457600 614400 12" \
+              "myoChallengeTableTennisP0-v0 2457600 614400 20" "myoChallengeChaseTagFBP2-v0 2457600 614400 16"; do
+    read -r env steps every episodes <<< "$task"
+    args=(--backend mjlab --env-id "$env" --num-envs 512 --env-steps "$steps" --eval-every-steps "$every" --eval-episodes "$episodes")
+    ppo "${args[@]}"
+    sac "${args[@]}" --batch-size 4096 --buffer-size 4096 --num-updates 8 --compile
+  done
 
-    # 2. Canonical four tasks, CPU (4 threads per run) then GPU
-    OMP_NUM_THREADS=4 python training/sac/scripts/benchmark_ppo.py --method "$method" --backend cpu --env-id myoElbowPose1D6MRandom-v0 --num-envs "$cpu_envs" --env-steps 196608 --eval-every-steps 49152 --batch-size 256 --buffer-size 4096 --num-updates 2 --eval-episodes 20 --seed "$seed"
-    OMP_NUM_THREADS=4 python training/sac/scripts/benchmark_ppo.py --method "$method" --backend cpu --env-id myoChallengeRelocateP1-v0 --num-envs "$cpu_envs" --env-steps 196608 --eval-every-steps 49152 --batch-size 256 --buffer-size 2048 --num-updates 2 --eval-episodes 16 --seed "$seed"
-    OMP_NUM_THREADS=4 python training/sac/scripts/benchmark_ppo.py --method "$method" --backend cpu --env-id myoFullBodyDirectional-v0 --num-envs "$cpu_envs" --env-steps 98304 --eval-every-steps 24576 --batch-size 256 --buffer-size 2048 --num-updates 2 --eval-episodes 12 --seed "$seed"
-    OMP_NUM_THREADS=4 python training/sac/scripts/benchmark_ppo.py --method "$method" --backend cpu --env-id myoMimic-v0 --num-envs "$cpu_envs" --env-steps 98304 --eval-every-steps 24576 --batch-size 256 --buffer-size 2048 --num-updates 2 --eval-episodes 10 --seed "$seed"
-    python training/sac/scripts/benchmark_ppo.py --method "$method" --backend mjlab --env-id myoElbowPose1D6MRandom-v0 --num-envs 512 --env-steps 983040 --eval-every-steps 245760 --batch-size 2048 --buffer-size 2048 --num-updates 2 --compile --eval-episodes 20 --seed "$seed"
-    python training/sac/scripts/benchmark_ppo.py --method "$method" --backend mjlab --env-id myoMimic-v0 --num-envs 256 --env-steps 1966080 --eval-every-steps 491520 --batch-size 2048 --buffer-size 1024 --num-updates 2 --compile --eval-episodes 14 --seed "$seed"
+  # 2. Canonical four tasks, CPU (4 threads per run; PPO on 1 env, SAC on 4)
+  for task in "myoElbowPose1D6MRandom-v0 196608 49152 20 4096" "myoChallengeRelocateP1-v0 196608 49152 16 2048" \
+              "myoFullBodyDirectional-v0 98304 24576 12 2048" "myoMimic-v0 98304 24576 10 2048"; do
+    read -r env steps every episodes buffer <<< "$task"
+    args=(--backend cpu --env-id "$env" --env-steps "$steps" --eval-every-steps "$every" --eval-episodes "$episodes")
+    OMP_NUM_THREADS=4 ppo "${args[@]}"
+    OMP_NUM_THREADS=4 sac "${args[@]}" --num-envs 4 --batch-size 256 --buffer-size "$buffer" --num-updates 2
+  done
+
+  # 3. Canonical tasks with an mjlab twin
+  for task in "myoElbowPose1D6MRandom-v0 512 983040 245760 20 2048" "myoMimic-v0 256 1966080 491520 14 1024"; do
+    read -r env envs steps every episodes buffer <<< "$task"
+    args=(--backend mjlab --env-id "$env" --num-envs "$envs" --env-steps "$steps" --eval-every-steps "$every" --eval-episodes "$episodes")
+    ppo "${args[@]}"
+    sac "${args[@]}" --batch-size 2048 --buffer-size "$buffer" --num-updates 2 --compile
   done
 done
 myosuite-training-bench table logs/sac_bench

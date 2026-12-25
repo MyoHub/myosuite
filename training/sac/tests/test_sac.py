@@ -489,29 +489,27 @@ def test_actor_and_critic_heads_return_float32_under_bfloat16_autocast() -> None
     assert torch.isfinite(logp).all() and torch.isfinite(q_means).all()
 
 
-def test_benchmark_ppo_cpu_rejects_multi_env(tmp_path: Path) -> None:
-    """CPU PPO benchmark baseline must enforce --num-envs 1."""
+def test_benchmark_script_runs_the_sac_arm(tmp_path: Path) -> None:
     import importlib.util
 
     spec = importlib.util.spec_from_file_location(
-        "sac_benchmark_ppo",
-        Path(__file__).resolve().parents[1] / "scripts" / "benchmark_ppo.py",
+        "sac_benchmark_ppo", _SAC_ROOT / "scripts" / "benchmark_ppo.py"
     )
     assert spec is not None and spec.loader is not None
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
-    with pytest.raises(ValueError, match="--num-envs 1"):
-        mod.run_ppo(
-            env_id="myoElbowPose1D6MRandom-v0",
-            backend="cpu",
-            seed=1,
-            num_envs=4,
-            env_steps=64,
-            eval_every_steps=0,
-            eval_episodes=1,
-            mimic_clips=0,
-            run_dir=tmp_path / "ppo_bad",
-        )
+    elbow = "myoElbowPose1D6MRandom-v0"
+    mod.main(
+        [
+            "--backend", "cpu", "--env-id", elbow, "--num-envs", "2",
+            "--env-steps", "40", "--batch-size", "8", "--eval-episodes", "1",
+            "--out-dir", str(tmp_path),
+        ]
+    )  # fmt: skip
+    summary = json.loads(
+        (tmp_path / "cpu" / elbow / "sac_s1" / "summary.json").read_text()
+    )
+    assert summary["env_steps"] == 40 and summary["eval_return"] is not None
 
 
 @pytest.mark.tier1
