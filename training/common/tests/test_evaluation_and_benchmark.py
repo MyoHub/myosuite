@@ -292,14 +292,36 @@ else:
 
 
 @pytest.mark.tier2
-def test_mimic_eval_starts_do_not_depend_on_the_policy(
+def test_clip_evaluation_has_no_time_limit(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """A seeded reset of a used env starts like a fresh one, despite adaptive starts."""
+    """Episodes keep the registered time limit; the clip metrics run without one."""
+    from myosuite.envs.myo.tasks.mimic.tracking import metrics
+
+    _use_synthetic_clip(tmp_path, monkeypatch)
+    seen = []
+
+    def _record(_policy: object, env: object, clips: range) -> dict[str, float]:
+        seen.append(env.unwrapped.task)
+        return {"norm_return": 0.0, "tracked_to_end": 0.0, "mpjpe_mm": 0.0}
+
+    monkeypatch.setattr(metrics, "evaluate", _record)
+    out = evaluate_policy_cpu(
+        "myoMimic-v0",
+        lambda _obs: np.zeros(1, dtype=np.float32),
+        episodes=0,
+        seed=1,
+        mimic_clips=-1,
+        task_kwargs={"overrides": {"reset.gamma": 0.5}},
+    )
+    assert out["mimic_eval"]["n_clips"] == 1
+    assert seen[0].episode_length_s is None
+    assert seen[0].reset.gamma == 0.5
+
+
+def _use_synthetic_clip(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     from myosuite.envs.myo.tasks.mimic.tracking.models import compiled_body
     from myosuite.envs.myo.tasks.mimic.tracking.motion import write_synthetic_clip
-
-    from myosuite_training.evaluation import make_eval_env
 
     root = tmp_path / "kit"
     root.mkdir()
@@ -312,6 +334,16 @@ def test_mimic_eval_starts_do_not_depend_on_the_policy(
         "myosuite.envs.myo.tasks.mimic.tracking.kit_split",
         lambda _split: root / "kit_train.txt",
     )
+
+
+@pytest.mark.tier2
+def test_mimic_eval_starts_do_not_depend_on_the_policy(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A seeded reset of a used env starts like a fresh one, despite adaptive starts."""
+    from myosuite_training.evaluation import make_eval_env
+
+    _use_synthetic_clip(tmp_path, monkeypatch)
     seeds = range(10_001, 10_013)
     fresh = []
     for seed in seeds:

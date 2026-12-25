@@ -95,9 +95,10 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     return args
 
 
-def _make_vec_env(
+def make_vec_env(
     env_id: str, n_envs: int, seed: int, vec_env: Literal["dummy", "subproc"] = "dummy"
 ) -> VecEnv:
+    """Seeded, monitored vector environment of ``env_id`` (env ``i`` uses ``seed + i``)."""
     if n_envs < 1:
         raise ValueError("n_envs must be positive")
 
@@ -173,7 +174,7 @@ def main(argv: list[str] | None = None) -> Path:
     out.parent.mkdir(parents=True, exist_ok=True)
     set_random_seed(args.seed)
 
-    base_env = env = _make_vec_env(args.env_id, args.n_envs, args.seed, args.vec_env)
+    base_env = env = make_vec_env(args.env_id, args.n_envs, args.seed, args.vec_env)
     failed = True
     try:
         if args.normalize:

@@ -137,6 +137,36 @@ def save_training_state(
     tmp.replace(path)
 
 
+#: Files a trainer writes into its run folder, besides ``summary.json``.
+RUN_OUTPUTS = (
+    "training_state.pt",
+    "model_final.pt",
+    "model_final.onnx",
+    "model_final.onnx.manifest.json",
+    "manifest.json",
+    "config.json",
+)
+
+
+def resume_run_dir(resume: Path) -> Path:
+    """Run folder of a ``--resume`` value (the folder itself or its state file)."""
+    resume = Path(resume)
+    return resume if resume.is_dir() else resume.parent
+
+
+def remove_stale_outputs(run_dir: Path, resume: Path | None) -> None:
+    """Remove :data:`RUN_OUTPUTS` of an earlier run; call after a resume state loaded.
+
+    Args:
+        run_dir: Folder the run writes into.
+        resume: ``--resume`` value; its own folder is left untouched.
+    """
+    if resume is not None and resume_run_dir(resume).resolve() == run_dir.resolve():
+        return
+    for name in RUN_OUTPUTS:
+        (run_dir / name).unlink(missing_ok=True)
+
+
 def load_training_state(
     path: Path,
     *,
