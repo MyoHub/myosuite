@@ -132,10 +132,8 @@ class SACActor(nn.Module):
         init_std: float = 0.35,
         log_std_min: float = -10.0,
         log_std_max: float = 2.0,
-        use_dem: bool = True,
         dem_temperature: float = 1.0,
         dem_logit_clip: float = 3.0,
-        use_hypersphere_norm: bool = True,
         scale_min: float = 0.5,
         scale_max: float = 1.5,
         device: torch.device | str | None = None,
@@ -156,7 +154,6 @@ class SACActor(nn.Module):
         self.num_envs = num_envs
         self.log_std_min = float(log_std_min)
         self.log_std_max = float(log_std_max)
-        self.use_dem = bool(use_dem)
         self.dem_temperature = float(dem_temperature)
         self.dem_logit_clip = float(dem_logit_clip)
 
@@ -169,11 +166,10 @@ class SACActor(nn.Module):
             nn.Linear(h1, h2, device=device),
             nn.ReLU(inplace=True),
             nn.Linear(h2, h3, device=device),
-            HypersphereNorm(h3) if use_hypersphere_norm else nn.Identity(),
+            HypersphereNorm(h3),
             nn.SiLU(),
         )
-        out_mult = 3 if self.use_dem else 2
-        self.fc_out = nn.Linear(h3, n_act * out_mult, device=device)
+        self.fc_out = nn.Linear(h3, n_act * 3, device=device)  # mean, log std, DEM
         target_log_std = math.log(float(init_std))
         frac = (target_log_std - self.log_std_min) / (
             self.log_std_max - self.log_std_min
@@ -218,14 +214,10 @@ class SACActor(nn.Module):
         h = self.net(obs)
         with torch.autocast(device_type=h.device.type, enabled=False):
             out = self.fc_out(h.float())
-        if self.use_dem:
-            mean, raw_log_std, explr_logits = torch.chunk(out, 3, dim=-1)
-            explr_w: torch.Tensor | float = self._compute_explr_weights(
-                explr_logits, scale_multiplier=scale_multiplier
-            )
-        else:
-            mean, raw_log_std = torch.chunk(out, 2, dim=-1)
-            explr_w = 1.0
+        mean, raw_log_std, explr_logits = torch.chunk(out, 3, dim=-1)
+        explr_w = self._compute_explr_weights(
+            explr_logits, scale_multiplier=scale_multiplier
+        )
         log_std = self.log_std_min + 0.5 * (self.log_std_max - self.log_std_min) * (
             torch.tanh(raw_log_std) + 1.0
         )
@@ -274,9 +266,7 @@ class SACActor(nn.Module):
     ) -> torch.Tensor:
         """Sample rollout actions on-device.
 
-        ``self.expl_scales`` modulates per-actuator DEM softmax concentration when
-        ``use_dem=True``, and directly scales the per-environment Gaussian exploration
-        radius when ``use_dem=False``.
+        ``self.expl_scales`` modulates the per-actuator DEM softmax concentration.
         """
         if dones is not None:
             done_mask = (dones.view(-1, 1) > 0).to(self.expl_scales.dtype)
@@ -293,8 +283,6 @@ class SACActor(nn.Module):
             if noise_sampler is not None
             else torch.randn_like(mean)
         )
-        if not self.use_dem:
-            std = std * self.expl_scales
         return torch.tanh(mean + std * noise)
 
 
@@ -306,7 +294,6 @@ class GaussianDistCritic(nn.Module):
         n_obs: int,
         n_act: int,
         hidden_dim: int = 1024,
-        use_hypersphere_norm: bool = True,
         std_bias: float = 1e-6,
         device: torch.device | str | None = None,
     ) -> None:
@@ -321,9 +308,7 @@ class GaussianDistCritic(nn.Module):
         self.fc2 = _BatchedLinear(2, h1, h2, device=device)
         self.act2 = nn.ReLU(inplace=True)
         self.fc3 = _BatchedLinear(2, h2, h3, device=device)
-        self.post_norm: nn.Module = (
-            HypersphereNorm(h3) if use_hypersphere_norm else nn.Identity()
-        )
+        self.post_norm = HypersphereNorm(h3)
         self.act3 = nn.SiLU()
         self.fc_out = _BatchedLinear(2, h3, 2, device=device)
 

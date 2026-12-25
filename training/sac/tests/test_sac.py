@@ -57,9 +57,7 @@ def test_hypersphere_dem_actor_zeta_and_unbounded_gaussian_critic() -> None:
     rms = torch.sqrt(torch.mean(z_out * z_out, dim=-1)).numpy()
     np.testing.assert_allclose(rms, np.ones_like(rms), atol=1e-4)
 
-    actor = SACActor(
-        n_obs=24, n_act=8, num_envs=4, hidden_dim=128, init_std=0.35, use_dem=True
-    )
+    actor = SACActor(n_obs=24, n_act=8, num_envs=4, hidden_dim=128, init_std=0.35)
     obs_zero = torch.zeros(4, 24)
     _, init_std_vec = actor.get_mean_and_std(obs_zero)
     assert bool(((init_std_vec > 0.2) & (init_std_vec < 0.5)).all())

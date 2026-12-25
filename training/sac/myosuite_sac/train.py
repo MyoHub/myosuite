@@ -20,7 +20,7 @@ import torch
 import torch.nn as nn
 import torch.optim as optim
 import tyro
-from torch.amp import GradScaler, autocast
+from torch.amp import autocast
 
 from myosuite_sac.networks import GaussianDistCritic, SACActor, ZetaNoiseSampler
 from myosuite_training.adapters import VecEnvAdapter, resolve_device, scale_unit_actions
@@ -71,15 +71,12 @@ class SACConfig:
     lr_end_factor: float = 1.0
     actor_hidden_dim: int | None = None
     critic_hidden_dim: int | None = None
-    use_hypersphere_norm: bool = True
-    obs_normalization: bool = True
     reward_scale: float = 0.2
     huber_delta: float = 50.0
     alpha_init: float | None = None
     scale_alpha_by_action_dim: bool = False
     target_entropy_ratio: float = 0.5
     target_sigma: float | None = None
-    use_dem: bool = True
     dem_temperature: float = 1.0
     dem_logit_clip: float = 3.0
     zeta_mu: float = 2.0
@@ -90,13 +87,11 @@ class SACConfig:
     log_std_min: float = -10.0
     log_std_max: float = 2.0
     amp: bool = True
-    amp_dtype: Literal["bfloat16", "float16"] = "bfloat16"
     compile: bool = False
     overlap: bool = True
     """Step the environments while the updates run in a second thread, on a second CUDA stream
     (on by default; CUDA only, other devices step and update in turn). The updates then sample the buffer as it was before the step, so a transition
     is first used one step later, and draw from their own seeded generator."""
-    obs_store_dtype: Literal["float32", "float16"] = "float32"
     eval_episodes: int = 4
     eval_every: int = 0
     eval_mimic_clips: int = 10  # -1 evaluates all clips in the motion library
@@ -244,11 +239,6 @@ def train_sac(cfg: SACConfig) -> dict[str, Any]:
     batch_per_env = max(1, resolved_batch_size // cfg.num_envs)
     effective_batch_size = batch_per_env * cfg.num_envs
     use_amp = bool(cfg.amp and device.type == "cuda" and effective_batch_size >= 512)
-    amp_dtype = torch.bfloat16 if cfg.amp_dtype == "bfloat16" else torch.float16
-    scaler = GradScaler(
-        device=device.type if device.type == "cuda" else "cpu",
-        enabled=(use_amp and amp_dtype == torch.float16),
-    )
 
     overlap: OverlappedUpdates | None = None
     envs = VecEnvAdapter(
@@ -292,11 +282,7 @@ def train_sac(cfg: SACConfig) -> dict[str, Any]:
         else:
             target_entropy = -float(n_act) * float(cfg.target_entropy_ratio)
 
-        obs_normalizer = (
-            EmpiricalNormalization(shape=n_obs, device=device)
-            if cfg.obs_normalization
-            else None
-        )
+        obs_normalizer = EmpiricalNormalization(shape=n_obs, device=device)
         actor = SACActor(
             n_obs=n_obs,
             n_act=n_act,
@@ -305,10 +291,8 @@ def train_sac(cfg: SACConfig) -> dict[str, Any]:
             init_std=cfg.init_std,
             log_std_min=cfg.log_std_min,
             log_std_max=cfg.log_std_max,
-            use_dem=cfg.use_dem,
             dem_temperature=cfg.dem_temperature,
             dem_logit_clip=cfg.dem_logit_clip,
-            use_hypersphere_norm=cfg.use_hypersphere_norm,
             scale_min=cfg.scale_min,
             scale_max=cfg.scale_max,
             device=device,
@@ -317,7 +301,6 @@ def train_sac(cfg: SACConfig) -> dict[str, Any]:
             n_obs=n_obs,
             n_act=n_act,
             hidden_dim=critic_hidden_dim,
-            use_hypersphere_norm=cfg.use_hypersphere_norm,
             device=device,
         )
         qnet_target = copy.deepcopy(qnet)
@@ -387,7 +370,6 @@ def train_sac(cfg: SACConfig) -> dict[str, Any]:
         mean_std = torch.zeros(2, dtype=torch.float32, device=device)
         mean_std_init = torch.zeros((), dtype=torch.bool, device=device)
 
-        obs_dtype = torch.float16 if cfg.obs_store_dtype == "float16" else torch.float32
         buffer_size = max(cfg.num_steps + 1, cfg.buffer_size)
         rb = SimpleReplayBuffer(
             n_env=cfg.num_envs,
@@ -397,7 +379,6 @@ def train_sac(cfg: SACConfig) -> dict[str, Any]:
             n_steps=cfg.num_steps,
             gamma=gamma,
             device=device,
-            obs_dtype=obs_dtype,
         )
 
         actor_fwd = torch.compile(actor) if cfg.compile else actor
@@ -414,7 +395,7 @@ def train_sac(cfg: SACConfig) -> dict[str, Any]:
             _w_obs = torch.zeros(
                 (effective_batch_size, n_obs), dtype=torch.float32, device=device
             )
-            with autocast(device_type=amp_dev, dtype=amp_dtype, enabled=use_amp):
+            with autocast(device_type=amp_dev, dtype=torch.bfloat16, enabled=use_amp):
                 # Overlapped updates pass their noise in.
                 _w_noise = (_w_obs.new_zeros(len(_w_obs), n_act),) if overlapped else ()
                 _w_act, _w_lp = actor_fwd(_w_obs, *_w_noise)
@@ -424,7 +405,7 @@ def train_sac(cfg: SACConfig) -> dict[str, Any]:
             qnet.zero_grad(set_to_none=True)
             with (
                 torch.no_grad(),
-                autocast(device_type=amp_dev, dtype=amp_dtype, enabled=use_amp),
+                autocast(device_type=amp_dev, dtype=torch.bfloat16, enabled=use_amp),
             ):
                 _ = qnet_tgt_stacked_fn(_w_obs, _w_act.detach())
             if device.type == "cuda":
@@ -468,7 +449,7 @@ def train_sac(cfg: SACConfig) -> dict[str, Any]:
             bootstrap = (trunc_b | ~dones_b).float()
             discount = gamma ** data["next"]["effective_n_steps"]
 
-            with autocast(device_type=amp_dev, dtype=amp_dtype, enabled=use_amp):
+            with autocast(device_type=amp_dev, dtype=torch.bfloat16, enabled=use_amp):
                 q_means, q_stds = qnet_stacked_fn(obs_b, act_b)
                 with torch.no_grad():
                     batch_std = q_stds.detach().float().mean(dim=1)
@@ -523,12 +504,7 @@ def train_sac(cfg: SACConfig) -> dict[str, Any]:
                 )
                 qf_loss = (ratios * (mean_huber + std_term)).mean(dim=1).sum()
 
-            optimizer_step(
-                q_optimizer,
-                qf_loss,
-                scaler=scaler,
-                max_grad_norm=cfg.max_grad_norm,
-            )
+            optimizer_step(q_optimizer, qf_loss, max_grad_norm=cfg.max_grad_norm)
 
             with torch.no_grad():
                 torch._foreach_lerp_(tgt_params, src_params, cfg.tau)
@@ -543,7 +519,7 @@ def train_sac(cfg: SACConfig) -> dict[str, Any]:
                 policy_optimizer.param_groups[1]["lr"] = cfg.alpha_lr * scale
             obs_b = data["observations"]
 
-            with autocast(device_type=amp_dev, dtype=amp_dtype, enabled=use_amp):
+            with autocast(device_type=amp_dev, dtype=torch.bfloat16, enabled=use_amp):
                 pi_act, log_pi = _sample_policy(obs_b)
                 q_means, _ = qnet_stacked_fn(obs_b, pi_act)
                 q_min = torch.minimum(q_means[0], q_means[1])
@@ -557,7 +533,6 @@ def train_sac(cfg: SACConfig) -> dict[str, Any]:
             optimizer_step(
                 policy_optimizer,
                 joint_loss,
-                scaler=scaler,
                 max_grad_norm=cfg.max_grad_norm,
                 clip_params=actor_params,
                 inputs=[*actor_params, log_alpha],
@@ -580,10 +555,7 @@ def train_sac(cfg: SACConfig) -> dict[str, Any]:
             "mean_std_init": mean_std_init,
             "noise_sampler": noise_sampler,
         }
-        if scaler.is_enabled():
-            components["scaler"] = scaler
-        if obs_normalizer is not None:
-            components["obs_normalizer"] = obs_normalizer
+        components["obs_normalizer"] = obs_normalizer
         generators = {} if overlap is None else {"update": overlap.generator}
         updates = 0
         start_step = 0
@@ -617,14 +589,13 @@ def train_sac(cfg: SACConfig) -> dict[str, Any]:
             nonlocal updates, last_qf_loss, last_q_mean, last_actor_loss, last_alpha
             for _upd_idx in range(resolved_num_updates):
                 raw_batch = rb.sample(batch_per_env, generator=update_rng)
-                if obs_normalizer is not None:
-                    with torch.no_grad():
-                        raw_batch["observations"] = obs_normalizer(
-                            raw_batch["observations"], update=False
-                        )
-                        raw_batch["next"]["observations"] = obs_normalizer(
-                            raw_batch["next"]["observations"], update=False
-                        )
+                with torch.no_grad():
+                    raw_batch["observations"] = obs_normalizer(
+                        raw_batch["observations"], update=False
+                    )
+                    raw_batch["next"]["observations"] = obs_normalizer(
+                        raw_batch["next"]["observations"], update=False
+                    )
                 last_qf_loss, last_q_mean = _update_critic(raw_batch)
                 updates += 1
                 if (updates % cfg.policy_frequency) == 0:
@@ -658,11 +629,7 @@ def train_sac(cfg: SACConfig) -> dict[str, Any]:
                 stopped_by_wall = True
                 break
             with torch.no_grad():
-                norm_obs = (
-                    obs_normalizer(obs, update=True)
-                    if obs_normalizer is not None
-                    else obs
-                )
+                norm_obs = obs_normalizer(obs, update=True)
                 if global_step < cfg.learning_starts:
                     actions = torch.empty(
                         (cfg.num_envs, n_act), dtype=torch.float32, device=device
@@ -780,9 +747,7 @@ def train_sac(cfg: SACConfig) -> dict[str, Any]:
                 "qnet_target": qnet_target.state_dict(),
                 "log_alpha": log_alpha.detach().cpu(),
                 "mean_std": mean_std.detach().cpu(),
-                "obs_normalizer": (
-                    obs_normalizer.state_dict() if obs_normalizer is not None else None
-                ),
+                "obs_normalizer": obs_normalizer.state_dict(),
                 "action_low": envs.action_low.detach().cpu(),
                 "action_high": envs.action_high.detach().cpu(),
                 "obs_dim": n_obs,
