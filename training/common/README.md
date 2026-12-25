@@ -25,9 +25,9 @@ MyoSuite never imports this package, and this package never imports a method.
 The adapter, buffer, evaluation and ONNX export were moved from the SAC trainer
 (`training/sac` on `feat/training-sac` at `c9b7a7a1`, not yet on `dev`) with their behaviour kept, plus these changes:
 `artifacts.py` takes any deterministic actor module, the `mjlab` adapter copies
-`terminal_obs` before resetting finished environments and requires mjlab>=1.6, and
-evaluation draws `myoMimic-v0` starts uniformly (`EVAL_TASK_KWARGS`), so they don't
-depend on the evaluated policy.
+`terminal_obs` before resetting finished environments and requires mjlab>=1.6.
+Evaluation seeds every episode, and a seeded reset fully determines it (also for the
+adaptive starts of `myoMimic-v0`), so starts don't depend on the evaluated policy.
 
 ## Attribution
 

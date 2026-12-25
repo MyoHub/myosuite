@@ -281,16 +281,46 @@ else:
 
 
 @pytest.mark.tier2
-def test_mimic_eval_starts_do_not_depend_on_the_policy() -> None:
-    """Evaluation turns off myoMimic-v0's adaptive, failure-driven start states."""
+def test_mimic_eval_starts_do_not_depend_on_the_policy(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A seeded reset of a used env starts like a fresh one, despite adaptive starts."""
+    from myosuite.envs.myo.tasks.mimic.tracking.models import compiled_body
+    from myosuite.envs.myo.tasks.mimic.tracking.motion import write_synthetic_clip
+
     from myosuite_training.evaluation import make_eval_env
 
-    env = make_eval_env("myoMimic-v0")
-    try:
-        assert env.unwrapped.task.reset.mode == "uniform"
-        assert env.unwrapped.task.reset.fail_reset == 0.0
-    finally:
+    root = tmp_path / "kit"
+    root.mkdir()
+    write_synthetic_clip(
+        root / "walk.npz", compiled_body("myofullbody"), 6.0, 1.0, 0.3, 0
+    )
+    (root / "kit_train.txt").write_text("walk.npz\n", encoding="utf-8")
+    monkeypatch.setenv("MYOSUITE_KIT_ROOT", str(root))
+    monkeypatch.setattr(
+        "myosuite.envs.myo.tasks.mimic.tracking.kit_split",
+        lambda _split: root / "kit_train.txt",
+    )
+    seeds = range(10_001, 10_013)
+    fresh = []
+    for seed in seeds:
+        env = make_eval_env("myoMimic-v0")
+        fresh.append(env.reset(seed=seed)[0])
         env.close()
+
+    used = make_eval_env("myoMimic-v0")
+    try:
+        for _ in range(4):  # unseeded episodes adapt the start distribution
+            used.reset()
+            done = False
+            while not done:
+                _, _, term, trunc, _ = used.step(np.ones(used.action_space.shape))
+                done = term or trunc
+        used.reset()
+        for seed, obs in zip(seeds, fresh, strict=True):
+            np.testing.assert_array_equal(used.reset(seed=seed)[0], obs)
+    finally:
+        used.close()
 
 
 @pytest.mark.tier1

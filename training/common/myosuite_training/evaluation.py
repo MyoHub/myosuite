@@ -18,14 +18,6 @@ import numpy as np
 #: Offset between training seeds and evaluation episode seeds.
 EVAL_SEED_OFFSET = 10_000
 
-#: Task options for evaluation episodes. ``myoMimic-v0`` trains with adaptive start
-#: states (return-based bins, resets near recent failures) that would make evaluation
-#: starts depend on the evaluated policy's earlier episodes; evaluation draws them
-#: uniformly instead, as a fresh sampler does.
-EVAL_TASK_KWARGS: dict[str, dict[str, Any]] = {
-    "myoMimic-v0": {"overrides": {"reset.mode": "uniform", "reset.fail_reset": 0.0}},
-}
-
 
 def make_eval_env(env_id: str, task_kwargs: dict[str, Any] | None = None) -> Any:
     """Build the CPU environment used for evaluation episodes.
@@ -36,18 +28,12 @@ def make_eval_env(env_id: str, task_kwargs: dict[str, Any] | None = None) -> Any
             (:attr:`VecEnvAdapter.task_kwargs`).
 
     Returns:
-        The environment, with :data:`EVAL_TASK_KWARGS` applied on top of ``task_kwargs``.
+        The environment.
     """
     from myosuite import make_env
     from myosuite.core.config import EnvConfig
 
-    kwargs = dict(task_kwargs or {})
-    for key, value in EVAL_TASK_KWARGS.get(env_id, {}).items():
-        # ``overrides`` is itself a mapping: keep the training entries it does not replace
-        kwargs[key] = (
-            {**(kwargs.get(key) or {}), **value} if key == "overrides" else value
-        )
-    return make_env(EnvConfig(env_id=env_id, task_kwargs=kwargs))
+    return make_env(EnvConfig(env_id=env_id, task_kwargs=dict(task_kwargs or {})))
 
 
 def evaluate_policy_cpu(
@@ -61,8 +47,8 @@ def evaluate_policy_cpu(
 ) -> dict[str, Any]:
     """Evaluate an ``obs -> env_action`` callable on fresh seeded CPU episodes.
 
-    Episode ``i`` is reset with ``seed + EVAL_SEED_OFFSET + i`` in the environment from
-    :func:`make_eval_env`, so start states do not depend on the policy. Actions are clipped to
+    Episode ``i`` is reset with ``seed + EVAL_SEED_OFFSET + i``. A seeded reset fully
+    determines the episode, so start states do not depend on the policy. Actions are clipped to
     the CPU action space. Success is read with ``solved_from_info`` and reported both on
     the final step and on any step of the episode.
 
