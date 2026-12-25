@@ -77,8 +77,8 @@ This happens when you upgrade a MyoSuite installed with a MuJoCo older than 3.11
 
 mjlab and MJX keep MuJoCo 3. MuJoCo 4 moves some muscle paths and contacts, so several envs do not
 replay their MuJoCo 3 trajectories and some baselines score differently; see *Compatibility notes
-for MuJoCo 4* in ``docs/baseline_checkpoints.md``. CI tests 4.0.1, 4.1.0
-and 4.2.0 (``.github/workflows/mujoco4.yml``).
+for MuJoCo 4* in ``docs/baseline_checkpoints.md``. CI runs the CPU tests on 4.2.0, and for releases
+also on 4.0.1.
 
 GPU training (mjlab)
 ~~~~~~~~~~~~~~~~~~~~

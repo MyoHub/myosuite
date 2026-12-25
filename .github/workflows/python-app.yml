@@ -38,47 +38,21 @@ permissions:
   contents: read
 
 jobs:
-  core:
-    name: Core (${{ matrix.os }}, py${{ matrix.python-version }}, ${{ matrix.group }})
-    # A draft pull request skips this job. ready_for_review runs it when marked ready.
+  # Lists the changed files and the Core jobs to run.
+  plan:
+    name: Plan
     if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
-
-    defaults:
-      run:
-        shell: bash -el -o pipefail {0}
-
-    runs-on: ${{ matrix.os }}
-    # A healthy job takes 6-17 min. Without a limit, a runner that dies (e.g. out of
-    # memory) is only failed by GitHub after ~55 min (run 45377018327).
-    timeout-minutes: 30
-    # Tests and sourced tutorial scripts must keep the fresh pip resolution.
-    env:
-      UV_NO_SYNC: "true"
-    strategy:
-      fail-fast: false
-      # PRs into dev run Ubuntu 3.11 only; macOS, Windows and Python 3.13 / 3.15 run
-      # after the merge (push to dev), on release PRs into main and nightly. CI
-      # starts at 3.11, the recommended default (3.10 stays installable but is not
-      # tested); 3.13 tests the NumPy 2.5+ (>=3.12) wheel line together with mjlab
-      # (<3.14); 3.15 (ONNX-free native CPU path) covers the newest Python. Both run
-      # on Linux only, since dependency resolution and Python-level
-      # incompatibilities are OS-independent.
-      matrix:
-        # On Linux 3.11 and 3.13 (the mjlab lines) the suite runs as two parallel jobs: `mjlab` (tests marked
-        # by conftest.py as using mjlab / MuJoCo Warp) and `cpu` (everything else).
-        include: ${{ fromJSON(github.event_name == 'pull_request' && github.base_ref == 'dev' && '[{"os":"ubuntu-latest","python-version":"3.11","group":"cpu"},{"os":"ubuntu-latest","python-version":"3.11","group":"mjlab"}]' || '[{"os":"ubuntu-latest","python-version":"3.11","group":"cpu"},{"os":"ubuntu-latest","python-version":"3.11","group":"mjlab"},{"os":"macos-latest","python-version":"3.11","group":"all"},{"os":"windows-latest","python-version":"3.11","group":"all"},{"os":"ubuntu-latest","python-version":"3.13","group":"cpu"},{"os":"ubuntu-latest","python-version":"3.13","group":"mjlab"},{"os":"ubuntu-latest","python-version":"3.15","group":"all"}]') }}
-
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      tutorials: ${{ steps.changes.outputs.tutorials }}
+      only_python: ${{ steps.changes.outputs.only_python }}
+      matrix: ${{ steps.matrix.outputs.include }}
     steps:
-      - name: Set environment variable for macOS
-        if: ${{ runner.os == 'macOS' }}
-        run: echo "SYSTEM_VERSION_COMPAT=0" >> $GITHUB_ENV
-
       - name: Checkout repository
         uses: actions/checkout@v4
         with:
-          # The nightly run tests dev; a PR checks out its merge commit, whose
-          # first parent is the base branch (needed to list the changed files).
-          ref: ${{ github.event_name == 'schedule' && 'dev' || '' }}
+          # A PR checks out its merge commit, whose first parent is the base branch.
           fetch-depth: ${{ github.event_name == 'pull_request' && 2 || 1 }}
 
       - name: Detect changed paths
@@ -110,6 +84,74 @@ jobs:
           else
             echo "only_python=true" >> "$GITHUB_OUTPUT"
           fi
+          if [ "$GITHUB_EVENT_NAME" = "pull_request" ] && grep -qE '^(pyproject\.toml|uv\.lock|\.github/workflows/python-app\.yml)$' <<< "$changed"; then
+            echo "dependencies=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "dependencies=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      # PRs into dev run Ubuntu 3.11 only; macOS, Windows and Python 3.13 / 3.15 run
+      # after the merge (push to dev), on release PRs into main and on manual runs. CI
+      # starts at 3.11, the recommended default (3.10 stays installable but is not
+      # tested); 3.13 tests the NumPy 2.5+ (>=3.12) wheel line together with mjlab
+      # (<3.14); 3.15 (ONNX-free native CPU path) covers the newest Python. Both run
+      # on Linux only, since dependency resolution and Python-level
+      # incompatibilities are OS-independent.
+      # MuJoCo 4 (CPU group, without mjlab, which needs MuJoCo 3): the newest supported
+      # version after a merge to dev and on PRs that change the dependencies, the oldest
+      # one too for main and manual runs.
+      - name: Select the Core jobs
+        id: matrix
+        env:
+          INTO_DEV: ${{ github.event_name == 'pull_request' && github.base_ref == 'dev' }}
+          DEPENDENCIES: ${{ steps.changes.outputs.dependencies }}
+        run: |
+          pr='[{"os":"ubuntu-latest","python-version":"3.11","group":"cpu"},{"os":"ubuntu-latest","python-version":"3.11","group":"mjlab"}]'
+          rest='[{"os":"macos-latest","python-version":"3.11","group":"all"},{"os":"windows-latest","python-version":"3.11","group":"all"},{"os":"ubuntu-latest","python-version":"3.13","group":"cpu"},{"os":"ubuntu-latest","python-version":"3.13","group":"mjlab"},{"os":"ubuntu-latest","python-version":"3.15","group":"all"}]'
+          oldest='[{"os":"ubuntu-latest","python-version":"3.11","group":"cpu-mujoco4.0.1","mujoco":"4.0.1"}]'
+          newest='[{"os":"ubuntu-latest","python-version":"3.11","group":"cpu-mujoco4.2.0","mujoco":"4.2.0"}]'
+          if [ "$INTO_DEV" = "true" ]; then
+            if [ "$DEPENDENCIES" = "true" ]; then sets="$pr $newest"; else sets="$pr"; fi
+          elif [ "$GITHUB_REF" = "refs/heads/dev" ] && [ "$GITHUB_EVENT_NAME" = "push" ]; then
+            sets="$pr $rest $newest"
+          else
+            sets="$pr $rest $oldest $newest"
+          fi
+          echo "include=$(jq -cs add <<< "$sets")" | tee -a "$GITHUB_OUTPUT"
+
+  core:
+    name: Core (${{ matrix.os }}, py${{ matrix.python-version }}, ${{ matrix.group }})
+    needs: plan
+    # A draft pull request skips this job. ready_for_review runs it when marked ready.
+    if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
+
+    defaults:
+      run:
+        shell: bash -el -o pipefail {0}
+
+    runs-on: ${{ matrix.os }}
+    # A healthy job takes 6-17 min. Without a limit, a runner that dies (e.g. out of
+    # memory) is only failed by GitHub after ~55 min (run 45377018327).
+    timeout-minutes: 30
+    # Tests and sourced tutorial scripts must keep the fresh pip resolution.
+    env:
+      UV_NO_SYNC: "true"
+    strategy:
+      fail-fast: false
+      matrix:
+        # On Linux 3.11 and 3.13 (the mjlab lines) the suite runs as two parallel jobs: `mjlab` (tests marked
+        # by conftest.py as using mjlab / MuJoCo Warp) and `cpu` (everything else).
+        include: ${{ fromJSON(needs.plan.outputs.matrix) }}
+
+    steps:
+      - name: Set environment variable for macOS
+        if: ${{ runner.os == 'macOS' }}
+        run: echo "SYSTEM_VERSION_COMPAT=0" >> $GITHUB_ENV
+
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event_name == 'schedule' && 'dev' || '' }}
 
       - name: Set up Python ${{ matrix.python-version }}
         uses: actions/setup-python@v5
@@ -161,6 +203,13 @@ jobs:
               --prerelease=allow \
               h5py
           fi
+          # MuJoCo 4: no [mjlab] (it pins MuJoCo 3); its rsl-rl-lib and ONNX packages, which the
+          # policy-loading and export tests need, are installed on their own.
+          if [ -n "${{ matrix.mujoco }}" ]; then
+            uv pip install -e ".[rl]" "mujoco==${{ matrix.mujoco }}"
+            uv pip install pytest pytest-xvfb pytest-benchmark ffmpeg torch ipython "musclemimic_models==1.0.6" usd-core "rsl-rl-lib==5.4.2" onnx "onnxscript>=0.5.4" "mujoco==${{ matrix.mujoco }}"
+            exit 0
+          fi
           case "${{ matrix.python-version }}" in
             3.14|3.15) uv pip install -e ".[mjlab,rl]" "mujoco==3.14.0" ;;
             *)         uv pip install -e ".[mjlab,rl]" ;;
@@ -171,6 +220,9 @@ jobs:
         run: |
           uv pip check
           uv pip list
+          if [ -n "${{ matrix.mujoco }}" ]; then
+            uv run python -c "import mujoco; assert mujoco.__version__ == '${{ matrix.mujoco }}', mujoco.__version__"
+          fi
 
       - name: Pytest tier-1 (fast, backend-agnostic contracts)
         if: ${{ runner.os != 'Linux' }}
@@ -183,7 +235,7 @@ jobs:
       # and runs only the tests whose code it changed.
       - name: Restore testmon data
         id: testmon
-        if: ${{ runner.os == 'Linux' && matrix.python-version == '3.11' && matrix.group != 'all' && github.base_ref == 'dev' }}
+        if: ${{ runner.os == 'Linux' && matrix.python-version == '3.11' && matrix.group != 'all' && !matrix.mujoco && github.base_ref == 'dev' }}
         uses: actions/cache/restore@v4
         with:
           path: .testmondata
@@ -194,10 +246,10 @@ jobs:
         if: ${{ runner.os == 'Linux' }}
         timeout-minutes: 25
         env:
-          SELECT: ${{ matrix.group == 'cpu' && 'not slow and not mjlab' || matrix.group == 'mjlab' && 'not slow and mjlab' || 'not slow' }}
+          SELECT: ${{ (matrix.group == 'cpu' || matrix.mujoco) && 'not slow and not mjlab' || matrix.group == 'mjlab' && 'not slow and mjlab' || 'not slow' }}
           # select: PR into dev with Python-only changes and a recorded baseline.
           # record: push to dev (the baseline for later PRs). Otherwise run everything.
-          TESTMON: ${{ (github.base_ref == 'dev' && steps.changes.outputs.only_python == 'true' && steps.testmon.outputs.cache-matched-key != '') && 'select' || (github.event_name == 'push' && github.ref == 'refs/heads/dev' && matrix.python-version == '3.11' && matrix.group != 'all') && 'record' || 'off' }}
+          TESTMON: ${{ (github.base_ref == 'dev' && needs.plan.outputs.only_python == 'true' && steps.testmon.outputs.cache-matched-key != '') && 'select' || (github.event_name == 'push' && github.ref == 'refs/heads/dev' && matrix.python-version == '3.11' && matrix.group != 'all' && !matrix.mujoco) && 'record' || 'off' }}
           NO_SYNC: ${{ matrix.python-version == '3.15' && '--no-sync' || '' }}
         run: |
           set -euo pipefail
@@ -235,7 +287,7 @@ jobs:
           esac
 
       - name: Checkpoint testmon data
-        if: ${{ runner.os == 'Linux' && matrix.python-version == '3.11' && matrix.group != 'all' && github.event_name == 'push' && github.ref == 'refs/heads/dev' }}
+        if: ${{ runner.os == 'Linux' && matrix.python-version == '3.11' && matrix.group != 'all' && !matrix.mujoco && github.event_name == 'push' && github.ref == 'refs/heads/dev' }}
         run: |
           uv run python - <<'PY'
           import sqlite3
@@ -247,7 +299,7 @@ jobs:
           PY
 
       - name: Save testmon data
-        if: ${{ runner.os == 'Linux' && matrix.python-version == '3.11' && matrix.group != 'all' && github.event_name == 'push' && github.ref == 'refs/heads/dev' }}
+        if: ${{ runner.os == 'Linux' && matrix.python-version == '3.11' && matrix.group != 'all' && !matrix.mujoco && github.event_name == 'push' && github.ref == 'refs/heads/dev' }}
         uses: actions/cache/save@v4
         with:
           path: .testmondata
@@ -262,7 +314,7 @@ jobs:
       # than the library itself. On a PR into dev, only when it touches tutorials;
       # every push, release PR and nightly run executes them.
       - name: Execute tutorials (discovered; HF-heavy notebooks skipped in CI)
-        if: ${{ runner.os == 'Linux' && matrix.python-version == '3.11' && matrix.group == 'cpu' && (github.base_ref != 'dev' || steps.changes.outputs.tutorials == 'true') }}
+        if: ${{ runner.os == 'Linux' && matrix.python-version == '3.11' && matrix.group == 'cpu' && (github.base_ref != 'dev' || needs.plan.outputs.tutorials == 'true') }}
         run: source myosuite/tests/test_tutorials.sh
 
   native-cpu-invariants:
