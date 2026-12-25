@@ -67,7 +67,13 @@ def _joint_mapping(
     source_dofs = {}
     for row in range(converted.njnt):
         dof = int(dofs[row])
-        if dof >= 0 and labels[dof]:
+        # Newton 1.10 labels the DoFs of free and ball joints "<joint>:<axis>", so
+        # these joints are found by their joint label.
+        scalar = converted.jnt_type[row] in (
+            int(mujoco.mjtJoint.mjJNT_SLIDE),
+            int(mujoco.mjtJoint.mjJNT_HINGE),
+        )
+        if scalar and dof >= 0 and labels[dof]:
             original = source[labels[dof].rsplit("/", 1)[-1]]
         elif dof in merged:
             original = merged[dof]
@@ -96,10 +102,14 @@ def _identity_mapping(
 ) -> dict[str, Any]:
     """Record original identities despite Newton's hierarchical export names."""
     converted = solver.mj_model
+    # Public since Newton 1.10 (newton#5481), private up to 1.9.
+    sites = getattr(solver, "mjc_site_to_newton_shape", None)
+    if sites is None:
+        sites = solver._mjc_site_to_newton_shape
     groups: dict[str, Any] = {}
     for kind, labels, indices in (
         ("body", model.body_label, solver.mjc_body_to_newton.numpy()[0]),
-        ("site", model.shape_label, solver._mjc_site_to_newton_shape.numpy()[0]),
+        ("site", model.shape_label, sites.numpy()[0]),
     ):
         entries = []
         for row, index in enumerate(indices):
