@@ -74,7 +74,9 @@ Run it on the CPU, in an environment with Newton and without mjlab (the two need
 different ``mujoco-warp`` versions until `#818 <https://github.com/MyoHub/myosuite/issues/818>`_ lands)::
 
    uv venv --python 3.12 .venv-newton
-   uv pip install --python .venv-newton "newton[sim]==1.8.0" "musclemimic_models==1.0.6" -e .
+   uv pip install --python .venv-newton "musclemimic_models==1.0.6" -e .
+   uv pip uninstall --python .venv-newton mujoco mjviser
+   uv pip install --python .venv-newton "newton[sim]==1.9.0"
    .venv-newton/bin/python .github/newton_probe/newton_compat_probe.py --out newton_probe
 
 It prints a table and writes ``newton_probe/newton_probe.md`` and
