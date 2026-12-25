@@ -79,7 +79,7 @@ RESUME_FREE_FIELDS = frozenset(
 def resume_settings(method: str, cfg: Any) -> dict[str, Any]:
     """Settings of a run that its resumed continuation must share.
 
-    Files are recorded by the hash of their content.
+    ``Path`` fields are recorded by the hash of the file, other fields by their value.
 
     Args:
         method: Training method, e.g. ``"sac"``.
