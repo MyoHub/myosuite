@@ -12,6 +12,19 @@ from concurrent.futures import Future, ThreadPoolExecutor
 import torch
 
 
+def use_overlap(overlap: bool, learning_starts: int, device: torch.device) -> bool:
+    """Whether the updates run while the environments step (``overlap``, CUDA only).
+
+    Raises:
+        ValueError: If overlap would run with ``learning_starts < 1``.
+    """
+    if not overlap or device.type != "cuda":
+        return False
+    if learning_starts < 1:
+        raise ValueError("overlap needs learning_starts >= 1 (or --no-overlap)")
+    return True
+
+
 class OverlappedUpdates:
     """Runs updates in a second thread, on a second CUDA stream, while the caller steps the envs.
 

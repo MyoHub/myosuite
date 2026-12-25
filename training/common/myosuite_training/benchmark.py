@@ -2,7 +2,7 @@
 #
 # This source code is licensed under the Apache 2 license found in the
 # LICENSE file in the root directory of this source tree.
-"""PPO reference runs and result tables for the four-task benchmark.
+"""PPO reference runs, the command line of a method's runs and result tables for the four-task benchmark.
 
 The PPO runner builds the same PPO as ``scripts/train_sb3.py --algo ppo`` (CPU) and ``scripts/train_mjlab.py``
 with the registered runner (GPU) by loading those scripts from a MyoSuite checkout,
@@ -22,7 +22,7 @@ import sys
 import time
 from pathlib import Path
 from types import ModuleType
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from typing import Any
 
 from myosuite_training.evaluation import evaluate_policy_cpu
@@ -38,6 +38,19 @@ FOUR_BENCHMARK_TASKS: tuple[str, ...] = (
     "myoChallengeRelocateP1-v0",
     "myoFullBodyDirectional-v0",
     "myoMimic-v0",
+)
+
+#: Config fields :func:`run_method_arm` sets from its own flags, so the protocol stays equal.
+HARNESS_FIELDS = (
+    "env-id",
+    "backend",
+    "run-dir",
+    "seed",
+    "num-envs",
+    "max-global-steps",
+    "eval-episodes",
+    "eval-every",
+    "eval-mimic-clips",
 )
 
 
@@ -635,20 +648,89 @@ def results_table(out_dir: Path) -> str:
     return "\n".join(lines) + "\n"
 
 
+def _add_protocol_flags(
+    parser: argparse.ArgumentParser, num_envs: int, out_dir: str
+) -> None:
+    """Add the flags that every arm of the benchmark shares."""
+    parser.add_argument("--backend", required=True, choices=["cpu", "mjlab"])
+    parser.add_argument("--env-id", required=True)
+    parser.add_argument("--seed", type=int, default=1)
+    parser.add_argument("--num-envs", type=int, default=num_envs)
+    parser.add_argument("--env-steps", type=int, required=True)
+    parser.add_argument("--eval-every-steps", type=int, default=0)
+    parser.add_argument("--eval-episodes", type=int, default=20)
+    parser.add_argument("--eval-mimic-clips", type=int, default=10)
+    parser.add_argument("--out-dir", type=Path, default=Path(out_dir))
+
+
+def run_method_arm(
+    method: str,
+    config_cls: type,
+    train: Callable[[Any], dict[str, Any]],
+    argv: list[str] | None = None,
+    *,
+    defaults: Callable[[str, int], dict[str, Any]] | None = None,
+) -> int:
+    """Command line of one method's benchmark arm, scored like the PPO arm.
+
+    Writes ``<out-dir>/<backend>/<env-id>/<method>_s<seed>/summary.json``. Arguments after
+    the harness flags set the method's own config fields (e.g. ``--batch-size 256``).
+
+    Args:
+        method: Short method name, e.g. ``"sac"``.
+        config_cls: The method's config dataclass, with the fields of ``HARNESS_FIELDS``.
+        train: Trains one config and returns its summary.
+        argv: Arguments (default: ``sys.argv[1:]``).
+        defaults: ``(backend, vector steps) -> config fields`` that differ from the
+            config's own defaults; flags override them.
+
+    Returns:
+        The process exit code.
+    """
+    import tyro
+
+    parser = argparse.ArgumentParser(
+        description=f"Run the {method.upper()} arm of the benchmark. Other flags are "
+        f"passed to the {method.upper()} config.",
+        allow_abbrev=False,
+    )
+    _add_protocol_flags(parser, num_envs=4, out_dir=f"logs/{method}_bench")
+    args, method_args = parser.parse_known_args(argv)
+    owned = {f"--{f}" for f in HARNESS_FIELDS}
+    # tyro also accepts --flag_name for --flag-name, so compare both spellings.
+    clash = [a for a in method_args if a.split("=", 1)[0].replace("_", "-") in owned]
+    if clash:
+        parser.error(f"{', '.join(clash)} is set by the harness; use its own flags")
+    # Equal budgets: the PPO arm refuses budgets it would round, so this one does too.
+    if args.env_steps % args.num_envs:
+        parser.error(f"--env-steps must be a multiple of --num-envs ({args.num_envs})")
+
+    run_dir = args.out_dir / args.backend / args.env_id / f"{method}_s{args.seed}"
+    steps = args.env_steps // args.num_envs
+    every = args.eval_every_steps
+    base = config_cls(
+        env_id=args.env_id,
+        backend=args.backend,
+        run_dir=run_dir,
+        seed=args.seed,
+        num_envs=args.num_envs,
+        max_global_steps=steps,
+        eval_episodes=args.eval_episodes,
+        eval_every=max(1, every // args.num_envs) if every > 0 else 0,
+        eval_mimic_clips=args.eval_mimic_clips,
+        **(defaults(args.backend, steps) if defaults else {}),
+    )
+    res = train(tyro.cli(config_cls, args=method_args, default=base))
+    print(json.dumps({"run_dir": str(run_dir), "eval_return": res["eval_return"]}))
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     """CLI: ``myosuite-training-bench {ppo,table} ...``."""
     parser = argparse.ArgumentParser(description=__doc__)
     sub = parser.add_subparsers(dest="command", required=True)
     ppo = sub.add_parser("ppo", help="Run the PPO reference arm.")
-    ppo.add_argument("--backend", required=True, choices=["cpu", "mjlab"])
-    ppo.add_argument("--env-id", required=True)
-    ppo.add_argument("--seed", type=int, default=1)
-    ppo.add_argument("--num-envs", type=int, default=1)
-    ppo.add_argument("--env-steps", type=int, required=True)
-    ppo.add_argument("--eval-every-steps", type=int, default=0)
-    ppo.add_argument("--eval-episodes", type=int, default=20)
-    ppo.add_argument("--eval-mimic-clips", type=int, default=10)
-    ppo.add_argument("--out-dir", type=Path, default=Path("logs/bench"))
+    _add_protocol_flags(ppo, num_envs=1, out_dir="logs/bench")
     ppo.add_argument("--myosuite-root", type=Path, default=None)
     table = sub.add_parser("table", help="Print the Markdown results table.")
     table.add_argument("out_dir", type=Path)
