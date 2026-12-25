@@ -39,7 +39,11 @@ from myosuite_training.artifacts import (
     write_run_manifests,
 )
 from myosuite_training.benchmark import claim_summary, peak_rss_mb
-from myosuite_training.buffer import EmpiricalNormalization, SimpleReplayBuffer
+from myosuite_training.buffer import (
+    EmpiricalNormalization,
+    SimpleReplayBuffer,
+    bootstrap_discount,
+)
 from myosuite_training.evaluation import evaluate_policy_cpu, has_cpu_registration
 
 
@@ -165,6 +169,27 @@ def evaluate_actor(
     finally:
         if was_training:
             actor.train()
+
+
+def soft_critic_target(
+    rewards: torch.Tensor,
+    bootstrap: torch.Tensor,
+    discount: torch.Tensor,
+    next_q: torch.Tensor,
+    next_log_pi: torch.Tensor,
+    alpha: torch.Tensor,
+) -> torch.Tensor:
+    """Entropy-regularised n-step target of the critic.
+
+    Args:
+        rewards: n-step rewards of the window.
+        bootstrap: 0 after a termination, else 1.
+        discount: ``gamma`` to the power of the window length.
+        next_q: Target-critic value after the window.
+        next_log_pi: Log probability of the next action.
+        alpha: Entropy temperature.
+    """
+    return rewards + discount * bootstrap * (next_q - alpha * next_log_pi)
 
 
 def use_overlap(cfg: SACConfig, device: torch.device) -> bool:
@@ -444,10 +469,7 @@ def train_sac(cfg: SACConfig) -> dict[str, Any]:
             next_obs_b = data["next"]["observations"]
             act_b = data["actions"]
             rewards_b = data["next"]["rewards"] * cfg.reward_scale
-            dones_b = data["next"]["dones"].bool()
-            trunc_b = data["next"]["truncations"].bool()
-            bootstrap = (trunc_b | ~dones_b).float()
-            discount = gamma ** data["next"]["effective_n_steps"]
+            bootstrap, discount = bootstrap_discount(data["next"], gamma)
 
             with autocast(device_type=amp_dev, dtype=torch.bfloat16, enabled=use_amp):
                 q_means, q_stds = qnet_stacked_fn(obs_b, act_b)
@@ -472,11 +494,16 @@ def train_sac(cfg: SACConfig) -> dict[str, Any]:
                         next_samples[1],
                     )
                     alpha_val = log_alpha.exp().detach()
-                    td_mean = rewards_b + discount * bootstrap * (
-                        q_next - alpha_val * next_log_pi
+                    td_mean = soft_critic_target(
+                        rewards_b, bootstrap, discount, q_next, next_log_pi, alpha_val
                     )
-                    td_sample = rewards_b + discount * bootstrap * (
-                        q_next_sample - alpha_val * next_log_pi
+                    td_sample = soft_critic_target(
+                        rewards_b,
+                        bootstrap,
+                        discount,
+                        q_next_sample,
+                        next_log_pi,
+                        alpha_val,
                     )
 
                 q_stds_det = q_stds.detach().clamp_min(0.0)

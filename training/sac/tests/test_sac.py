@@ -514,6 +514,37 @@ def test_benchmark_ppo_cpu_rejects_multi_env(tmp_path: Path) -> None:
         )
 
 
+@pytest.mark.tier1
+@pytest.mark.parametrize(
+    ("done", "timeout", "n_steps", "expected"),
+    [
+        (1, 0, 3, 1.0),  # terminal: the reward alone
+        (1, 1, 3, 1.0 + 0.5**3 * 2.5),  # time-out: bootstraps
+        (0, 0, 2, 1.0 + 0.5**2 * 2.5),  # window shortened to 2 steps
+    ],
+)
+def test_soft_critic_target(
+    done: int, timeout: int, n_steps: int, expected: float
+) -> None:
+    """Next value 2 and entropy term -0.25 * -2 = 0.5, at gamma 0.5 and reward 1."""
+    from myosuite_sac.train import soft_critic_target
+    from myosuite_training.buffer import bootstrap_discount
+
+    batch = {
+        "dones": torch.tensor([done]),
+        "truncations": torch.tensor([timeout]),
+        "effective_n_steps": torch.tensor([float(n_steps)]),
+    }
+    target = soft_critic_target(
+        torch.tensor([1.0]),
+        *bootstrap_discount(batch, 0.5),
+        torch.tensor([2.0]),
+        torch.tensor([-2.0]),
+        torch.tensor(0.25),
+    )
+    torch.testing.assert_close(target, torch.tensor([expected]))
+
+
 def test_rejected_request_keeps_the_previous_summary(tmp_path: Path) -> None:
     """A request refused before training must not remove an earlier result."""
     from myosuite_sac.train import SACConfig, train_sac
