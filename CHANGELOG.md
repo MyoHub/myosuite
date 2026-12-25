@@ -35,6 +35,18 @@ Changes since **v3.1.0** (2026-11-11).
   `DistributionMatchingWrapper` adds it to a CPU env and `mdp.DistributionMatchingReward` to an mjlab task. No registered
   env uses it. See `docs/source/developer/distribution-matching-reward.md`.
 
+* **`myoMimic-v0` on submodels of a body ([#711]).** A model adapter (`MimicModelCfg`, `register_model`) may have a
+  fixed root (no free joint: the root observations, reward components and failure checks drop out, and the failure
+  rule is the relative-site deviation), motors next to the muscles (`motor_expr`, joint or site transmission: an
+  action in [0, 1] maps onto each motor's control range, on the CPU and in the twin through
+  `MyoActionCfg.motor_ctrl_range`), any number of tracked bodies, no contact bodies (no ground, no touch), an
+  optional left-right mirror map, effectors whose position error is reported as a success metric, and the kinematic
+  fingerprint of clips from another retargeting (`fingerprint`). Built-in example: `myoelbow2dof` (myo_sim's 2-DoF
+  elbow, fixed base, fingertip error in cm). The full body's observations, rewards and resets are unchanged.
+* **`myoMimic-v0` goal in a body's frame** (`ObsCfg.goal_frame`, `goal_bodies`, [#711]): the goal can be chosen
+  tracked bodies in a frame body's reference frame, now and over the lookahead, with that body's own future motion
+  and no clip phase (e.g. fingertip targets in a palm frame, which a higher-level controller can supply).
+
 ### Fixed
 
 * **Newton probe with Newton 1.9 ([#563]):** the workflow and the documented setup installed `mujoco` 3 and `mujoco-core` 4 into the same `site-packages/mujoco/`, so all twelve cases failed. They now remove MyoSuite's MuJoCo before installing Newton. The trajectory probe also reads the joint labels and site map of Newton main.
@@ -441,6 +453,7 @@ Changes since **v3.1.0** (2026-11-11).
 [#630]: https://github.com/MyoHub/myosuite/pull/630
 [#644]: https://github.com/MyoHub/myosuite/pull/644
 [#672]: https://github.com/MyoHub/myosuite/pull/672
+[#711]: https://github.com/MyoHub/myosuite/pull/711
 [#736]: https://github.com/MyoHub/myosuite/pull/736
 [#803]: https://github.com/MyoHub/myosuite/pull/803
 [#805]: https://github.com/MyoHub/myosuite/pull/805
