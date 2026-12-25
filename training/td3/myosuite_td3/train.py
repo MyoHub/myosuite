@@ -45,6 +45,7 @@ from myosuite_training.overlap import OverlappedUpdates
 from myosuite_training.training_state import (
     load_training_state,
     optimizer_step,
+    remove_stale_outputs,
     resume_settings,
     save_training_state,
 )
@@ -524,10 +525,10 @@ def train_td3(cfg: TD3Config) -> dict[str, Any]:
             learning_curve = counters["learning_curve"]
             if reward_normalizer is not None:
                 reward_normalizer.G.zero_()  # the resumed run starts new episodes
-        # A rejected request keeps the previous result; a crash from here on leaves none.
+        # A rejected request keeps the previous result; a crash from here on leaves none
+        # (a run resumed in its own folder keeps that folder's files).
         claim_summary(run_dir, "td3")
-        if cfg.resume is None:  # nor an older run's state for --resume to continue
-            (run_dir / "training_state.pt").unlink(missing_ok=True)
+        remove_stale_outputs(run_dir, cfg.resume)
         start_updates = updates
         step_num = start_step
 
