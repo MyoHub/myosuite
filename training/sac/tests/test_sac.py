@@ -460,7 +460,8 @@ def test_mimic_eval_starts_do_not_depend_on_the_policy(
 
 
 @pytest.mark.mjlab
-def test_mjlab_gpu_smoke(tmp_path: Path) -> None:
+@pytest.mark.parametrize("compile_", [False, True])
+def test_mjlab_gpu_smoke(tmp_path: Path, compile_: bool) -> None:
     """Adapter bounds and partial resets are covered in training/common/tests."""
     pytest.importorskip("mjlab")
     from myosuite_sac.train import SACConfig, train_sac
@@ -480,6 +481,7 @@ def test_mjlab_gpu_smoke(tmp_path: Path) -> None:
             num_updates=1,
             actor_hidden_dim=64,
             critic_hidden_dim=64,
+            compile=compile_,
             eval_episodes=1,
             log_every=0,
             export_onnx=True,
