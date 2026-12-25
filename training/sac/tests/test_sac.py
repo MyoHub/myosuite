@@ -520,7 +520,7 @@ def test_benchmark_script_runs_the_sac_arm(tmp_path: Path) -> None:
     import importlib.util
 
     spec = importlib.util.spec_from_file_location(
-        "sac_benchmark_ppo", _SAC_ROOT / "scripts" / "benchmark_ppo.py"
+        "benchmark_sac", _SAC_ROOT / "scripts" / "benchmark_sac.py"
     )
     assert spec is not None and spec.loader is not None
     mod = importlib.util.module_from_spec(spec)

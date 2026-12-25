@@ -214,7 +214,7 @@ All Elbow runs end 100 % solved. Seeded runs with and without `--overlap` are no
 ```bash
 for seed in 1 2 3; do
   ppo() { myosuite-training-bench ppo --seed "$seed" --out-dir logs/sac_bench "$@"; }
-  sac() { python training/sac/scripts/benchmark_ppo.py --seed "$seed" "$@"; }  # writes to logs/sac_bench
+  sac() { python training/sac/scripts/benchmark_sac.py --seed "$seed" "$@"; }  # writes to logs/sac_bench
 
   # 1. Realistic multi-million-step GPU mjlab tasks (512 envs, batch_size=4096, num_updates=8)
   for task in "myoHandReachRandom-v0 1228800 307200 20" "myoArmReachRandom-v0 1228800 307200 20" \
