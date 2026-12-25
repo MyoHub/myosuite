@@ -11,6 +11,7 @@ Use the library version. Writing a custom re-implementation of a library feature
 | Motor / position actuators from XML | `XmlActuatorCfg` | Custom `*ActionCfg` + `*Action` pair (muscles: see the exceptions below) |
 | Observation composition | `ObservationTermCfg` + `ObservationManager` | Manual obs dicts in `__init__` |
 | Reward composition | `RewardTermCfg` + `RewardManager` | Inline reward outside term functions |
+| Reward for reproducing the distribution of a movement feature | `myosuite.terms.distribution_reward` with `DistributionMatchingWrapper` (CPU) or `mdp.DistributionMatchingReward` (mjlab); see [the guide](distribution-matching-reward.md) | Per-task KL or log-likelihood rewards |
 | Reset / event logic | `EventTermCfg` + `EventManager` | Custom reset methods on env class |
 | Body / tendon / actuator ID lookup | `entity.find_bodies()`, `find_tendons()`, `find_actuators()` | `id(env)` caches |
 | Scene entity access | `env.scene["name"]` | Manual `mujoco.mj_name2id` per call |
