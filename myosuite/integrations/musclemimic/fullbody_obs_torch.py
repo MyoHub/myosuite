@@ -28,6 +28,7 @@ if TYPE_CHECKING:
     )
 
 # Data fields the builder reads (all ``(N, ...)`` batched, MuJoCo model layout).
+# MuJoCo Warp 4.1 and newer give ``site_xquat`` instead of ``site_xmat``.
 FULLBODY_OBS_DATA_FIELDS = (
     "qpos",
     "qvel",

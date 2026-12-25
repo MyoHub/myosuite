@@ -167,7 +167,8 @@ def quat2mat(quat: torch.Tensor) -> torch.Tensor:
 def frame_xmat(data: Any, kind: str, ids: Any = slice(None)) -> torch.Tensor:
     """World rotation matrices of sites or geoms, ``(N, n, 3, 3)``, from mjlab's batched data.
 
-    MuJoCo Warp 4.1 replaced ``site_xmat`` and ``geom_xmat`` by quaternions.
+    MuJoCo Warp 4.1 replaced ``site_xmat`` and ``geom_xmat`` by quaternions. The matrix branch can go once
+    the ``mjlab`` extra requires that version.
 
     Args:
         data: mjlab / MuJoCo Warp data with torch fields.
