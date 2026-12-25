@@ -22,10 +22,8 @@ MyoSuite never imports this package, and this package never imports a method.
 
 `import myosuite_training` loads no torch; submodules are imported on first use.
 
-The adapter, buffer, evaluation and ONNX export were moved from the SAC trainer
-(`training/sac` on `feat/training-sac` at `c9b7a7a1`, not yet on `dev`) with their behaviour kept, plus these changes:
-`artifacts.py` takes any deterministic actor module, the `mjlab` adapter copies
-`terminal_obs` before resetting finished environments and requires mjlab>=1.6.
+The adapter copies `terminal_obs` before resetting finished `mjlab` environments and
+requires mjlab>=1.6, and `artifacts.py` takes any deterministic actor module.
 Evaluation seeds every episode, and a seeded reset fully determines it (also for the
 adaptive starts of `myoMimic-v0`), so starts don't depend on the evaluated policy.
 
@@ -37,7 +35,7 @@ Pieter Abbeel, *FastTD3: Simple, Fast, and Capable Reinforcement Learning for Hu
 Control*, 2025, [arXiv:2505.22642](https://arxiv.org/abs/2505.22642),
 [younggyoseo/FastTD3](https://github.com/younggyoseo/FastTD3)) and
 [LeanRL](https://github.com/pytorch-labs/LeanRL), both MIT. The file also keeps the
-FastDSAC copyright line it carried in the SAC trainer (Xue, Wang et al., *FastDSAC*,
+FastDSAC copyright line (Xue, Wang et al., *FastDSAC*,
 2026, [arXiv:2603.12612](https://arxiv.org/abs/2603.12612),
 [EIT-EAST-Lab/FastDSAC_official](https://github.com/EIT-EAST-Lab/FastDSAC_official),
 MIT). The full notices are in [`LICENSE`](LICENSE); everything else is MyoSuite code

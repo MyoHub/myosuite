@@ -2,11 +2,7 @@
 #
 # This source code is licensed under the Apache 2 license found in the
 # LICENSE file in the root directory of this source tree.
-"""Seeded deterministic CPU evaluation shared by all training methods (#953).
-
-Moved from ``evaluate_policy_cpu`` in ``training/sac/myosuite_sac/train.py``
-(``feat/training-sac`` at c9b7a7a1).
-"""
+"""Seeded deterministic CPU evaluation shared by all training methods (#953)."""
 
 from __future__ import annotations
 

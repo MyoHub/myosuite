@@ -4,9 +4,8 @@
 # LICENSE file in the root directory of this source tree.
 """ONNX policy bundles and run manifests for policies with a deterministic actor.
 
-Generalised from ``training/sac/myosuite_sac/onnx_export.py`` and the manifest block of
-``training/sac/myosuite_sac/train.py`` (``feat/training-sac`` at c9b7a7a1). Methods export a format MyoSuite already loads,
-so playback never imports a training package.
+Methods export a format MyoSuite already loads, so playback never imports a training
+package.
 """
 
 from __future__ import annotations

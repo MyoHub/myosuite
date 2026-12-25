@@ -4,9 +4,7 @@
 # LICENSE file in the root directory of this source tree.
 """PPO reference runs and result tables for the four-task benchmark.
 
-The PPO runner is moved from ``training/sac/scripts/benchmark_ppo.py``
-(``feat/training-sac`` at c9b7a7a1). It builds the
-same PPO as ``scripts/train_sb3.py --algo ppo`` (CPU) and ``scripts/train_mjlab.py``
+The PPO runner builds the same PPO as ``scripts/train_sb3.py --algo ppo`` (CPU) and ``scripts/train_mjlab.py``
 with the registered runner (GPU) by loading those scripts from a MyoSuite checkout,
 and scores every checkpoint with :func:`evaluate_policy_cpu`.
 """

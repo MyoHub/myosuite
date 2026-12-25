@@ -2,8 +2,7 @@
 # Copyright (c) 2025 Younggyo Seo
 # Copyright (c) 2024 LeanRL developers
 # Licensed under the MIT License (see training/common/LICENSE).
-# Moved from training/sac/myosuite_sac/buffer.py (feat/training-sac at c9b7a7a1); adapted from
-# https://github.com/younggyoseo/FastTD3 (fast_td3/fast_td3_utils.py).
+# Adapted from https://github.com/younggyoseo/FastTD3 (fast_td3/fast_td3_utils.py).
 """Vectorised n-step replay buffer and Welford observation normalizer for off-policy methods."""
 
 from __future__ import annotations
