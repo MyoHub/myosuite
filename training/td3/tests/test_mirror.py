@@ -13,6 +13,7 @@ import pytest
 import torch
 
 from myosuite_td3.mirror import MirrorMap, mirror_batch
+from myosuite_td3.networks import Critic
 from myosuite_td3.train import TD3Config, train_td3
 
 ELBOW = "myoElbowPose1D6MRandom-v0"
@@ -80,12 +81,25 @@ def test_mirror_batch_reflects_observations_and_actions_only() -> None:
 
 
 @pytest.mark.tier2
-def test_training_with_a_map_runs_and_checks_dimensions(tmp_path: Path) -> None:
-    # The elbow has no left-right symmetry: the identity map is a valid map that exercises the wiring.
-    n_obs, n_act = 9, 6
-    MirrorMap(np.arange(n_obs), np.ones(n_obs), np.arange(n_act)).save(
-        tmp_path / "id.npz"
+def test_training_with_a_map_mirrors_replay_and_statistics(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # The elbow has no left-right symmetry: any valid non-identity map exercises the wiring.
+    mirror = MirrorMap(
+        obs_index=np.array([1, 0, 2, 4, 3, 5, 6, 7, 8]),
+        obs_sign=np.array([-1, -1, -1, 1, 1, 1, 1, 1, 1]),
+        act_index=np.array([1, 0, 3, 2, 5, 4]),
     )
+    mirror.save(tmp_path / "m.npz")
+    oi, osg, ai = mirror.tensors("cpu")
+    batches: list[tuple[torch.Tensor, torch.Tensor]] = []
+    forward = Critic.forward
+
+    def recording(self: Critic, obs: torch.Tensor, actions: torch.Tensor):
+        batches.append((obs.detach().clone(), actions.detach().clone()))
+        return forward(self, obs, actions)
+
+    monkeypatch.setattr(Critic, "forward", recording)
     cfg = TD3Config(
         env_id=ELBOW,
         run_dir=tmp_path / "run",
@@ -97,9 +111,21 @@ def test_training_with_a_map_runs_and_checks_dimensions(tmp_path: Path) -> None:
         eval_episodes=0,
         log_every=0,
         export_onnx=False,
-        mirror_map=tmp_path / "id.npz",
+        mirror_map=tmp_path / "m.npz",
     )
     assert train_td3(cfg)["updates"] == 2 * 20
+    # Every critic batch: the second half is the mirror image of the first.
+    for obs, act in batches:
+        half = obs.shape[0] // 2
+        torch.testing.assert_close(
+            obs[half:], obs[:half][:, oi] * osg, rtol=0.0, atol=1e-4
+        )
+        torch.testing.assert_close(act[half:], act[:half][:, ai], rtol=0.0, atol=1e-5)
+    stats = torch.load(tmp_path / "run" / "model_final.pt", weights_only=False)
+    mean, std = (stats["obs_normalizer"][k][0] for k in ("_mean", "_std"))
+    torch.testing.assert_close(mean, mean[oi] * osg, rtol=0.0, atol=1e-5)
+    torch.testing.assert_close(std, std[oi], rtol=0.0, atol=1e-5)
+
     MirrorMap(np.arange(4), np.ones(4), np.arange(6)).save(tmp_path / "bad.npz")
     with pytest.raises(ValueError, match="mirror_map is for"):
         train_td3(TD3Config(**{**cfg.__dict__, "mirror_map": tmp_path / "bad.npz"}))
