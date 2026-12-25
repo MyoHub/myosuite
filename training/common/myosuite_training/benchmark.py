@@ -163,7 +163,6 @@ def _run_ppo_cpu(
     run_dir: Path,
     myosuite_root: Path | None,
 ) -> dict[str, Any]:
-    from stable_baselines3 import PPO
     from stable_baselines3.common.callbacks import BaseCallback
     from stable_baselines3.common.utils import set_random_seed
 
@@ -212,8 +211,7 @@ def _run_ppo_cpu(
             return True
 
     try:
-        # Same construction as scripts/train_sb3.py --algo ppo (default hyperparameters).
-        model = PPO("MlpPolicy", vec_env, seed=seed, verbose=0, device="cpu")
+        model = train_sb3.build_model("ppo", vec_env, seed=seed, device="cpu")
         if env_steps % model.n_steps:
             raise ValueError(
                 f"env_steps={env_steps} is not a multiple of PPO's rollout of "
