@@ -67,7 +67,13 @@ def _joint_mapping(
     source_dofs = {}
     for row in range(converted.njnt):
         dof = int(dofs[row])
-        if dof >= 0 and labels[dof]:
+        # Newton 1.10 labels the DoFs of free and ball joints "<joint>:<axis>", so
+        # these joints are found by their joint label.
+        scalar = converted.jnt_type[row] in (
+            int(mujoco.mjtJoint.mjJNT_SLIDE),
+            int(mujoco.mjtJoint.mjJNT_HINGE),
+        )
+        if scalar and dof >= 0 and labels[dof]:
             original = source[labels[dof].rsplit("/", 1)[-1]]
         elif dof in merged:
             original = merged[dof]
@@ -96,10 +102,14 @@ def _identity_mapping(
 ) -> dict[str, Any]:
     """Record original identities despite Newton's hierarchical export names."""
     converted = solver.mj_model
+    # Public since Newton 1.10 (newton#5481), private up to 1.9.
+    sites = getattr(solver, "mjc_site_to_newton_shape", None)
+    if sites is None:
+        sites = solver._mjc_site_to_newton_shape
     groups: dict[str, Any] = {}
     for kind, labels, indices in (
         ("body", model.body_label, solver.mjc_body_to_newton.numpy()[0]),
-        ("site", model.shape_label, solver._mjc_site_to_newton_shape.numpy()[0]),
+        ("site", model.shape_label, sites.numpy()[0]),
     ):
         entries = []
         for row, index in enumerate(indices):
@@ -162,22 +172,28 @@ def run_case(
     notes: dict[str, list[Any]] = {}
     try:
         reference = mujoco.MjModel.from_xml_path(str(authored_xml(model_id, workdir)))
-        # Newton defaults to implicitfast; integrate as the reference does, so the
-        # trajectories compare the conversion and not two integrators.
+        # Match reference options that Newton leaves to caller configuration.
         result["integrator"] = integrator_name(reference)
+        result["enable_multiccd"] = not bool(
+            reference.opt.disableflags & int(mujoco.mjtDisableBit.mjDSBL_MULTICCD)
+        )
+        solver_options = {
+            "use_mujoco_cpu": engine == "cpu",
+            "use_mujoco_contacts": True,
+            "nconmax": 2048,
+            "njmax": 8192,
+            "strict_capacity": True,
+            "integrator": result["integrator"],
+            "enable_multiccd": result["enable_multiccd"],
+            "kinematic_switchable_roots": False,
+        }
         with _captured(notes):
             builder = newton.ModelBuilder()
+            newton.solvers.SolverMuJoCo.register_custom_attributes(builder)
+            builder.default_shape_cfg.gap = 0.0
             builder.add_mjcf(str(authored_xml(model_id, workdir)), ctrl_direct=True)
             model = builder.finalize(device=device)
-            solver = newton.solvers.SolverMuJoCo(
-                model,
-                use_mujoco_cpu=engine == "cpu",
-                use_mujoco_contacts=True,
-                nconmax=2048,
-                njmax=8192,
-                strict_capacity=True,
-                integrator=result["integrator"],
-            )
+            solver = newton.solvers.SolverMuJoCo(model, **solver_options)
         mapping, source_dofs = _joint_mapping(reference, model, solver)
         result["identity_mapping"] = _identity_mapping(
             reference, model, solver, mapping
@@ -202,15 +218,7 @@ def run_case(
                 joint_q[q_starts[owner] + dof - qd_starts[owner]] += offset
             model.joint_q.assign(joint_q)
             with _captured(notes):
-                solver = newton.solvers.SolverMuJoCo(
-                    model,
-                    use_mujoco_cpu=engine == "cpu",
-                    use_mujoco_contacts=True,
-                    nconmax=2048,
-                    njmax=8192,
-                    strict_capacity=True,
-                    integrator=result["integrator"],
-                )
+                solver = newton.solvers.SolverMuJoCo(model, **solver_options)
             baseline = mujoco.MjData(reference)
             baseline.qpos[:] = source_qpos
             baseline.act[:] = 0.5
@@ -409,7 +417,10 @@ def main(argv: list[str] | None = None) -> int:
                         "force_atol_N": 0.05,
                         "mutation": "10% muscle force/scale increase must exceed the force bounds",
                         "contacts": "native MuJoCo contacts enabled",
+                        "default_shape_gap": 0.0,
                         "integrator": "the reference model's, per case",
+                        "enable_multiccd": "the reference model's, per case",
+                        "kinematic_switchable_roots": False,
                         "nconmax": 2048,
                         "njmax": 8192,
                         "strict_capacity": True,

@@ -178,6 +178,52 @@ def test_near_singular_cutoffs_agree_across_backends() -> None:
     )
 
 
+@pytest.mark.parametrize("batched", [False, True])
+def test_quat2mat_identity_fallback_does_not_divide_by_zero(batched: bool) -> None:
+    """The documented zero-quaternion fallback also works with strict NumPy errors."""
+    quats = np.array([[0, 0, 0, 0], [0, 1e-4, 0, 0]], dtype=np.float64)
+    if not batched:
+        quats = quats[0]
+    with np.errstate(divide="raise", invalid="raise"):
+        matrices = quat_math.quat2mat(quats)
+    np.testing.assert_array_equal(matrices, np.broadcast_to(np.eye(3), matrices.shape))
+
+
+def test_quat2mat_torch_fallback_has_finite_zero_gradient() -> None:
+    """A masked zero norm must not poison gradients of a mixed quaternion batch."""
+    torch = pytest.importorskip("torch")
+    from myosuite.physics import quat_math_torch
+
+    quats = torch.tensor(
+        [[0, 0, 0, 0], [0, 1e-4, 0, 0], [2, 0, 0, 0]],
+        dtype=torch.float32,
+        requires_grad=True,
+    )
+    matrices = quat_math_torch.quat2mat(quats)
+    torch.testing.assert_close(matrices, torch.eye(3).expand(3, 3, 3))
+    matrices[:, 0, 1].sum().backward()
+    # d R_xy / d z = -2 / w at an identity rotation; fallback rows are constant.
+    torch.testing.assert_close(
+        quats.grad, torch.tensor([[0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, -1.0]])
+    )
+
+
+@pytest.mark.parametrize("compiled", [False, True])
+def test_quat2mat_jax_fallback_has_finite_zero_gradient(compiled: bool) -> None:
+    """The fallback is differentiable in eager execution and inside a JIT trace."""
+    jax = pytest.importorskip("jax")
+    jnp = pytest.importorskip("jax.numpy")
+    from myosuite.physics import quat_math_jax
+
+    quats = jnp.array([[0, 0, 0, 0], [0, 1e-4, 0, 0], [2, 0, 0, 0]])
+    fn = jax.value_and_grad(lambda q: quat_math_jax.quat2mat(q)[:, 0, 1].sum())
+    value, gradient = (jax.jit(fn) if compiled else fn)(quats)
+    assert float(value) == 0.0
+    np.testing.assert_array_equal(
+        gradient, [[0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, -1.0]]
+    )
+
+
 @pytest.mark.parametrize("xp_name", ["numpy", "torch"])
 def test_quat_yaw_is_the_world_heading_of_the_body_x_axis(xp_name: str) -> None:
     from myosuite.physics.quat import quat_yaw
@@ -196,3 +242,20 @@ def test_quat_yaw_is_the_world_heading_of_the_body_x_axis(xp_name: str) -> None:
     else:
         got = quat_yaw(np, q)
     np.testing.assert_allclose(got, expected, atol=1e-12)
+
+
+@pytest.mark.parametrize("ids", [slice(None), 1, [2, 0]])
+def test_frame_xmat_reads_matrices_and_quaternions(ids: Any) -> None:
+    """MuJoCo Warp up to 4.0 stores site matrices, newer versions quaternions."""
+    torch = pytest.importorskip("torch")
+    from myosuite.physics.quat_math_torch import frame_xmat
+
+    quats = np.random.default_rng(0).normal(size=(2, 3, 4))
+    quats /= np.linalg.norm(quats, axis=-1, keepdims=True)
+    mats = quat_math.quat2mat(quats)
+    old = SimpleNamespace(site_xmat=torch.tensor(mats, dtype=torch.float32))
+    new = SimpleNamespace(site_xquat=torch.tensor(quats, dtype=torch.float32))
+    for data in (old, new):
+        np.testing.assert_allclose(
+            frame_xmat(data, "site", ids).numpy(), mats[:, ids], atol=1e-6
+        )

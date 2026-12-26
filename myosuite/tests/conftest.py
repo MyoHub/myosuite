@@ -6,6 +6,7 @@
 
 from __future__ import annotations
 
+import gc
 import re
 import sys
 import warnings
@@ -52,7 +53,8 @@ def _assign_default_tiers(items: list[Any]) -> None:
 _MJLAB_SOURCE = re.compile(
     r"^\s*(?:import mjlab|from mjlab|import warp|import mujoco_warp)"
     r"|importorskip\(\s*[\"'](?:mjlab|warp|mujoco_warp)[\"']"
-    r"|backends[./]mjlab",
+    r"|backends[./]mjlab"
+    r"|backend\s*=\s*[\"']mjlab[\"']",
     re.MULTILINE,
 )
 
@@ -88,11 +90,30 @@ _DARWIN_SKIP_ORIGINAL_NAMES: frozenset[str] = frozenset(
 )
 
 
+_MUJOCO4_REFERENCE_SKIP_REASON = (
+    "frozen MuJoCo 3 reference; MuJoCo 4 moves some muscle paths and contacts, see "
+    "'Baselines on MuJoCo 4' in docs/baseline_checkpoints.md"
+)
+
+
+def _skip_mujoco3_reference_on_mujoco4(items: list[Any]) -> None:
+    """Skip ``mujoco3_reference`` tests (results frozen on MuJoCo 3) when MuJoCo >= 4 is installed."""
+    import mujoco  # noqa: PLC0415
+
+    if int(mujoco.__version__.split(".")[0]) < 4:
+        return
+    skip = pytest.mark.skip(reason=_MUJOCO4_REFERENCE_SKIP_REASON)
+    for item in items:
+        if item.get_closest_marker("mujoco3_reference"):
+            item.add_marker(skip)
+
+
 def pytest_collection_modifyitems(config: pytest.Config, items: list[Any]) -> None:
-    """Assign default tiers and the mjlab marker, then skip mjlab biped leg-walk on macOS."""
+    """Assign default tiers and the mjlab marker, skip MuJoCo 3 references on MuJoCo 4, and mjlab biped leg-walk on macOS."""
     _ = config  # hook name is part of the pytest API contract
     _assign_default_tiers(items)
     _assign_mjlab_marker(items)
+    _skip_mujoco3_reference_on_mujoco4(items)
     if sys.platform != "darwin":
         return
     skip = pytest.mark.skip(reason=_DARWIN_MJLAB_LEG_WALK_SKIP_REASON)
@@ -105,3 +126,27 @@ def pytest_collection_modifyitems(config: pytest.Config, items: list[Any]) -> No
             continue
         if orig in _DARWIN_SKIP_ORIGINAL_NAMES:
             item.add_marker(skip)
+
+
+@pytest.hookimpl(trylast=True)
+def pytest_runtest_teardown(item: pytest.Item, nextitem: pytest.Item | None) -> None:
+    """Free the closed envs of an mjlab test before the next test.
+
+    mjlab's managers and terms keep a reference to their env, so a closed env sits
+    in a reference cycle that only a full collection frees, and its native and numpy
+    buffers don't trigger one.
+    """
+    _ = nextitem  # hook name and signature are part of the pytest API contract
+    if item.get_closest_marker("mjlab") is not None:
+        gc.collect()
+
+
+def pytest_collection_finish(session: pytest.Session) -> None:
+    """Freeze the objects alive after collection when mjlab tests run.
+
+    The collection after each mjlab test then skips them (torch, mjlab and the
+    collected items), which keeps it cheap.
+    """
+    if any(item.get_closest_marker("mjlab") is not None for item in session.items):
+        gc.collect()
+        gc.freeze()

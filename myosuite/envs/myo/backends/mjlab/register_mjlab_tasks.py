@@ -38,36 +38,37 @@ from mjlab.managers.reward_manager import RewardTermCfg
 from mjlab.managers.scene_entity_config import SceneEntityCfg
 from mjlab.managers.termination_manager import TerminationTermCfg
 from mjlab.rl import (
-    RslRlModelCfg,
     RslRlOnPolicyRunnerCfg,
-    RslRlPpoAlgorithmCfg,
 )
 from mjlab.scene import SceneCfg
 from mjlab.sim import SimulationCfg
-from mjlab.tasks.registry import register_mjlab_task
+from mjlab.tasks.registry import list_tasks
 
 from myosuite.core.config import TaskConfig
-from myosuite.physics.quat import quat_yaw
 from myosuite.envs.myo.assets._resolve import resolve_elbow_xml as _resolve_elbow_xml
-from myosuite.utils.asset_path_resolver import resolve_model_xml_path
-from myosuite.envs.myo.backends.mjlab.mjlab_env_base import normalize_mjlab_env_ids
-from myosuite.envs.myo.backends.mjlab.mjlab_task_builder import (
-    MyoMuscleActivationActionCfg,
-    mjlab_env_cfg_from_task_config,
-)
 from myosuite.envs.myo.backends.mjlab.mimic_mjlab_env import (
     _init_state_from_model,
     _muscle_actuator_names,
     _muscle_tendon_names,
     default_mimic_clip_on_policy_runner_cfg,
 )
+from myosuite.envs.myo.backends.mjlab.mjlab_env_base import normalize_mjlab_env_ids
+from myosuite.envs.myo.backends.mjlab.mjlab_task_builder import (
+    MyoMuscleActivationActionCfg,
+    mjlab_env_cfg_from_task_config,
+)
 from myosuite.envs.myo.backends.mjlab.register_mjlab_tabletennis import (
     register_table_tennis_mjlab_tasks,
 )
-from myosuite.envs.myo.backends.mjlab.tasks.rl import (
-    MUSCLE_ENTROPY_COEF,
-    muscle_gaussian_distribution_cfg,
+from myosuite.envs.myo.backends.mjlab.tasks.registration import (
+    register_myosuite_mjlab_task,
 )
+from myosuite.envs.myo.backends.mjlab.tasks.rl import (
+    myo_ppo_runner_cfg,
+)
+from myosuite.physics.joint_coupling import JointCouplings
+from myosuite.physics.quat import quat_yaw
+from myosuite.utils.asset_path_resolver import resolve_model_xml_path
 
 if TYPE_CHECKING:  # pragma: no cover
     from mjlab.envs import ManagerBasedRlEnv
@@ -75,14 +76,16 @@ if TYPE_CHECKING:  # pragma: no cover
     from myosuite.envs.myo.backends.mjlab.tasks.cpu_reference import CpuTaskSpec
 
 
-# Resolve model paths — pip package first, submodule fallback.
+# Resolve model paths — pip package first, package-dir fallback (also handles
+# Python 3.12+ MultiplexedPath from epath.resource_path when CWD contains a
+# PEP 420 'myosuite/' directory).
 def _resolve_model_root() -> Path:
     try:
         from etils import epath
 
         return Path(epath.resource_path("myosuite"))
-    except (ImportError, ModuleNotFoundError):
-        return Path(__file__).resolve().parents[3]
+    except (ImportError, ModuleNotFoundError, TypeError):
+        return Path(__file__).resolve().parents[4]
 
 
 _MYOSUITE_ROOT = _resolve_model_root()
@@ -211,38 +214,15 @@ def _make_elbow_env_cfg(play: bool = False) -> ManagerBasedRlEnvCfg:
 
 def _elbow_ppo_runner_cfg() -> RslRlOnPolicyRunnerCfg:
     """Minimal PPO runner config for benchmarking."""
-    return RslRlOnPolicyRunnerCfg(
-        actor=RslRlModelCfg(
-            hidden_dims=(64, 64),
-            activation="elu",
-            obs_normalization=True,
-            distribution_cfg=muscle_gaussian_distribution_cfg(),
-        ),
-        critic=RslRlModelCfg(
-            hidden_dims=(64, 64),
-            activation="elu",
-            obs_normalization=True,
-            distribution_cfg=None,
-        ),
-        algorithm=RslRlPpoAlgorithmCfg(
-            value_loss_coef=1.0,
-            use_clipped_value_loss=True,
-            clip_param=0.2,
-            entropy_coef=MUSCLE_ENTROPY_COEF,
-            num_learning_epochs=2,
-            num_mini_batches=1,
-            learning_rate=3e-4,
-            schedule="adaptive",
-            gamma=0.99,
-            lam=0.95,
-            desired_kl=0.01,
-            max_grad_norm=1.0,
-        ),
-        experiment_name="myo_elbow",
-        save_interval=100,
-        num_steps_per_env=24,
+    return myo_ppo_runner_cfg(
+        "myo_elbow",
+        hidden_dims=(64, 64),
+        critic_hidden_dims=(64, 64),
         max_iterations=100,
-        # Map actor/critic to the env's "policy" group.
+        num_learning_epochs=2,
+        num_mini_batches=1,
+        clip_param=0.2,
+        gamma=0.99,
         obs_groups={"actor": ("policy",), "critic": ("policy",)},
     )
 
@@ -432,6 +412,7 @@ class _ChaseTagOpponent(ManagerTermBase):
         )
         self.pose = torch.zeros(n, 3, device=device)  # [x, y, theta]
         self.vel = torch.zeros(n, 2, device=device)  # [lin_vel, rot_vel]
+        self.xy_vel = torch.zeros(n, 2, device=device)  # world-frame, last step
         self.policy = torch.ones(n, dtype=torch.long, device=device)
         # Unit-variance noise buffer and read index of the colored-noise process.
         self.noise = torch.zeros(n, 2, _CHASETAG_NOISE_STEPS, device=device)
@@ -463,6 +444,7 @@ class _ChaseTagOpponent(ManagerTermBase):
         pose = torch.cat([xy, theta], dim=1)
         self.pose[ids] = torch.where((policy == 0)[:, None], self._static_pose, pose)
         self.vel[ids] = 0.0
+        self.xy_vel[ids] = 0.0
         self.policy[ids] = policy
         # reset_noise_process: a fresh noise series per episode.
         self.noise[ids] = _powerlaw_psd_gaussian(
@@ -489,7 +471,7 @@ class _ChaseTagOpponent(ManagerTermBase):
         step = vel.clamp(-2.0, 2.0) * dt
         heading = self.pose[:, 2] + 0.5 * math.pi
         bound = _CHASETAG_ARENA_BOUND
-        self.pose = torch.stack(
+        pose = torch.stack(
             [
                 (self.pose[:, 0] - step[:, 0] * torch.cos(heading)).clamp(
                     -bound, bound
@@ -501,6 +483,8 @@ class _ChaseTagOpponent(ManagerTermBase):
             ],
             dim=1,
         )
+        self.xy_vel = (pose[:, :2] - self.pose[:, :2]) / dt
+        self.pose = pose
         self.vel = vel
         self._write_mocap(self._env)
 
@@ -534,14 +518,14 @@ def _chasetag_advance_opponent(env: ManagerBasedRlEnv) -> None:
 def _chasetag_obs_opponent_relative(env: ManagerBasedRlEnv) -> torch.Tensor:
     """``[rel_pos, rel_vel, dist]`` of ``chasetag_obs``. Shape (N, 7).
 
-    The opponent sits at its mocap position (z = 0); its "velocity" is the
-    ``[lin_vel, rot_vel, 0]`` control pair, as on the CPU.
+    The opponent sits at its mocap position (z = 0) and moves with its
+    world-frame velocity over the last step, as on the CPU.
     """
     qpos, qvel = _chasetag_root(env)
     opponent = _chasetag_opponent(env)
     zeros = torch.zeros_like(opponent.vel[:, :1])
     rel_pos = torch.cat([opponent.pose[:, :2], zeros], dim=1) - qpos[:, :3]
-    rel_vel = torch.cat([opponent.vel, zeros], dim=1) - qvel[:, :3]
+    rel_vel = torch.cat([opponent.xy_vel, zeros], dim=1) - qvel[:, :3]
     dist = torch.linalg.norm(rel_pos, dim=1, keepdim=True)
     return torch.cat([rel_pos, rel_vel, dist], dim=1)
 
@@ -614,8 +598,8 @@ def _chasetag_solved(env: ManagerBasedRlEnv, win_distance: float) -> torch.Tenso
 
 
 def _chasetag_lose(env: ManagerBasedRlEnv) -> torch.Tensor:
-    """``lose``: 1 on a fall or out of bounds (the CHASE time limit lies beyond
-    the horizon: CPU ``data.time`` after the last step is still below it). (N,)."""
+    """``lose``: 1 on a fall or out of bounds (the CHASE time-limit loss lies one
+    control step past the horizon, where the episode is truncated). (N,)."""
     return (_chasetag_fallen(env) | _chasetag_out_of_bounds(env)).float()
 
 
@@ -639,7 +623,9 @@ def _make_chasetag_fbp2_env_cfg(num_envs: int = 128) -> ManagerBasedRlEnvCfg:
     Returns:
         The env config.
     """
-    from myosuite.envs.myo.backends.mjlab.tasks import cpu_reference as ref  # noqa: PLC0415
+    from myosuite.envs.myo.backends.mjlab.tasks import (
+        cpu_reference as ref,  # noqa: PLC0415
+    )
     from myosuite.envs.myo.backends.mjlab.tasks import mdp  # noqa: PLC0415
 
     task = _chasetag_cpu_task()
@@ -700,7 +686,8 @@ def _make_chasetag_fbp2_env_cfg(num_envs: int = 128) -> ManagerBasedRlEnvCfg:
     }
     events = {
         # reset_type="none": keyframe 0, including its body-frame root angular
-        # velocity (mjlab's default reset reads it as world-frame).
+        # velocity (mjlab's default reset reads it as world-frame), on the joint
+        # couplings as ChaseTagEnv.reset.
         "reset_scene_to_default": EventTermCfg(
             func=mdp.reset_to_cpu_state,
             mode="reset",
@@ -708,8 +695,7 @@ def _make_chasetag_fbp2_env_cfg(num_envs: int = 128) -> ManagerBasedRlEnvCfg:
                 "asset_cfg": SceneEntityCfg(_CHASETAG_ENTITY_NAME),
                 "qpos": tuple(float(q) for q in model.key_qpos[0]),
                 "qvel": tuple(float(v) for v in model.key_qvel[0]),
-                # The CPU ChaseTagEnv reset does not project its couplings.
-                "couplings": None,
+                "couplings": JointCouplings.from_model(model),
             },
         ),
         # After the agent reset: the spawn distance is measured from its new pose.
@@ -761,37 +747,16 @@ def _chasetag_ppo_runner_cfg(
     experiment_name: str = "myo_chasetag_fbp2",
 ) -> RslRlOnPolicyRunnerCfg:
     """PPO runner config for the FBP2 chase-tag GPU env (mirrors the directional runner cfg)."""
-    return RslRlOnPolicyRunnerCfg(
-        actor=RslRlModelCfg(
-            hidden_dims=(512, 256, 128),
-            activation="elu",
-            obs_normalization=True,
-            distribution_cfg=muscle_gaussian_distribution_cfg(),
-        ),
-        critic=RslRlModelCfg(
-            hidden_dims=(512, 256, 128),
-            activation="elu",
-            obs_normalization=True,
-            distribution_cfg=None,
-        ),
-        algorithm=RslRlPpoAlgorithmCfg(
-            value_loss_coef=1.0,
-            use_clipped_value_loss=True,
-            clip_param=0.2,
-            entropy_coef=MUSCLE_ENTROPY_COEF,
-            num_learning_epochs=4,
-            num_mini_batches=4,
-            learning_rate=3e-4,
-            schedule="adaptive",
-            gamma=0.99,
-            lam=0.95,
-            desired_kl=0.01,
-            max_grad_norm=1.0,
-        ),
-        experiment_name=experiment_name,
-        save_interval=100,
-        num_steps_per_env=48,
+    return myo_ppo_runner_cfg(
+        experiment_name,
+        hidden_dims=(512, 256, 128),
+        critic_hidden_dims=(512, 256, 128),
         max_iterations=500,
+        num_steps_per_env=48,
+        num_learning_epochs=4,
+        num_mini_batches=4,
+        clip_param=0.2,
+        gamma=0.99,
         obs_groups={"actor": ("policy",), "critic": ("policy",)},
     )
 
@@ -809,21 +774,15 @@ def register_mjlab_tasks() -> None:
     register_table_tennis_mjlab_tasks()
 
     # --- ChaseTag full-body vs. scripted opponent (mjlab half of CPU FBP2) ---
-    try:
+    if _CHASETAG_ENV_ID not in list_tasks():
         chasetag_env_cfg = _make_chasetag_fbp2_env_cfg()
         chasetag_rl_cfg = _chasetag_ppo_runner_cfg()
-        register_mjlab_task(
+        register_myosuite_mjlab_task(
             task_id=_CHASETAG_ENV_ID,
             env_cfg=chasetag_env_cfg,
             play_env_cfg=chasetag_env_cfg,
             rl_cfg=chasetag_rl_cfg,
             runner_cls=None,
-        )
-    except ValueError:
-        pass  # already registered
-    except Exception:
-        logging.getLogger(__name__).warning(
-            "mjlab: failed to register myoChallengeChaseTagFBP2-v0", exc_info=True
         )
 
 
@@ -879,7 +838,7 @@ def bootstrap_myosuite_mjlab_registry(
     clip = load_motion_clip(p, expected_nq=89, expected_nv=88)
     try:
         register_mimic_mjlab_tasks_with_clip(
-            register_mjlab_task=register_mjlab_task,
+            register_mjlab_task=register_myosuite_mjlab_task,
             rl_cfg_fn=cfg_fn,
             clip=clip,
             use_lookahead=use_lookahead,

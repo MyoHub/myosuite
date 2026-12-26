@@ -56,12 +56,34 @@ class EnvAccessor(Protocol):
         """Cartesian positions of sites in world frame. Shape: (len(site_ids), 3)."""
         ...
 
+    def site_xmat(self, site_ids: Any) -> Any:
+        """Orientations of sites in world frame, as rotation matrices whose columns are the site's axes.
+
+        Shape: (len(site_ids), 3, 3), or (N, len(site_ids), 3, 3) for batched envs.
+        """
+        ...
+
+    def site_ang_vel(self, site_ids: Any) -> Any:
+        """Angular velocities of sites in world frame (rad/s): the angular velocity of each site's body.
+
+        Shape: (len(site_ids), 3), or (N, len(site_ids), 3) for batched envs.
+        """
+        ...
+
     def time(self) -> Any:
         """Simulation time in seconds."""
         ...
 
     def ctrl_range(self) -> Any:
         """Actuator control range. Shape: (nu, 2) where [:,0] is min, [:,1] is max."""
+        ...
+
+    def joint_limits(self) -> tuple[Any, Any, Any]:
+        """Per-qpos scalar joint limits ``(lo, hi, limited)``, each of shape ``(nq,)``.
+
+        Only limited 1-DoF (hinge/slide) coordinates set ``limited=True``; free,
+        ball and unlimited coordinates set ``lo=0, hi=0, limited=False``.
+        """
         ...
 
     def dt(self) -> float:

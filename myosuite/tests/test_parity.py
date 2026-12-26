@@ -26,6 +26,7 @@ from __future__ import annotations
 
 import pickle
 from pathlib import Path
+from typing import Any
 
 import numpy as np
 import pytest
@@ -83,9 +84,26 @@ RELAXED_RWD_ATOL: dict[str, float] = {
 }
 
 
-def _get_baseline_env_ids() -> list[str]:
-    """Return env IDs that have a .pkl baseline file."""
-    return [p.stem for p in sorted(BASELINE_DIR.glob("*.pkl"))]
+# Replays that leave their tolerance on MuJoCo 4 (docs/baseline_checkpoints.md,
+# "Baselines on MuJoCo 4"); the frozen baselines stay the MuJoCo 3 reference.
+MUJOCO3_REFERENCE_ENVS = frozenset(
+    {
+        "myoChallengeBaodingP2-v1",
+        "myoChallengeRelocateP1-v0",
+        "myoHandReorient8-v0",
+        "myoLegRoughTerrainWalk-v0",
+    }
+)
+
+
+def _get_baseline_env_ids() -> list[Any]:
+    """Return env IDs that have a .pkl baseline file (MuJoCo 3 references marked)."""
+    return [
+        pytest.param(p.stem, marks=pytest.mark.mujoco3_reference)
+        if p.stem in MUJOCO3_REFERENCE_ENVS
+        else p.stem
+        for p in sorted(BASELINE_DIR.glob("*.pkl"))
+    ]
 
 
 @pytest.mark.parametrize("env_id", _get_baseline_env_ids())
@@ -120,14 +138,14 @@ def test_parity(env_id: str) -> None:
                 err_msg=f"{env_id} step {i}: obs mismatch",
             )
             rwd_atol = RELAXED_RWD_ATOL.get(env_id, 1e-6)
-            assert (
-                abs(rwd - rec["rwd"]) < rwd_atol
-            ), f"{env_id} step {i}: reward mismatch (got {rwd}, expected {rec['rwd']})"
-            assert (
-                terminated == rec["terminated"]
-            ), f"{env_id} step {i}: terminated mismatch"
-            assert (
-                truncated == rec["truncated"]
-            ), f"{env_id} step {i}: truncated mismatch"
+            assert abs(rwd - rec["rwd"]) < rwd_atol, (
+                f"{env_id} step {i}: reward mismatch (got {rwd}, expected {rec['rwd']})"
+            )
+            assert terminated == rec["terminated"], (
+                f"{env_id} step {i}: terminated mismatch"
+            )
+            assert truncated == rec["truncated"], (
+                f"{env_id} step {i}: truncated mismatch"
+            )
     finally:
         env.close()

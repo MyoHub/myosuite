@@ -16,6 +16,68 @@ hand ``myoReaf…``) are registered for the ``myo*`` tasks; see :ref:`naming-con
    :local:
    :depth: 2
 
+.. _env-model-compatibility:
+
+Model compatibility for 3.2.0
+------------------------------
+
+MyoSuite 3.2.0 development builds use ``myo-sim==0.3.0``; 3.1.0 used 0.2.5. The change of version does not alter the CPU observations (see *Compatibility notes for 3.2.0* in ``docs/baseline_checkpoints.md``). Keep the pinned version when reproducing published results. The ``-v0`` or ``-v1`` suffix identifies a task revision. It does not select a version of ``myo-sim``.
+
+The table gives the default CPU policy dimensions with this pin. The two numbers count observation values and policy actions, respectively. Braces list alternatives in an ID.
+
+.. list-table::
+   :header-rows: 1
+   :widths: 24 42 16 18
+
+   * - Task
+     - Environment ID
+     - Observations / actions
+     - Backends
+   * - Flat walking
+     - ``myoLegWalk-v0``
+     - 403 / 80
+     - CPU, mjlab
+   * - Terrain walking
+     - ``myoLeg{Rough,Hilly,Stair}TerrainWalk-v0``
+     - 403 / 80
+     - CPU, mjlab
+   * - Directional walking
+     - ``myoLegDirectional{Forward,Backward,Random}-v0``
+     - 153 / 80
+     - CPU, mjlab
+   * - Standing
+     - ``myoLegStandRandom-v0``
+     - 155 / 80
+     - CPU, mjlab
+   * - Running with a prosthesis
+     - ``myoChallengeOslRun{Fixed,Random}-v0``
+     - 260 / 54
+     - CPU
+   * - Five fingertip targets
+     - ``myoHandReach{Fixed,Random}-v0``
+     - 115 / 39
+     - CPU, mjlab
+   * - Arm reaching
+     - ``myoArmReach{Fixed,Random}-v0``
+     - 92 / 50
+     - CPU, mjlab
+   * - Full body heading control
+     - ``myoFullBodyDirectional-v0``
+     - 528 / 354
+     - CPU
+   * - Full body waypoint walking
+     - ``myoFullBodyWaypoint-v0``
+     - 533 / 354
+     - CPU, mjlab
+   * - Reference motion tracking
+     - ``myoMimic-v0``
+     - 1356 / 354
+     - CPU, mjlab
+
+The leg tasks use a rigid torso. The two running tasks use the Open Source Leg prosthesis. For tracking a recorded walk or run, ``myoMimic-v0`` requires motion clips fitted to its default ``myofullbody`` model. A change of body can alter joint order, muscle dynamics and target sites. The registered tasks have no verified migration to ``myo-sim`` 1.0.
+
+The walking observation changed after 3.1.0. The previous flat walking checkpoint falls with the corrected centre of mass velocity even though its input and output sizes still match. See :doc:`baselines` for checkpoint selection and :doc:`backend_parity` for the tests on each backend.
+
 GPU (mjlab) coverage
 ---------------------
 
@@ -39,7 +101,7 @@ The mjlab backend registers a twin under the same ``env_id`` for these CPU famil
      - ``myoLegWalk``, ``myoLegDirectional{Forward,Backward,Random}``,
        ``myoLegStandRandom``, ``myoLeg{Rough,Hilly,Stair}TerrainWalk``
    * - Full body
-     - ``myoFullBodyWaypoint``
+     - ``myoFullBodyWaypoint``, ``myoMimic``
    * - Challenge
      - ``myoChallengeChaseTagFBP2``, ``myoChallengeTableTennisP{0,1,2}``
 
@@ -85,7 +147,7 @@ Muscle-condition variants are registered for the base ``myo*`` CPU environments.
 the base env registered together with the matching wrapper (``SarcopeniaWrapper``,
 ``FatigueWrapper``, ``ReafferentationWrapper``), so the same features work on any env that runs
 muscle stages; see :doc:`quickstart_neuroscience` for examples and
-``docs/wiki/cross-backend-contract.md`` for how features are registered and which envs and
+``docs/source/developer/cross-backend-contract.md`` for how features are registered and which envs and
 backends support them:
 
 .. list-table::
@@ -96,7 +158,7 @@ backends support them:
      - Condition
      - Example
    * - ``myoSarc<…>``
-     - Sarcopenia (50 % peak force)
+     - Sarcopenia (50 % peak force, active and passive)
      - ``myoSarcElbowPose1D6MRandom-v0``
    * - ``myoFati<…>``
      - Cumulative neuromuscular fatigue
@@ -459,6 +521,9 @@ Full body and MuscleMimic
    * - Environment ID
      - Task
      - mjlab
+   * - ``myoMimic-v0``
+     - Multi-clip full-body motion tracking
+     - yes
    * - ``myoMimicFullbody-v0`` (also ``myoMuscleMimicFullbody-v0``)
      - MuscleMimic full-body motion imitation
      - yes
