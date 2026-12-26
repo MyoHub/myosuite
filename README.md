@@ -195,6 +195,15 @@ MyoSuite 3 brings the whole suite to fast, scalable training while keeping the s
 If you use MyoSuite, please cite the MyoSuite paper:
 
 ```bibtex
+@misc{MyoSuite2026,
+  title        = {{MyoSuite} 3.0 -- A multimodal platform for efficient and scalable musculoskeletal motor control},
+  author       = {Caggiano, Vittorio and Hodossy, Balint and Fischer, Florian and Wang, Cheryl and {MyoSuite Team}},
+  year         = {2026},
+  howpublished = {\url{https://github.com/myohub/myosuite}},
+}
+```
+and 
+```bibtex
 @inproceedings{Caggiano2022MyoSuite,
   title     = {{MyoSuite} -- A contact-rich simulation suite for musculoskeletal motor control},
   author    = {Caggiano, Vittorio and Wang, Huawei and Durandau, Guillaume and Sartori, Massimo and Kumar, Vikash},
@@ -202,17 +211,6 @@ If you use MyoSuite, please cite the MyoSuite paper:
   year      = {2022},
   doi       = {10.48550/ARXIV.2205.13600},
   url       = {https://arxiv.org/abs/2205.13600},
-}
-```
-
-For MyoSuite 3 (the GPU backends, the muscle conditions, the MyoChallenge envs), cite it as software:
-
-```bibtex
-@misc{MyoSuite2026,
-  title        = {{MyoSuite} 3.0 -- A multimodal platform for efficient and scalable musculoskeletal motor control},
-  author       = {Caggiano, Vittorio and Hodossy, Balint and Fischer, Florian and Wang, Cheryl and {MyoSuite Team}},
-  year         = {2026},
-  howpublished = {\url{https://github.com/myohub/myosuite}},
 }
 ```
 
