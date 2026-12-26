@@ -25,10 +25,8 @@
 Install the published release with Python 3.11 or 3.12. This example needs no GPU or display.
 
 ```bash
-python -m pip install myosuite "mjviser<0.0.17"
+python -m pip install myosuite
 ```
-
-For MyoSuite 3.1.0, use a fresh environment. The `mjviser` limit keeps MuJoCo 4 from overwriting the MuJoCo 3 installation. The development branch already includes this constraint.
 
 Take one step with a six-muscle elbow model and print the observation shape and reward.
 
