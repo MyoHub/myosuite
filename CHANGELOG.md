@@ -93,6 +93,8 @@ Changes since **v3.1.0** (2026-11-11).
   mink 1.3 or newer is now required on every Python version, because its MuJoCo 3.10 floor no longer conflicts with
   mjlab; below Python 3.14 the lock moves from mink 1.1.0 to 1.3.0. Intel macOS support ends with this release.
   MuJoCo 3.11 publishes macOS wheels for Apple Silicon.
+* **The wheel no longer contains the tests.** `myosuite.tests` can't be imported from an installed MyoSuite; run the tests
+  from a source checkout. The wheel is about 0.7 MB smaller.
 * **`myoLegWalk-v0` baseline:** the 3.1 checkpoint (`model_3000.pt`) falls from the coupled-knee reset of 3.1.0 (0 % success); the `v3.1` / `v3.1.0` tags of the baselines repo now hold `model_1360.pt`, trained on 3.1.0. For 3.2, the tags `v3.2` / `v3.2.0` hold new policies for the flat, rough and hilly walks and the forward and random directional walks. The hilly-terrain baseline is evaluated with `task_kwargs={"variant": "random"}`, since the registered fixed hill is a single deterministic trajectory. See `docs/baseline_checkpoints.md` ([#744], [#745], [#963]).
 * **Python 3.11 default across CI, docs and install guides ([#808]).** Workflows (`python-app.yml`, `docs.yml`,
   `pipy_release.yml`), Read the Docs and `uv` setup examples now pin to Python 3.11 instead of 3.10. Package metadata
