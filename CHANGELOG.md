@@ -109,6 +109,8 @@ Changes since **v3.1.0** (2026-11-11).
 
 ### Fixed
 
+* Landmark maps raise `ValueError` if their calibration or a posture prior gives a ball or free joint a single value.
+  A calibrated ball joint silently kept its rest orientation, and a prior of 0 turned it by 180 degrees ([#1034]).
 * **`myoMimic-v0`: `reset(seed=...)` fully determines the episode again.** The env adapts its start
   distribution across episodes (return-based start bins, 30 % of the starts before recent failures), so a
   used env's seeded reset started elsewhere than a fresh env's. A seeded reset now forgets those statistics
@@ -599,6 +601,7 @@ Changes since **v3.1.0** (2026-11-11).
 [#1012]: https://github.com/MyoHub/myosuite/pull/1012
 [#1022]: https://github.com/MyoHub/myosuite/pull/1022
 [#1024]: https://github.com/MyoHub/myosuite/pull/1024
+[#1034]: https://github.com/MyoHub/myosuite/pull/1034
 [#1039]: https://github.com/MyoHub/myosuite/pull/1039
 [#1042]: https://github.com/MyoHub/myosuite/pull/1042
 [#1079]: https://github.com/MyoHub/myosuite/pull/1079

@@ -101,9 +101,10 @@ class LandmarkMap:
         coupling_term: Dependent joint whose polynomial value the twist asymmetry is
             regressed on (#651's measure).
         period_joint: Joint whose autocorrelation gives the stride period.
-        posture: ``(joint, value, weight)`` priors on independent joints (metres per
-            radian), for joints the targets leave open (the plane of elevation of a
-            hanging arm); a source may give per-frame values (:class:`ClipTargets`).
+        posture: ``(joint, value, weight)`` priors on independent hinge/slide joints
+            (metres per radian), for joints the targets leave open (the plane of
+            elevation of a hanging arm); a source may give per-frame values
+            (:class:`ClipTargets`).
     """
 
     name: str
@@ -302,8 +303,9 @@ class LandmarkIK:
         )
         self.post_ref = np.array([v for _, v, _ in lmap.posture])
         self.post_w = np.array([w for _, _, w in lmap.posture])
-        if (self.post_col < 0).any():
-            raise ValueError("posture priors must be on independent joints")
+        # red_qadr is set for hinge and slide joints only; a prior is one value.
+        if (self.post_col < 0).any() or (self.red_qadr[self.post_col] < 0).any():
+            raise ValueError("posture priors must be on independent hinge/slide joints")
         self.n_res = 3 * len(self.lm_body) + 3 * len(self.or_body) + len(self.post_w)
 
     # -- helpers
