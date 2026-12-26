@@ -22,7 +22,7 @@
 
 ## Run your first simulation
 
-Install MyoSuite with Python 3.11 or newer (3.10 to 3.14 are supported). This example needs no GPU or display.
+Install MyoSuite with Python 3.11 or newer (3.10 to 3.14 are supported). This example needs no GPU or display. Until 3.2.0 is released, [install from source](#install-from-source).
 
 ```bash
 python -m pip install "myosuite>=3.2.0"
@@ -66,9 +66,9 @@ Explore tasks from single-joint control to full-body competition. Each example b
 | [Hand dexterity](https://myosuite.readthedocs.io/en/latest/environments.html#myohand-23-dof-39-muscles) | Turn a key, twirl a pen, hold or reorient an object | `myoHandKeyTurnRandom-v0` |
 | [Arm and bimanual manipulation](docs/source/environments.rst) | Reach, relocate an object, coordinate two hands | `myoChallengeBimanual-v0` |
 | [Locomotion](https://myosuite.readthedocs.io/en/latest/environments.html#myoleg-14-joints-plus-the-6-dof-free-root-20-dof-80-muscles) | Stand, walk over rough terrain, run with a prosthesis | `myoChallengeOslRunRandom-v0` |
-| [MyoChallenge](docs/source/challenge-doc.rst) | Rotate Baoding balls, reorient a die, play Chase Tag, soccer or table tennis | `myoChallengeChaseTagP2-v0` |
+| [MyoChallenge](docs/source/environments.rst) | Rotate Baoding balls, reorient a die, play Chase Tag, soccer or table tennis | `myoChallengeChaseTagP2-v0` |
 | [Full-body control](https://myosuite.readthedocs.io/en/latest/environments.html#full-body-and-musclemimic) | Follow a direction or navigate between waypoints | `myoFullBodyWaypoint-v0` |
-| [Motion imitation](docs/source/tutorials.rst) | Track full-body and bimanual reference motions | `myoMimicFullbody-v0` |
+| [Motion imitation](docs/source/tutorials.rst) | Track recorded full-body motions (needs licensed AMASS clips) | `myoMimic-v0` |
 | [Muscle conditions](docs/source/quickstart_neuroscience.rst) | Compare fatigue, sarcopenia and reafferentation with a baseline | `myoFatiElbowPose1D6MRandom-v0` |
 
 **Browse your installation.** Print the number of registered IDs per suite and search for a task. Replace `"hand"` with `"walk"`, `"challenge"` or an empty string to list every ID.
@@ -208,7 +208,7 @@ MyoSuite 3 brings the whole suite to fast, scalable training while keeping the s
 
 ## Citation
 
-If you use MyoSuite, please cite the MyoSuite paper:
+If you use MyoSuite, please cite the MyoSuite 3 software and the MyoSuite paper:
 
 ```bibtex
 @misc{MyoSuite2026,
