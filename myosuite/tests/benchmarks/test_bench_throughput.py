@@ -5,13 +5,10 @@
 """Backend throughput benchmarks: CPU vs MJX vs mjlab.
 
 Run with:
-    uv run pytest myosuite/tests/benchmarks/ --benchmark-only -v
-    uv run pytest myosuite/tests/benchmarks/ --benchmark-only --benchmark-compare
+    uv run --extra dev pytest -m slow myosuite/tests/benchmarks/ --benchmark-only -v
+    uv run --extra dev pytest -m slow myosuite/tests/benchmarks/ --benchmark-only --benchmark-compare
 
-PLAN.md targets:
-    CPU  (1 env):       ~2,000 steps/sec
-    MJX  (JIT, 1 env):  >> CPU (XLA compiled; scales x n_envs)
-    mjlab: skipped until installed
+For isolated wheel, import and reset timings, see scripts/benchmark_install.py.
 """
 
 import os
