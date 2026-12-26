@@ -77,7 +77,7 @@ Headless video on Linux often needs `MUJOCO_GL=egl`; on macOS use `MUJOCO_GL=glf
 
 The models come from the `myo-sim` package, which MyoSuite pins to 0.3.0 on PyPI and installs automatically. A plain `pip install myosuite` or `pip install -e .` therefore gives the same XML assets the notebooks use; no extra install step is needed. The few MPL, YCB and furniture assets are bundled in `myosuite/envs/myo/assets/`.
 
-The `.[dev]` extra is only for development (tests and linters), not for models. Do not install a different `myo-sim` version unless you intend to retrain: the tutorials and their baseline policies are only checked with the pinned version.
+The `.[dev]` extra is only for development (tests and linters), not for models. Do not install a different `myo-sim` version unless you intend to retrain: the tutorials and their baseline policies are only checked with the pinned version. The baselines were trained on MuJoCo 3, which MyoSuite installs.
 
 ## Inverse kinematics and retargeting
 

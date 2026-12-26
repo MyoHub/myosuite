@@ -515,9 +515,13 @@ Changes since **v3.1.0** (2026-11-11).
 
 ### Dependencies
 
+* **Experimental: the CPU backend runs on MuJoCo 4.0 to 4.2 ([#972]).** MuJoCo 3 stays the default; MuJoCo 4 needs an
+  override (Python 3.11 or newer, see the install guide). mjlab on MuJoCo 4.2 works with a pinned development commit.
+  Several envs do not replay their MuJoCo 3 trajectories on MuJoCo 4, because some muscle paths and contacts differ; see
+  *Compatibility notes for MuJoCo 4* in `docs/baseline_checkpoints.md`.
 * **`myo-sim` 0.3.0 (was 0.2.5).** Body masses and muscle parameters are unchanged, and the CPU envs give the same
   observations up to rounding, so published checkpoints and parity baselines stay valid. Default classes of left arms and
-  hands now end in `_l`; code that selects left-side elements by class needs the new names. MuJoCo stays below 4. See
+  hands now end in `_l`; code that selects left-side elements by class needs the new names. See
   *Compatibility notes for 3.2.0* in `docs/baseline_checkpoints.md`.
 * Support `gymnasium>=1.0,<2` (CI resolves gymnasium 1.4) and NumPy 2.5 with Python 3.13 CI coverage ([#904]).
 * Cap `torch<2.16` in the `mjlab` extra: 2.16 removes `torch.jit.script`, which mjlab 1.6.1 uses ([#1096]).
@@ -586,6 +590,7 @@ Changes since **v3.1.0** (2026-11-11).
 [#950]: https://github.com/MyoHub/myosuite/pull/950
 [#951]: https://github.com/MyoHub/myosuite/pull/951
 [#963]: https://github.com/MyoHub/myosuite/pull/963
+[#972]: https://github.com/MyoHub/myosuite/pull/972
 [#974]: https://github.com/MyoHub/myosuite/pull/974
 [#981]: https://github.com/MyoHub/myosuite/pull/981
 [#1000]: https://github.com/MyoHub/myosuite/pull/1000
