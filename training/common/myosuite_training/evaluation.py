@@ -11,9 +11,6 @@ from typing import Any
 
 import numpy as np
 
-#: Offset between training seeds and evaluation episode seeds.
-EVAL_SEED_OFFSET = 10_000
-
 
 def make_eval_env(env_id: str, task_kwargs: dict[str, Any] | None = None) -> Any:
     """Build the CPU environment used for evaluation episodes.
@@ -43,10 +40,8 @@ def evaluate_policy_cpu(
 ) -> dict[str, Any]:
     """Evaluate an ``obs -> env_action`` callable on fresh seeded CPU episodes.
 
-    Episode ``i`` is reset with ``seed + EVAL_SEED_OFFSET + i``. A seeded reset fully
-    determines the episode, so start states do not depend on the policy. Actions are clipped to
-    the CPU action space. Success is read with ``solved_from_info`` and reported both on
-    the final step and on any step of the episode.
+    Runs :func:`myosuite.utils.policy_utils.score_policy`, as ``scripts/train_sb3.py`` does,
+    with actions clipped to the CPU action space, and optionally the Mimic clips.
 
     Args:
         env_id: Registered CPU environment id.
@@ -65,20 +60,17 @@ def evaluate_policy_cpu(
     from myosuite.envs.myo.tasks.mimic.tracking.metrics import (
         evaluate as evaluate_mimic,
     )
-    from myosuite.utils.sb3_sweep import solved_from_info
+    from myosuite.utils.policy_utils import score_policy
 
+    out: dict[str, Any] = {
+        "mean_return": 0.0,
+        "final_solved_rate": 0.0,
+        "any_step_solved_rate": 0.0,
+        "mean_episode_length": 0.0,
+    }
     if episodes <= 0 and mimic_clips == 0:
-        return {
-            "mean_return": 0.0,
-            "final_solved_rate": 0.0,
-            "any_step_solved_rate": 0.0,
-            "mean_episode_length": 0.0,
-        }
+        return out
     env = make_eval_env(env_id, task_kwargs)
-    returns: list[float] = []
-    final_solved: list[float] = []
-    any_solved: list[float] = []
-    lengths: list[int] = []
     try:
         low = np.asarray(env.action_space.low, dtype=np.float32)
         high = np.asarray(env.action_space.high, dtype=np.float32)
@@ -89,31 +81,8 @@ def evaluate_policy_cpu(
             ).reshape(-1)
             return np.clip(raw, low, high)
 
-        for ep in range(max(0, episodes)):
-            obs, _ = env.reset(seed=seed + EVAL_SEED_OFFSET + ep)
-            ep_ret = 0.0
-            ep_final = 0.0
-            ep_any = False
-            ep_len = 0
-            done = False
-            while not done:
-                obs, rew, term, trunc, info = env.step(_clipped_act(obs))
-                ep_ret += float(rew)
-                step_solved = float(bool(solved_from_info(info)))
-                ep_final = step_solved
-                ep_any = ep_any or (step_solved > 0.0)
-                ep_len += 1
-                done = bool(term or trunc)
-            returns.append(ep_ret)
-            final_solved.append(ep_final)
-            any_solved.append(float(ep_any))
-            lengths.append(ep_len)
-        out: dict[str, Any] = {
-            "mean_return": float(np.mean(returns)) if returns else 0.0,
-            "final_solved_rate": float(np.mean(final_solved)) if final_solved else 0.0,
-            "any_step_solved_rate": float(np.mean(any_solved)) if any_solved else 0.0,
-            "mean_episode_length": float(np.mean(lengths)) if lengths else 0.0,
-        }
+        if episodes > 0:
+            out.update(score_policy(env, _clipped_act, episodes=episodes, seed=seed))
         if mimic_clips != 0 and env_id == "myoMimic-v0":
             kwargs = dict(task_kwargs or {})
             # The clip metrics' protocol has no time limit.

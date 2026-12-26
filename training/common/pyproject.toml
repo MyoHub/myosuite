@@ -9,7 +9,7 @@ description = "Shared vector-env adapter, replay buffer, evaluation and PPO benc
 readme = "README.md"
 requires-python = ">=3.10"
 license = { file = "LICENSE" }
-# Uses myosuite.utils.{sb3_sweep,export_onnx,onnx_checkpoint,checkpoint_manifest,deployment_manifest};
+# Uses myosuite.utils.{policy_utils,sb3_sweep,export_onnx,onnx_checkpoint,checkpoint_manifest,deployment_manifest};
 # install MyoSuite from the same checkout (or dev) first.
 dependencies = [
     "myosuite",
