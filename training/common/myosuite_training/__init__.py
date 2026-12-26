@@ -23,7 +23,6 @@ _EXPORTS = {
     "EmpiricalNormalization": "buffer",
     "SimpleReplayBuffer": "buffer",
     "bootstrap_discount": "buffer",
-    "EVAL_SEED_OFFSET": "evaluation",
     "evaluate_policy_cpu": "evaluation",
     "has_cpu_registration": "evaluation",
     "DeterministicPolicy": "artifacts",

@@ -37,6 +37,7 @@ from stable_baselines3.common.vec_env import (
 import gymnasium as gym
 import myosuite  # noqa: F401  (registers the envs)
 from myosuite import make_env
+from myosuite.utils.policy_utils import score_policy
 
 ALGOS = {"ppo": PPO, "sac": SAC, "td3": TD3}
 
@@ -156,22 +157,16 @@ def evaluate(
 ) -> tuple[float, float]:
     """Mean return and share of episodes solved on the last step (deterministic policy)."""
     env = make_env(env_id)
-    returns, solved = [], []
+
+    def act(obs: np.ndarray) -> np.ndarray:
+        net_obs = vecnorm.normalize_obs(obs) if vecnorm is not None else obs
+        return model.predict(net_obs, deterministic=True)[0]
+
     try:
-        for ep in range(episodes):
-            obs, _ = env.reset(seed=seed + 10_000 + ep)
-            total, info, done = 0.0, {}, False
-            while not done:
-                net_obs = vecnorm.normalize_obs(obs) if vecnorm is not None else obs
-                action, _ = model.predict(net_obs, deterministic=True)
-                obs, reward, terminated, truncated, info = env.step(action)
-                total += float(reward)
-                done = terminated or truncated
-            returns.append(total)
-            solved.append(float(bool(info.get("solved", False))))
+        scores = score_policy(env, act, episodes=episodes, seed=seed)
     finally:
         env.close()
-    return float(np.mean(returns)), float(np.mean(solved))
+    return scores["mean_return"], scores["final_solved_rate"]
 
 
 def main(argv: list[str] | None = None) -> Path:
