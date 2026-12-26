@@ -139,7 +139,7 @@ environment, start in a fresh virtual environment and run:
    python -m pip install "myosuite==3.1.0" "mjviser<0.0.17"  # with uv: uv pip install ...
    python -c "from myosuite import make_env; env = make_env('myoElbowPose1D6MRandom-v0'); env.reset(seed=0); env.step(env.action_space.sample()); env.close()"
 
-Development builds already constrain ``mjviser`` for MuJoCo 3.
+MyoSuite 3.2.0 and later constrain ``mjviser`` for MuJoCo 3.
 
 Minimal usage
 ~~~~~~~~~~~~~

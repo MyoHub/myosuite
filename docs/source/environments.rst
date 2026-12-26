@@ -51,7 +51,7 @@ not guarantee a GPU implementation.
 Model compatibility for 3.2.0
 ------------------------------
 
-MyoSuite 3.2.0 development builds use ``myo-sim==0.3.0``; 3.1.0 used 0.2.5. The change of version does not alter the CPU observations (see *Compatibility notes for 3.2.0* in ``docs/baseline_checkpoints.md``). Keep the pinned version when reproducing published results. The ``-v0`` or ``-v1`` suffix identifies a task revision. It does not select a version of ``myo-sim``.
+MyoSuite 3.2.0 uses ``myo-sim==0.3.0``; 3.1.0 used 0.2.5. The change of version does not alter the CPU observations (see *Compatibility notes for 3.2.0* in ``docs/baseline_checkpoints.md``). Keep the pinned version when reproducing published results. The ``-v0`` or ``-v1`` suffix identifies a task revision. It does not select a version of ``myo-sim``.
 
 The table gives the default CPU policy dimensions with this pin. The two numbers count observation values and policy actions, respectively. Braces list alternatives in an ID.
 
