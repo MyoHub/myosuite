@@ -35,7 +35,6 @@ dependencies = [
     "numpy",
     "scipy",
     "pandas",
-    "osqp",
     "piqp>=0.8",
     # MuJoCo 4 (4.0-4.2) is experimental and needs an override; see docs/source/install.rst.
     # 3.11 fixes a crash when reading tendon wrap targets on copied specs
