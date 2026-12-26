@@ -1,6 +1,6 @@
 # Optional TERRA ADL apartment extension
 
-This optional long-running extension of [tutorial 4.4](../../../../4.4_Programmatic_Waypoint_Tasks.ipynb) uses the same waypoint environment, reference planner, TERRA controller, and ghost renderer to walk a furnished split-level apartment.
+This optional long-running extension of [tutorial 4.4](../../../4.4_Programmatic_Waypoint_Tasks.ipynb) uses the same waypoint environment, reference planner, TERRA controller, and ghost renderer to walk a furnished split-level apartment.
 
 It is a standalone tutorial example—not an installed package module, registered task, or CI/release test. Neither the apartment rollout nor its video rendering runs in GitHub Actions.
 

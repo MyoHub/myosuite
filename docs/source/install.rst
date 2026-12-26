@@ -22,7 +22,11 @@ From PyPI
 
 .. code-block:: bash
 
-   pip install -U myosuite
+   python -m pip install -U myosuite "mjviser<0.0.17"
+
+For the 3.1.0 release, start in a fresh environment. This limit prevents
+``mjviser`` from pulling in ``mujoco-core`` 4 alongside MuJoCo 3. The
+development package already declares the limit.
 
 Python 3.15 CPU environments
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~

@@ -16,6 +16,36 @@ hand ``myoReaf…``) are registered for the ``myo*`` tasks; see :ref:`naming-con
    :local:
    :depth: 2
 
+Find a task
+-----------
+
+Choose a starting point by what you want to do.
+
+* **Control a joint** — try ``myoElbowPose1D6MRandom-v0`` in :doc:`quickstart_ml`.
+* **Study fatigue** — compare the elbow task with ``myoFatiElbowPose1D6MRandom-v0`` using :doc:`quickstart_neuroscience`.
+* **Manipulate objects** — look for ``myoChallengeBaodingP2-v1`` in the hand section.
+* **Explore walking or imitation** — start with ``myoLegWalk-v0`` or ``myoMimicFullbody-v0``. See :doc:`tutorials` for motion data and checkpoints.
+
+Search the IDs registered by your installed version and inspect one CPU task
+without rendering. Change the search text or choose another ID from the results.
+
+.. code-block:: python
+
+   from myosuite import make_env, myosuite_env_suite
+
+   print(sorted(name for name in myosuite_env_suite if "elbow" in name.lower()))
+   env = make_env("myoElbowPose1D6MRandom-v0")
+   try:
+       env.reset(seed=0)
+       print(env.observation_space, env.action_space)
+       *_, info = env.step(env.action_space.sample())
+       print("Reward terms", sorted(info["rwd_dict"]))
+   finally:
+       env.close()
+
+Check GPU coverage below before selecting mjlab. CPU registration alone does
+not guarantee a GPU implementation.
+
 .. _env-model-compatibility:
 
 Model compatibility for 3.2.0
