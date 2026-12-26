@@ -135,9 +135,7 @@ def test_cli_vectorizers_preserve_seeded_episodes(normalize: bool) -> None:
                     choice,
                 ]
             )
-            env = script._make_vec_env(
-                args.env_id, args.n_envs, args.seed, args.vec_env
-            )
+            env = script.make_vec_env(args.env_id, args.n_envs, args.seed, args.vec_env)
             vectors.append(env)
             assert env.get_attr("np_random_seed") == [17, 18]
         workers = vectors[1].processes
@@ -179,14 +177,14 @@ def test_subprocess_training_saves_normalization_and_closes_workers(
 ) -> None:
     script = _load()
     created = []
-    build = script._make_vec_env
+    build = script.make_vec_env
 
     def tracked(*args: Any, **kwargs: Any) -> Any:
         env = build(*args, **kwargs)
         created.append(env)
         return env
 
-    monkeypatch.setattr(script, "_make_vec_env", tracked)
+    monkeypatch.setattr(script, "make_vec_env", tracked)
     output = script.main(
         [
             "myoElbowPose1D6MRandom-v0",
@@ -259,7 +257,7 @@ def test_failed_subprocess_startup_reaps_owned_workers(
 
     monkeypatch.setattr(script, "_terminate_workers", tracked)
     with pytest.raises((EOFError, ConnectionError)):
-        script._make_vec_env("MissingTrainingEnv-v0", 2, 0, "subproc")
+        script.make_vec_env("MissingTrainingEnv-v0", 2, 0, "subproc")
     assert len(created) == 2
     assert all(not worker.is_alive() for worker in created)
 
