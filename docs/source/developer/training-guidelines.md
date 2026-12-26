@@ -37,10 +37,12 @@ pip install myosuite
 pip install "git+https://github.com/MyoHub/myosuite.git@dev#subdirectory=training/<method>"
 ```
 
-A method that depends on the shared package (not on PyPI) needs it installed before the method:
+A method that depends on the shared package (not on PyPI) needs APIs that the released MyoSuite may lack. Install all three from the same commit:
 
 ```bash
-pip install "git+https://github.com/MyoHub/myosuite.git@dev#subdirectory=training/common"
+pip install "myosuite @ git+https://github.com/MyoHub/myosuite.git@<commit>"
+pip install "myosuite-training[torch] @ git+https://github.com/MyoHub/myosuite.git@<commit>#subdirectory=training/common"
+pip install "myosuite-<method> @ git+https://github.com/MyoHub/myosuite.git@<commit>#subdirectory=training/<method>"
 ```
 
 Use separate virtual environments when dependency stacks conflict.
