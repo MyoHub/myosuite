@@ -24,7 +24,7 @@ Choose a starting point by what you want to do.
 * **Control a joint** — try ``myoElbowPose1D6MRandom-v0`` in :doc:`quickstart_ml`.
 * **Study fatigue** — compare the elbow task with ``myoFatiElbowPose1D6MRandom-v0`` using :doc:`quickstart_neuroscience`.
 * **Manipulate objects** — look for ``myoChallengeBaodingP2-v1`` in the hand section.
-* **Explore walking or imitation** — start with ``myoLegWalk-v0`` or ``myoMimicFullbody-v0``. See :doc:`tutorials` for motion data and checkpoints.
+* **Explore walking or imitation** — start with ``myoLegWalk-v0`` or ``myoMimicFullbody-v0``. See :doc:`baselines` for checkpoints and :doc:`tutorials` for motion imitation.
 
 Search the IDs registered by your installed version and inspect one CPU task
 without rendering. Change the search text or choose another ID from the results.

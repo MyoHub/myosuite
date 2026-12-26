@@ -22,10 +22,10 @@
 
 ## Run your first simulation
 
-Install the published release with Python 3.11 or 3.12. This example needs no GPU or display.
+Install MyoSuite with Python 3.11 or newer (3.10 to 3.14 are supported). This example needs no GPU or display.
 
 ```bash
-python -m pip install myosuite
+python -m pip install "myosuite>=3.2.0"
 ```
 
 Take one step with a six-muscle elbow model and print the observation shape and reward.
