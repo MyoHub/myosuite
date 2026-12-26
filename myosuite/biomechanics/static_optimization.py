@@ -60,7 +60,6 @@ from dataclasses import dataclass, fields, replace
 from types import SimpleNamespace
 from typing import Any, Literal, get_args
 
-import daqp
 import mujoco
 import numpy as np
 import piqp
@@ -257,8 +256,11 @@ class StaticOptimizer:
             raise ValueError(
                 f"solver must be one of {get_args(Solver)}: {cfg.solver!r}"
             )
-        self._daqp = daqp.Model()
-        self._daqp_shape: tuple[int, ...] | None = None
+        if cfg.solver == "daqp":
+            import daqp  # loaded only when it is selected
+
+            self._daqp = daqp.Model()
+            self._daqp_shape: tuple[int, ...] | None = None
         unsupported = [
             m.actuator(i).name
             for i in range(m.nu)

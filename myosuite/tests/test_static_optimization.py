@@ -8,6 +8,8 @@
 from __future__ import annotations
 
 import copy
+import subprocess
+import sys
 import warnings
 from dataclasses import replace
 
@@ -141,6 +143,21 @@ def test_daqp_agrees_with_piqp_and_starts_from_the_last_frame(arm_motion) -> Non
     assert result.primal_residual.max() < 1e-9 and result.dual_residual.max() < 1e-9
     alone = [StaticOptimizer(model, config).solve(*s).iterations for s in zip(*clip)]
     assert result.iterations.sum() < 0.5 * np.sum(alone)
+
+
+def test_daqp_is_imported_only_when_it_is_selected() -> None:
+    code = """
+import sys
+import mujoco
+from myosuite.biomechanics.static_optimization import StaticOptimizationConfig, StaticOptimizer
+
+model = mujoco.MjModel.from_xml_string("<mujoco/>")
+StaticOptimizer(model)
+assert "daqp" not in sys.modules
+StaticOptimizer(model, StaticOptimizationConfig(solver="daqp"))
+assert "daqp" in sys.modules
+"""
+    subprocess.run([sys.executable, "-c", code], check=True)
 
 
 def test_daqp_frames_do_not_depend_on_earlier_ones() -> None:
