@@ -86,6 +86,7 @@ Changes since **v3.1.0** (2026-11-11).
 
 ### Changed
 
+* **Env IDs are tied to `myo-sim` release series.** Each env ID is registered for the release series it runs on (`register_env(myo_sim_series=...)`; every 3.1.0 ID uses `("0.2", "0.3")`, and 1.0 is reserved for the new bodies). `make_env` and `scripts/train_mjlab.py` refuse an ID with an install hint when another series is installed, and `register_cpu_twins` registers only the mjlab twins that run on the installed series. With `myo-sim` 0.2 or 0.3, the 3.1.0 IDs run as before.
 * **MuJoCo 3.11 or newer is required ([#928]).** Before 3.11, reading a tendon wrap's `target` or `sidesite` on a copied
   `MjSpec` crashed the interpreter (google-deepmind/mujoco#3406), and every recipe spec is a copy by the time its
   `edit_fn` runs. The `mjlab` extra requires mjlab 1.6, since 1.4 and 1.5 pin MuJoCo 3.8 and 3.10. `uv.lock` moves
