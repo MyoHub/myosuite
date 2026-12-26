@@ -129,14 +129,15 @@ Recovering a mixed MuJoCo installation
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
 If importing MyoSuite 3.1.0 fails with a missing ``libmujoco.so`` library,
-run ``python -m pip show mujoco mujoco-core mjviser``. If both MuJoCo 3 and
-``mujoco-core`` 4 are installed, they may have overwritten each other's
-files. For a 3.1.0 environment, start in a fresh virtual environment and run:
+run ``python -m pip show mujoco mujoco-core mjviser`` (with uv: ``uv pip show``).
+If both MuJoCo 3 and ``mujoco-core`` 4 are installed, they may have overwritten
+each other's files: ``mjviser`` 0.0.17 requires ``mujoco-core`` 4. For a 3.1.0
+environment, start in a fresh virtual environment and run:
 
 .. code-block:: bash
 
-   python -m pip install "myosuite==3.1.0" "mjviser<0.0.17"
-   python -c "from myosuite import make_env; env = make_env('myoElbowPose1D6MRandom-v0'); env.reset(seed=0); env.close()"
+   python -m pip install "myosuite==3.1.0" "mjviser<0.0.17"  # with uv: uv pip install ...
+   python -c "from myosuite import make_env; env = make_env('myoElbowPose1D6MRandom-v0'); env.reset(seed=0); env.step(env.action_space.sample()); env.close()"
 
 Development builds already constrain ``mjviser`` for MuJoCo 3.
 
