@@ -66,6 +66,10 @@ from gymnasium.envs.registration import WrapperSpec, load_env_creator
 from gymnasium.utils import RecordConstructorArgs
 
 from myosuite.envs import muscle_stages
+from myosuite.terms.distribution_reward import (
+    DistributionMatchingCfg,
+    distribution_matching_reward,
+)
 
 
 class _ForwardPublicAttributes:
@@ -96,7 +100,11 @@ class AttributeForwardingWrapper(
 class MjInstabilityTerminationWrapper(
     _ForwardPublicAttributes, RecordConstructorArgs, gym.Wrapper
 ):
-    """Upgrade MuJoCo instability checks into termination after each step."""
+    """Upgrade MuJoCo instability checks into termination after each step.
+
+    The diverged step is flagged with ``info["mj_unstable"]`` and never pays a
+    positive reward: MuJoCo has reset the data, so the step scores ``qpos0``.
+    """
 
     def __init__(self, env: gym.Env):
         RecordConstructorArgs.__init__(self)
@@ -108,10 +116,20 @@ class MjInstabilityTerminationWrapper(
         else:
             obs, reward, terminated, truncated, info = super().step(action)
 
-        env = self.unwrapped
-        check = getattr(env, "_check_mj_instability_termination", None)
-        enabled = bool(getattr(env, "mj_instability_termination", False))
-        if not enabled or not callable(check) or not bool(check()):
+        unstable = info.get("mj_unstable")  # set by MyoGymnasiumEnv._finalize_step
+        if unstable is None:
+            env = self.unwrapped
+            check = getattr(env, "_check_mj_instability_termination", None)
+            enabled = bool(getattr(env, "mj_instability_termination", False))
+            unstable = enabled and callable(check) and bool(check())
+            if unstable:
+                info["mj_unstable"] = True
+                reward = (
+                    {key: min(value, 0.0) for key, value in reward.items()}
+                    if isinstance(reward, dict)
+                    else np.minimum(reward, 0.0)
+                )
+        if not unstable:
             return obs, reward, terminated, truncated, info
 
         if isinstance(terminated, dict):
@@ -124,7 +142,9 @@ class MjInstabilityTerminationWrapper(
         return obs, reward, terminated, truncated, info
 
 
-class DictObservationWrapper(RecordConstructorArgs, gym.ObservationWrapper):
+class DictObservationWrapper(
+    _ForwardPublicAttributes, RecordConstructorArgs, gym.ObservationWrapper
+):
     """Expose structured observations as a ``gymnasium.spaces.Dict`` space.
 
     MyoGymnasiumEnv flattens all observation terms into a single ``Box``
@@ -147,11 +167,30 @@ class DictObservationWrapper(RecordConstructorArgs, gym.ObservationWrapper):
 
     Args:
         env: A :class:`~myosuite.envs.gymnasium_env.MyoGymnasiumEnv` instance.
+        obs_keys: Optional subset of keys to expose; ``None`` exposes all keys
+            in ``obs_dict``, or pass ``filter_obs_keys=True`` to restrict to
+            ``env.unwrapped.obs_keys``.
+        filter_obs_keys: When ``True`` and *obs_keys* is ``None``, restrict the
+            exposed dictionary to ``env.unwrapped.obs_keys``.
     """
 
-    def __init__(self, env: gym.Env) -> None:
-        RecordConstructorArgs.__init__(self)
+    def __init__(
+        self,
+        env: gym.Env,
+        obs_keys: Iterable[str] | None = None,
+        *,
+        filter_obs_keys: bool = False,
+    ) -> None:
+        RecordConstructorArgs.__init__(
+            self, obs_keys=obs_keys, filter_obs_keys=filter_obs_keys
+        )
         gym.ObservationWrapper.__init__(self, env)
+        if obs_keys is not None:
+            self._selected_obs_keys: tuple[str, ...] | None = tuple(obs_keys)
+        elif filter_obs_keys and getattr(env.unwrapped, "obs_keys", None):
+            self._selected_obs_keys = tuple(env.unwrapped.obs_keys)
+        else:
+            self._selected_obs_keys = None
         self.observation_space = gym.spaces.Dict(
             {
                 k: gym.spaces.Box(
@@ -161,11 +200,14 @@ class DictObservationWrapper(RecordConstructorArgs, gym.ObservationWrapper):
             }
         )
 
-    @staticmethod
-    def _to_dict_obs(obs_dict: dict[str, Any]) -> dict[str, np.ndarray]:
+    def _to_dict_obs(self, obs_dict: dict[str, Any]) -> dict[str, np.ndarray]:
+        keys = (
+            self._selected_obs_keys
+            if self._selected_obs_keys is not None
+            else obs_dict.keys()
+        )
         return {
-            k: np.atleast_1d(np.asarray(v, dtype=np.float32))
-            for k, v in obs_dict.items()
+            k: np.atleast_1d(np.asarray(obs_dict[k], dtype=np.float32)) for k in keys
         }
 
     def _current_obs(self) -> dict[str, np.ndarray]:
@@ -195,13 +237,13 @@ class DictObservationWrapper(RecordConstructorArgs, gym.ObservationWrapper):
         return self._info_obs(info), reward, terminated, truncated, info
 
 
-class PerturbationWrapper(RecordConstructorArgs, gym.Wrapper):
+class PerturbationWrapper(_ForwardPublicAttributes, RecordConstructorArgs, gym.Wrapper):
     """Apply scheduled external forces/torques to named bodies at runtime.
 
     Enables perturbation-response experiments — reactive balance, motor
     adaptation, and neuroscience lesion studies — without modifying env
     source code.  Perturbations are injected into MuJoCo's
-    ``data.xfrc_applied`` before each physics substep.  Every step the wrapper
+    ``data.xfrc_applied`` before each control step.  Every step the wrapper
     rewrites the rows of the bodies it perturbs as the sum of the active
     perturbations (zero once none is active).
 
@@ -311,6 +353,104 @@ class PerturbationWrapper(RecordConstructorArgs, gym.Wrapper):
         result = self.env.step(action)
         self._step_count += 1
         return result
+
+
+class DistributionMatchingWrapper(
+    _ForwardPublicAttributes, RecordConstructorArgs, gym.Wrapper
+):
+    """Add the distribution-matching reward of a movement feature to the env's reward.
+
+    Each step adds ``weight * clip(log p*(x) - log q(x))``
+    (:mod:`myosuite.terms.distribution_reward`), where ``x`` is the feature of the state
+    after the step, ``p*`` the target distribution and ``q`` the policy's own
+    distribution, estimated online. ``info`` reports ``distribution_reward``
+    (unweighted), ``distribution_log_p`` and ``distribution_log_q``. On a step where
+    MuJoCo diverged (``info["mj_unstable"]``) the wrapper adds nothing and reports
+    ``distribution_reward`` as 0, without the log densities. An env with
+    ``mj_instability_termination=False`` never sets that flag: its steps are all scored.
+
+    The estimator is training state: it learns across episodes while not frozen, so the
+    reward then depends on the steps before the episode. Freeze it
+    (``distribution.estimator.freeze()``, each one with estimators per context) for
+    evaluation; the reward is then the same after every ``reset(seed)``.
+
+    Args:
+        env: The env to wrap.
+        distribution: The feature (read from the env's ``CpuEnvAccessor`` and the task
+            state), the target and the estimator.
+        weight: Weight of the added reward, without a default: it is set against the
+            task's own reward (see the docs page).
+        task_state: Returns the task state the feature reads from the unwrapped env; by
+            default the env's ``_task_state``, as its own terms receive it.
+    """
+
+    def __init__(
+        self,
+        env: gym.Env,
+        distribution: DistributionMatchingCfg,
+        weight: float,
+        task_state: Callable[[gym.Env], dict[str, Any]] | None = None,
+    ) -> None:
+        RecordConstructorArgs.__init__(
+            self, distribution=distribution, weight=weight, task_state=task_state
+        )
+        gym.Wrapper.__init__(self, env)
+        self._distribution, self._weight, self._task_state_fn = (
+            distribution,
+            weight,
+            task_state,
+        )
+        self._feature_checked = False
+
+    def step(
+        self, action: Any, **kwargs: Any
+    ) -> tuple[Any, float, bool, bool, dict[str, Any]]:
+        """Step the env and add the distribution-matching reward (none on a step where
+        MuJoCo diverged)."""
+        obs, reward, terminated, truncated, info = (
+            self.env.step(action, **kwargs) if kwargs else self.env.step(action)
+        )
+        if info.get("mj_unstable"):
+            # MuJoCo reset the state to qpos0 (MyoGymnasiumEnv caps the reward): no
+            # reward from it, nothing learnt
+            info["distribution_reward"] = 0.0
+            return obs, reward, terminated, truncated, info
+        base = self.env.unwrapped
+        # the env's own accessor, rebuilt by each step
+        accessor = getattr(base, "_accessor", None)
+        if accessor is None:
+            raise TypeError(
+                "DistributionMatchingWrapper needs a MyoSuite CPU env "
+                "(MyoGymnasiumEnv), whose step sets _accessor"
+            )
+        task_state = (
+            base._task_state
+            if self._task_state_fn is None
+            else self._task_state_fn(base)
+        )
+        if not self._feature_checked:
+            # before the estimator could learn from a refused frame
+            shape = np.shape(self._distribution.feature(accessor, task_state))
+            if len(shape) != 1:
+                raise ValueError(
+                    "DistributionMatchingWrapper scores one frame per step: "
+                    "the feature must have shape (d,), "
+                    f"not {shape}"
+                )
+            self._feature_checked = True
+        out = distribution_matching_reward(
+            accessor, task_state, distribution=self._distribution
+        )
+        info["distribution_reward"] = float(out["dense"])
+        info["distribution_log_p"] = float(out["log_p"])
+        info["distribution_log_q"] = float(out["log_q"])
+        return (
+            obs,
+            float(reward) + self._weight * float(out["dense"]),
+            terminated,
+            truncated,
+            info,
+        )
 
 
 class _PicklableStage:
@@ -498,6 +638,19 @@ class SarcopeniaWrapper(
         self.force_scale = force_scale
         apply_sarcopenia_to_model(host.model, force_scale=force_scale)
         host._sarcopenia_applied = True
+
+    def _pickle_kwargs(self) -> dict[str, Any]:
+        return {"force_scale": self.force_scale}
+
+    def __setstate__(self, state: dict[str, Any]) -> None:
+        env = state["env"]
+        if getattr(env.unwrapped, "_sarcopenia_applied", False):
+            kwargs = state["kwargs"]
+            RecordConstructorArgs.__init__(self, **kwargs)
+            gym.Wrapper.__init__(self, env)
+            self.force_scale = kwargs.get("force_scale", 0.5)
+            return
+        super().__setstate__(state)
 
 
 _CONDITION_WRAPPERS = {

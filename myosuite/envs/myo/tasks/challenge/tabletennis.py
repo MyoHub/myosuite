@@ -27,7 +27,6 @@ from myosuite.envs.myo.tasks.challenge.challenge_common import (
     mean_effort,
     solved_step_count,
 )
-from myosuite.terms.base_action import sigmoid_muscle_activation
 from myosuite.utils.spec_processing import (
     recursive_immobilize,
     recursive_mirror,
@@ -187,7 +186,6 @@ class TableTennisEnv(MuscleActionMixin, MyoGymnasiumEnv, EzPickle):
         touching_objects = set(
             get_ball_contact_labels(self.model, self.data, self.id_info)
         )
-        self.contact_trajectory.append(touching_objects)
         obs_dict["touching_info"] = self._ball_label_to_obs(touching_objects)
         if self.model.na > 0:
             obs_dict["act"] = self.data.act.copy()
@@ -219,28 +217,35 @@ class TableTennisEnv(MuscleActionMixin, MyoGymnasiumEnv, EzPickle):
                 ("act_reg", -1.0 * act_mag),
                 ("sparse", paddle_touch[0] == 1),
                 ("solved", np.array([[solved]])),
-                ("done", np.array([[self._get_done(ball_pos[-1], solved)]])),
+                (
+                    "done",
+                    np.array([[self._get_done(ball_pos[-1], solved, obs_dict)]]),
+                ),
             )
         )
         rwd_dict["dense"] = sum(
             float(wt) * float(np.array(rwd_dict[key]).squeeze())
             for key, wt in self.rwd_keys_wt.items()
         )
-        if rwd_dict["solved"]:
-            self.cur_rally += 1
-        if rwd_dict["solved"] and self.cur_rally < self.rally_count:
-            rwd_dict["done"] = False
-            rwd_dict["solved"] = False
-            self.data.time = 0.0
-            self.contact_trajectory = []
-            self.relaunch_ball()
         return rwd_dict
 
-    def _get_done(self, z: float, solved: bool) -> int:
-        if self.obs_dict["time"] > MAX_TIME:
+    def _get_done(
+        self,
+        z: float,
+        solved: bool,
+        obs_dict: dict[str, Any] | None = None,
+    ) -> int:
+        target_obs = (
+            obs_dict if obs_dict is not None else getattr(self, "obs_dict", None)
+        )
+        if (
+            target_obs is not None
+            and float(np.asarray(target_obs["time"]).squeeze()) > MAX_TIME
+        ):
             return 1
         if z < 0.3:
-            self.obs_dict["time"] = MAX_TIME
+            if target_obs is not None:
+                target_obs["time"] = np.array([MAX_TIME])
             return 1
         if solved:
             return 1
@@ -270,27 +275,6 @@ class TableTennisEnv(MuscleActionMixin, MyoGymnasiumEnv, EzPickle):
             else:
                 obs_vec[5] += 1
         return obs_vec
-
-    def _process_controls(self, action: np.ndarray) -> np.ndarray:
-        ctrl = np.asarray(action, dtype=np.float64).copy()
-        ctrl = np.clip(ctrl, self.action_space.low, self.action_space.high)
-        if self.normalize_act:
-            robotic_act_ind = self.model.actuator_dyntype != mujoco.mjtDyn.mjDYN_MUSCLE
-            ctrl[robotic_act_ind] = (
-                np.mean(self.model.actuator_ctrlrange[robotic_act_ind], axis=-1)
-                + ctrl[robotic_act_ind]
-                * (
-                    self.model.actuator_ctrlrange[robotic_act_ind, 1]
-                    - self.model.actuator_ctrlrange[robotic_act_ind, 0]
-                )
-                / 2.0
-            )
-        if self.model.na > 0 and self.normalize_act:
-            ctrl[self._muscle_act_ind] = sigmoid_muscle_activation(
-                ctrl[self._muscle_act_ind], np
-            )
-        ctrl = self._run_ctrl_stages(ctrl)
-        return ctrl
 
     def cal_ball_qvel(self, ball_qpos: np.ndarray) -> list[list[float]]:
         table_upper = [1.35, 0.70, 0.785]
@@ -345,6 +329,8 @@ class TableTennisEnv(MuscleActionMixin, MyoGymnasiumEnv, EzPickle):
         gym.Env.reset(self, seed=seed)
         self.contact_trajectory = []
         self._init_qpos[:] = self.model.key_qpos[0].copy()
+        self._init_qvel[:] = 0.0
+        self._init_qvel[self.ball_dofadr : self.ball_dofadr + 3] = self.start_vel
         if self.paddle_mass_range:
             self.model.body_mass[self.id_info.paddle_bid] = self.np_random.uniform(
                 *self.paddle_mass_range
@@ -375,8 +361,13 @@ class TableTennisEnv(MuscleActionMixin, MyoGymnasiumEnv, EzPickle):
                 )
         else:
             reset_qpos_local = self._init_qpos.copy()
-        if self.ball_qvel and ball_pos is not None:
-            v_bounds = self.cal_ball_qvel(ball_pos)
+        if self.ball_qvel:
+            launch_pos = (
+                ball_pos
+                if ball_pos is not None
+                else self._init_qpos[self.ball_posadr : self.ball_posadr + 3]
+            )
+            v_bounds = self.cal_ball_qvel(launch_pos)
             v_low, v_high = v_bounds[1], v_bounds[0]
             ball_vel = self.np_random.uniform(low=v_low, high=v_high)
             self._init_qvel[self.ball_dofadr : self.ball_dofadr + 3] = ball_vel
@@ -384,8 +375,12 @@ class TableTennisEnv(MuscleActionMixin, MyoGymnasiumEnv, EzPickle):
         mujoco.mj_resetData(self.model, self.data)
         self.data.qpos[:] = reset_qpos_local
         self.data.qvel[:] = self._init_qvel
+        self._project_joint_couplings()
         mujoco.mj_forward(self.model, self.data)
         self.cur_rally = 0
+        self.contact_trajectory = [
+            set(get_ball_contact_labels(self.model, self.data, self.id_info))
+        ]
         self._accessor = CpuEnvAccessor(self.model, self.data, self._ctrl_dt)
         self.obs_dict = self._get_obs_dict(self._accessor)
         obs = self._obs_dict_to_vec(self.obs_dict)
@@ -397,9 +392,23 @@ class TableTennisEnv(MuscleActionMixin, MyoGymnasiumEnv, EzPickle):
         n_frames = int(self._ctrl_dt / self.model.opt.timestep)
         self.data.ctrl[:] = ctrl
         self._step_physics(n_frames)
+        self.contact_trajectory.append(
+            set(get_ball_contact_labels(self.model, self.data, self.id_info))
+        )
         self._accessor = CpuEnvAccessor(self.model, self.data, self._ctrl_dt)
         self.obs_dict = self._get_obs_dict(self._accessor)
         self.rwd_dict = self.get_reward_dict(self.obs_dict)
+        if bool(np.asarray(self.rwd_dict["solved"]).squeeze()):
+            self.cur_rally += 1
+            if self.cur_rally < self.rally_count:
+                self.rwd_dict["done"] = False
+                self.rwd_dict["solved"] = False
+                self.data.time = 0.0
+                self.contact_trajectory = []
+                self.relaunch_ball()
+                mujoco.mj_forward(self.model, self.data)
+                self._accessor = CpuEnvAccessor(self.model, self.data, self._ctrl_dt)
+                self.obs_dict = self._get_obs_dict(self._accessor)
         obs, reward, terminated, truncated, info = self._finalize_step(
             self.obs_dict, self.rwd_dict
         )
@@ -413,7 +422,7 @@ class TableTennisEnv(MuscleActionMixin, MyoGymnasiumEnv, EzPickle):
         for s in spec.sensors:
             if "pingpong" not in s.name and "paddle" not in s.name:
                 spec.delete(s)
-        temp_model = spec.compile()
+        temp_model = spec.copy().compile()
         removed_ids = recursive_immobilize(
             spec, temp_model, spec.body("femur_l"), remove_eqs=True
         )
@@ -446,7 +455,7 @@ class TableTennisEnv(MuscleActionMixin, MyoGymnasiumEnv, EzPickle):
             ):
                 for item in list(col):
                     spec_copy.delete(item)
-            recursive_immobilize(spec_copy, temp_model, spec_copy.worldbody)
+            recursive_immobilize(spec_copy, None, spec_copy.worldbody)
             recursive_remove_contacts(spec_copy.worldbody, return_condition=None)
             meshes_to_mirror: set[str] = set()
             recursive_mirror(meshes_to_mirror, spec_copy, spec_copy.body("clavicle"))
@@ -512,11 +521,12 @@ class ContactTrajIssue(enum.Enum):
 def get_ball_contact_labels(
     model: mujoco.MjModel, data: mujoco.MjData, id_info: IdInfo
 ):
-    for con in data.contact:
-        if model.geom(con.geom1).bodyid == id_info.ball_bid:
-            yield geom_id_to_label(con.geom2, id_info)
-        elif model.geom(con.geom2).bodyid == id_info.ball_bid:
-            yield geom_id_to_label(con.geom1, id_info)
+    # Iterating data.contact itself takes 0.1 ms: mujoco ends it with a C++ exception.
+    for geom1, geom2 in data.contact.geom.tolist():
+        if model.geom_bodyid[geom1] == id_info.ball_bid:
+            yield geom_id_to_label(geom2, id_info)
+        elif model.geom_bodyid[geom2] == id_info.ball_bid:
+            yield geom_id_to_label(geom1, id_info)
 
 
 def geom_id_to_label(body_id: int, id_info: IdInfo):
@@ -540,6 +550,10 @@ def evaluate_pingpong_trajectory(contact_trajectory: list[set]):
     own_contact_count = 0
     own_contact_phase_done = False
     for s in contact_trajectory:
+        if not s:  # most steps: the ball flies, which ends the contacts so far
+            has_bounced_from_paddle |= has_hit_paddle
+            own_contact_phase_done |= has_bounced_from_table
+            continue
         if PingpongContactLabels.PADDLE not in s and has_hit_paddle:
             has_bounced_from_paddle = True
         if PingpongContactLabels.PADDLE in s and has_bounced_from_paddle:

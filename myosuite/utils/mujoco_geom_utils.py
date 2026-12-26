@@ -59,15 +59,82 @@ def refresh_geom_derived_fields(
     """
     for body_id in body_ids:
         _refresh_body(model, spec, int(body_id))
-    # mj_setConst recomputes every statistic; keep those the model file sets.
     user_stats = {
         name: np.copy(getattr(model.stat, name))
         for name in _STATISTICS
         if not np.isnan(np.ravel(getattr(spec.stat, name))[0])
     }
-    mujoco.mj_setConst(model, mujoco.MjData(model))
+    data = mujoco.MjData(model)
+    mujoco.mj_setConst(model, data)
+    # MuJoCo 3.17 stopped updating model.stat in mj_setConst.
+    _recompute_statistics(model, data)
     for name, value in user_stats.items():
         setattr(model.stat, name, value if value.ndim else float(value))
+
+
+def _recompute_statistics(model: mujoco.MjModel, data: mujoco.MjData) -> None:
+    """Recompute scene statistics from scratch data after mj_setConst."""
+    # mj_setConst leaves the scratch transforms at the spring pose.
+    if not np.array_equal(data.qpos, model.qpos0):
+        data.qpos[:] = model.qpos0
+        mujoco.mj_kinematics(model, data)
+    minval = mujoco.mjMINVAL
+    if model.nv > 0:
+        diag_idx = model.M_rowadr + model.M_rownnz - 1
+        model.stat.meaninertia = max(minval, float(np.mean(data.M[diag_idx])))
+    else:
+        model.stat.meaninertia = 1.0
+
+    bounded = model.geom_rbound > 0
+    if model.nbody > 1:
+        model.stat.meanmass = max(minval, float(np.mean(model.body_mass[1:])))
+        radii = np.full(model.nbody, 1e-5)
+        bodies = model.geom_bodyid[bounded]
+        offsets = data.geom_xpos[bounded] - data.xipos[bodies]
+        distances = np.linalg.norm(offsets, axis=1) + model.geom_rbound[bounded]
+        np.maximum.at(radii, bodies, distances)
+        # A joint contributes to the radius of both connected bodies.
+        if model.njnt:
+            for ids in (model.jnt_bodyid, model.body_parentid[model.jnt_bodyid]):
+                offsets = data.xanchor - data.xipos[ids]
+                np.maximum.at(radii, ids, np.linalg.norm(offsets, axis=1))
+        model.stat.meansize = max(1e-5, float(np.mean(radii[1:])))
+    else:
+        model.stat.meanmass = 1.0
+        model.stat.meansize = 0.1
+
+    pts_min: list[np.ndarray] = []
+    pts_max: list[np.ndarray] = []
+    if model.nbody > 1:
+        pts_min.extend((data.xpos[1:], data.xipos[1:]))
+        pts_max.extend((data.xpos[1:], data.xipos[1:]))
+    if model.njnt > 0:
+        pts_min.append(data.xanchor)
+        pts_max.append(data.xanchor)
+    if model.nsite > 0:
+        pts_min.append(data.site_xpos)
+        pts_max.append(data.site_xpos)
+    if model.ngeom:
+        radii = model.geom_rbound.copy()
+        planes = model.geom_type == mujoco.mjtGeom.mjGEOM_PLANE
+        if planes.any():
+            span = model.geom_size[planes, :2].max(axis=1)
+            radii[planes] = np.where(span > 0, 0.1 * span, 0.01)
+        fields = (model.geom_type == mujoco.mjtGeom.mjGEOM_HFIELD) & ~bounded
+        if fields.any():
+            radii[fields] = 0.1 * model.hfield_size[model.geom_dataid[fields]].max(
+                axis=1
+            )
+        pts_min.append(data.geom_xpos - radii[:, None])
+        pts_max.append(data.geom_xpos + radii[:, None])
+    if pts_min:
+        xmin = np.min(np.vstack(pts_min), axis=0)
+        xmax = np.max(np.vstack(pts_max), axis=0)
+        model.stat.center[:] = 0.5 * (xmin + xmax)
+        model.stat.extent = max(2 * model.stat.meansize, float(np.max(xmax - xmin)))
+    else:
+        model.stat.center[:] = 0.0
+        model.stat.extent = 1.0
 
 
 def _refresh_body(model: mujoco.MjModel, spec: mujoco.MjSpec, body_id: int) -> None:

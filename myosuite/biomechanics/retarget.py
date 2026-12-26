@@ -13,8 +13,8 @@ landmark targets on the model; :class:`LandmarkIK` fits every frame on any ``MjM
   model's polynomials exactly (chain rule into the Jacobian, projection after every
   step), so the coupling residual is zero by construction. Couplings as soft costs
   (mink's ``EqualityConstraintTask``, as in GMR) leave clips off the model's couplings;
-* solver: damped Gauss-Newton (Levenberg-Marquardt) with hard joint limits (active-set
-  box steps), warm-started from the previous frames, with a small velocity-smoothing
+* solver: damped Gauss-Newton (Levenberg-Marquardt) with scalar box limits and
+  ball joint cone projection, warm-started from the previous frames, with a small velocity-smoothing
   term (deviation from the constant-velocity prediction, so smooth motion is not
   biased towards standing still) and optional posture priors.
 
@@ -29,6 +29,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import tempfile
 from collections.abc import Sequence
 from dataclasses import asdict, dataclass
 from pathlib import Path
@@ -37,6 +38,7 @@ from typing import Any, Protocol
 import mujoco
 import numpy as np
 
+from myosuite.core.retargeting import _geom_bottom as _geom_lowest_z
 from myosuite.physics.joint_coupling import JointCouplings, project_joint_couplings
 
 REFIT_META_KEY = "refit_meta"
@@ -91,16 +93,18 @@ class LandmarkMap:
         name: Map name (dataset and model).
         version: Bumped whenever a target, offset or weight changes.
         landmarks: Site targets.
-        orientations: Orientation targets.
-        feet: ``(left, right)`` body tuples whose collision geoms are the soles.
+        orientations: Optional orientation targets.
+        feet: ``(left, right)`` body tuples whose collision geoms are the soles;
+            an empty tuple leaves that foot's metrics unavailable.
         twist_pairs: ``(left, right)`` bodies of the axial-twist symmetry check.
         twist_reference: Body the axial twist is measured against (heading).
         coupling_term: Dependent joint whose polynomial value the twist asymmetry is
             regressed on (#651's measure).
         period_joint: Joint whose autocorrelation gives the stride period.
-        posture: ``(joint, value, weight)`` priors on independent joints (metres per
-            radian), for joints the targets leave open (the plane of elevation of a
-            hanging arm); a source may give per-frame values (:class:`ClipTargets`).
+        posture: ``(joint, value, weight)`` priors on independent hinge/slide joints
+            (metres per radian), for joints the targets leave open (the plane of
+            elevation of a hanging arm); a source may give per-frame values
+            (:class:`ClipTargets`).
     """
 
     name: str
@@ -147,7 +151,9 @@ class RefitThresholds:
             its fixed neck or its shoulder centres, so 1-3 cm are the norm.
         landmark_max_mm: Largest landmark error.
         coupling_residual: Largest distance of a coupled joint from its polynomial.
-        limit_violations: Independent-joint samples outside their range.
+        limit_violations: Independent joints outside their limits, summed over
+            frames. A ball joint contributes once per frame when its shortest
+            rotation angle exceeds the cone limit.
         penetration_mm: Deepest foot penetration of the ground (z = 0).
         sliding_mps: Mean horizontal foot speed over the source's contact frames.
         accel_spike_floor: A velocity spike is a joint acceleration (second difference)
@@ -211,6 +217,11 @@ def _so3_log_quat(q: np.ndarray) -> np.ndarray:
     return v
 
 
+def _ball_angle(quat: np.ndarray) -> np.ndarray:
+    """Shortest rotation from identity for either sign of a MuJoCo quaternion."""
+    return 2 * np.arctan2(np.linalg.norm(quat[..., 1:], axis=-1), np.abs(quat[..., 0]))
+
+
 class LandmarkIK:
     """Landmark IK over the free root and the independent joints of a model.
 
@@ -244,13 +255,12 @@ class LandmarkIK:
         self.or_body = np.array(
             [m.body(o.body).id for o in lmap.orientations], np.int64
         )
-        self.or_w = np.array([o.weight for o in lmap.orientations])
-        # anisotropic orientation weights: (target index, body-frame axis, 1 - factor)
-        self.or_axes = [
-            (k, np.asarray(o.axis, np.float64), 1.0 - o.axis_weight)
-            for k, o in enumerate(lmap.orientations)
-            if o.axis is not None and o.axis_weight != 1.0
-        ]
+        # body-frame weight of each rotation error, its component about `axis` rescaled
+        weights = np.array([o.weight for o in lmap.orientations])
+        self.or_W = weights[:, None, None] * np.eye(3)
+        for W, o in zip(self.or_W, lmap.orientations):
+            if o.axis is not None:
+                W -= o.weight * (1.0 - o.axis_weight) * np.outer(o.axis, o.axis)
         # reduced coordinates: every dof that no coupling or lock sets
         self.couplings = JointCouplings.from_model(m)
         c = self.couplings
@@ -276,6 +286,11 @@ class LandmarkIK:
                         self.lo[k], self.hi[k] = m.jnt_range[j]
         self.bounded = np.flatnonzero(self.red_qadr >= 0)
         self.indep_qadr = self.red_qadr[self.bounded]
+        balls = np.flatnonzero(
+            (m.jnt_type == mujoco.mjtJoint.mjJNT_BALL) & m.jnt_limited.astype(bool)
+        )
+        self.ball_qadr = m.jnt_qposadr[balls, None] + np.arange(4)
+        self.ball_limits = m.jnt_range[balls, 1]
         self._jacp = np.empty((3, m.nv))
         self._jacr = np.empty((3, m.nv))
         # posture priors: (reduced column, qpos address, value, weight)
@@ -287,17 +302,33 @@ class LandmarkIK:
         )
         self.post_ref = np.array([v for _, v, _ in lmap.posture])
         self.post_w = np.array([w for _, _, w in lmap.posture])
-        if (self.post_col < 0).any():
-            raise ValueError("posture priors must be on independent joints")
+        # red_qadr is set for hinge and slide joints only; a prior is one value.
+        if (self.post_col < 0).any() or (self.red_qadr[self.post_col] < 0).any():
+            raise ValueError("posture priors must be on independent hinge/slide joints")
         self.n_res = 3 * len(self.lm_body) + 3 * len(self.or_body) + len(self.post_w)
 
     # -- helpers
     def project(self, qpos: np.ndarray) -> np.ndarray:
-        """``qpos`` with couplings on their polynomials and limits clamped (copy)."""
+        """Copy poses, clamp scalar and ball joint limits and apply couplings.
+
+        Ball joints use unit quaternions in MuJoCo's wxyz order. Projection
+        preserves the rotation axis and the sign of the quaternion.
+        """
         q = np.array(qpos, np.float64)
         if len(self.bounded):
             a = self.indep_qadr
             q[..., a] = np.clip(q[..., a], self.lo[self.bounded], self.hi[self.bounded])
+        if len(self.ball_limits):
+            quat = q[..., self.ball_qadr]
+            outside = _ball_angle(quat) > self.ball_limits
+            if outside.any():
+                half = np.broadcast_to(self.ball_limits, outside.shape)[outside] / 2
+                # Preserve the axis and the input quaternion's sign.
+                xyz = quat[outside, 1:]
+                xyz *= (np.sin(half) / np.linalg.norm(xyz, axis=-1))[:, None]
+                quat[outside, 1:] = xyz
+                quat[outside, 0] = np.copysign(np.cos(half), quat[outside, 0])
+                q[..., self.ball_qadr] = quat
         project_joint_couplings(self.couplings, q)
         return q
 
@@ -338,18 +369,11 @@ class LandmarkIK:
         R = d.xmat[self.lm_body].reshape(-1, 3, 3)
         p = d.xpos[self.lm_body] + np.einsum("lij,lj->li", R, self.lm_off)
         res = [((p - pos) * self.lm_w[:, None]).ravel()]
-        qerr = np.empty(4)
-        # per orientation target: world-frame weight matrix (axial component rescaled)
-        W = self.or_w[:, None, None] * np.eye(3)
-        for k, axis, drop in self.or_axes:
-            a = d.xmat[self.or_body[k]].reshape(3, 3) @ axis
-            W[k] -= self.or_w[k] * drop * np.outer(a, a)
+        # rotation errors R_target^T R_model in the body frame, where a rescaled axis is constant
+        rot = np.empty(3)
         for k, b in enumerate(self.or_body):
-            # world-frame rotation error R_model R_target^T
-            neg = np.empty(4)
-            mujoco.mju_negQuat(neg, quat[k])
-            mujoco.mju_mulQuat(qerr, d.xquat[b], neg)
-            res.append(W[k] @ _so3_log_quat(qerr))
+            mujoco.mju_subQuat(rot, d.xquat[b], quat[k])
+            res.append(self.or_W[k] @ rot)
         if len(self.post_w):
             ref = self.post_ref if posture is None else posture
             res.append(self.post_w * (qpos[self.post_qadr] - ref))
@@ -365,9 +389,12 @@ class LandmarkIK:
             mujoco.mj_jac(m, d, self._jacp, None, p[i], b)
             J[3 * i : 3 * i + 3] = self._jacp * self.lm_w[i]
         o = 3 * len(self.lm_body)
+        dlog = np.empty((3, 3))
         for k, b in enumerate(self.or_body):
             mujoco.mj_jacBody(m, d, None, self._jacr, b)
-            J[o + 3 * k : o + 3 * k + 3] = W[k] @ self._jacr
+            mujoco.mjd_subQuat(d.xquat[b], quat[k], dlog, None)
+            turn = self.or_W[k] @ dlog @ d.xmat[b].reshape(3, 3).T
+            J[o + 3 * k : o + 3 * k + 3] = turn @ self._jacr
         Jr = J[: o + 3 * len(self.or_body)] @ self._coupling_map(qpos)
         if len(self.post_w):
             Jp = np.zeros((len(self.post_w), self.nr))
@@ -396,13 +423,13 @@ class LandmarkIK:
         # start with joints at a limit that the gradient pushes outward held
         free[(lo >= -1e-12) & (g > 0)] = False
         free[(hi <= 1e-12) & (g < 0)] = False
-        delta = np.zeros(self.nr)
+        # Held steps start at zero or a bound. Newly held steps are clipped below.
+        delta = np.clip(np.zeros(self.nr), lo, hi)
         for _ in range(self.nr + 1):
             fixed = ~free
-            delta[fixed] = np.where(delta[fixed] <= lo[fixed], lo[fixed],
-                                    np.where(delta[fixed] >= hi[fixed], hi[fixed], 0.0))  # fmt: skip
-            rhs = -(g[free] + H[np.ix_(free, fixed)] @ delta[fixed])
-            delta[free] = np.linalg.solve(H[np.ix_(free, free)], rhs)
+            idx = free.nonzero()[0]
+            rhs = -(g[idx] + H[idx[:, None], fixed] @ delta[fixed])
+            delta[idx] = np.linalg.solve(H[idx[:, None], idx], rhs)
             low, high = free & (delta < lo), free & (delta > hi)
             if low.any() or high.any():
                 delta[low], delta[high] = lo[low], hi[high]
@@ -445,8 +472,9 @@ class LandmarkIK:
         for it in range(1, cfg.max_iters + 1):
             H = J.T @ J
             g = J.T @ r
-            Hd = H + lam * np.diag(np.diag(H)) + 1e-9 * np.eye(self.nr)
-            delta = self._box_step(Hd, g, q)
+            diagonal = H.diagonal()
+            np.fill_diagonal(H, diagonal + lam * diagonal + 1e-9)
+            delta = self._box_step(H, g, q)
             q_new = self._step(q, delta)
             r_new, J_new = self._evaluate(q_new, pos, quat, prev, True, posture)
             cost_new = r_new @ r_new
@@ -517,31 +545,10 @@ def _orientation_errors(
     return out
 
 
-def _geom_lowest_z(m: mujoco.MjModel, d: mujoco.MjData, g: int) -> float:
-    """Lowest world z of a collision geom (sphere, capsule, cylinder, ellipsoid, box, mesh)."""
-    t, s = m.geom_type[g], m.geom_size[g]
-    R, z = d.geom_xmat[g].reshape(3, 3), d.geom_xpos[g, 2]
-    G = mujoco.mjtGeom
-    if t == G.mjGEOM_SPHERE:
-        return z - s[0]
-    if t == G.mjGEOM_CAPSULE:
-        return z - abs(R[2, 2]) * s[1] - s[0]
-    if t == G.mjGEOM_CYLINDER:
-        return z - abs(R[2, 2]) * s[1] - s[0] * np.sqrt(max(0.0, 1 - R[2, 2] ** 2))
-    if t == G.mjGEOM_ELLIPSOID:
-        return z - np.sqrt(((R[2] * s) ** 2).sum())
-    if t == G.mjGEOM_BOX:
-        return z - (np.abs(R[2]) * s).sum()
-    if t == G.mjGEOM_MESH:
-        a, n = m.mesh_vertadr[m.geom_dataid[g]], m.mesh_vertnum[m.geom_dataid[g]]
-        return z + (m.mesh_vert[a : a + n] @ R[2]).min()
-    return z
-
-
 def _foot_kinematics(
     m: mujoco.MjModel, lmap: LandmarkMap, qpos: np.ndarray
 ) -> tuple[np.ndarray, np.ndarray]:
-    """``(T, 2)`` lowest sole z per foot and ``(T, 2, 3)`` foot origin (mean of the bodies)."""
+    """Sole z ``(T, 2)`` and foot origins ``(T, 2, 3)``; missing geometry is NaN."""
     d = mujoco.MjData(m)
     feet = [[m.body(b).id for b in side] for side in lmap.feet]
     geoms = [
@@ -549,21 +556,24 @@ def _foot_kinematics(
          and (m.geom_contype[g] or m.geom_conaffinity[g])]
         for ids in feet
     ]  # fmt: skip
-    low = np.empty((len(qpos), 2))
-    org = np.empty((len(qpos), 2, 3))
+    low = np.full((len(qpos), 2), np.nan)
+    org = np.full((len(qpos), 2, 3), np.nan)
     for t, q in enumerate(qpos):
         d.qpos[:] = q
         mujoco.mj_kinematics(m, d)
         for s in range(2):
-            low[t, s] = min(_geom_lowest_z(m, d, g) for g in geoms[s])
-            org[t, s] = d.xpos[feet[s]].mean(0)
+            if geoms[s]:
+                low[t, s] = min(_geom_lowest_z(m, d, g) for g in geoms[s])
+            if feet[s]:
+                org[t, s] = d.xpos[feet[s]].mean(0)
     return low, org
 
 
-def _sliding(low: np.ndarray, org: np.ndarray, contact: np.ndarray, dt: float) -> float:
-    """Mean horizontal foot speed (m/s) over the contact frames."""
+def _sliding(org: np.ndarray, contact: np.ndarray, dt: float) -> float | None:
+    """Mean foot-origin speed over known contacts; collision soles are not needed."""
     v = np.linalg.norm(np.gradient(org[..., :2], dt, axis=0), axis=-1)
-    return float(v[contact].mean()) if contact.any() else 0.0
+    measured = contact & np.isfinite(v)
+    return float(v[measured].mean()) if measured.any() else None
 
 
 def _yaw(R: np.ndarray) -> np.ndarray:
@@ -642,7 +652,11 @@ def validate_refit(
         thresholds: Limits; a failed check is listed in ``"flags"``.
 
     Returns:
-        JSON-serialisable metrics and ``"flags"`` (empty when the clip passes).
+        JSON-serialisable metrics and ``"flags"`` (empty when the assessed checks
+        pass). Unavailable metrics are ``None``, not measured zero: orientation
+        needs targets, penetration needs collision soles, sliding needs foot bodies
+        and source contacts, contact float needs soles and contacts, and joint speed
+        needs independent scalar joints.
     """
     th = thresholds or RefitThresholds()
     m, lmap = ik.model, ik.lmap
@@ -657,25 +671,40 @@ def validate_refit(
     a = ik.indep_qadr
     lo, hi = ik.lo[ik.bounded], ik.hi[ik.bounded]
     viol = int(((qpos[:, a] < lo - 1e-9) | (qpos[:, a] > hi + 1e-9)).sum())
+    if len(ik.ball_limits):
+        angles = _ball_angle(qpos[:, ik.ball_qadr])
+        viol += int((angles > ik.ball_limits + 1e-9).sum())
     # dependent joints the polynomials carry outside their own range (informational)
-    dep_j = [int(np.flatnonzero(m.jnt_qposadr == q)[0]) for q in c.dep_qpos]
-    dep_lim = np.array([m.jnt_limited[j] for j in dep_j], bool)
-    dep_lo, dep_hi = m.jnt_range[dep_j].T
-    dq = qpos[:, c.dep_qpos]
-    dep_viol = int((dep_lim & ((dq < dep_lo - 1e-6) | (dq > dep_hi + 1e-6))).sum())
+    if len(c.dep_qpos) > 0:
+        dep_j = [int(np.flatnonzero(m.jnt_qposadr == q)[0]) for q in c.dep_qpos]
+        dep_lim = np.array([m.jnt_limited[j] for j in dep_j], bool)
+        dep_lo, dep_hi = m.jnt_range[dep_j].T
+        dq = qpos[:, c.dep_qpos]
+        dep_viol = int((dep_lim & ((dq < dep_lo - 1e-6) | (dq > dep_hi + 1e-6))).sum())
+    else:
+        dep_viol = 0
     # feet: penetration of the ground plane (z = 0), sliding and floating in contact
     low, org = _foot_kinematics(m, lmap, qpos)
     contact = np.asarray(targets.contact, bool)
-    pen = float(max(0.0, -low.min()) * 1e3)
-    slide = _sliding(low, org, contact, dt)
-    float_mm = np.where(contact, np.maximum(low, 0.0), np.nan) * 1e3
+    soles = low[np.isfinite(low)]
+    pen = float(max(0.0, -soles.min()) * 1e3) if soles.size else None
+    slide = _sliding(org, contact, dt) if len(qpos) >= 2 else None
+    float_mm = np.maximum(low[contact & np.isfinite(low)], 0.0) * 1e3
     # velocity spikes: joint accelerations above the floor, off and at the limits
-    v = np.gradient(qpos[:, a], dt, axis=0)
-    acc = np.abs(np.diff(qpos[:, a], 2, axis=0)) / dt**2
-    at = (qpos[:, a] <= lo + 1e-9) | (qpos[:, a] >= hi - 1e-9)
-    at_limit = at[:-2] | at[1:-1] | at[2:]  # frames of each second difference
-    spikes = int(((acc > th.accel_spike_floor) & ~at_limit).sum())
-    stops = int(((acc > th.accel_spike_floor) & at_limit).sum())
+    v = (
+        np.gradient(qpos[:, a], dt, axis=0)
+        if len(qpos) >= 2
+        else np.zeros_like(qpos[:, a])
+    )
+    if len(qpos) >= 3:
+        acc = np.abs(np.diff(qpos[:, a], 2, axis=0)) / dt**2
+        at = (qpos[:, a] <= lo + 1e-9) | (qpos[:, a] >= hi - 1e-9)
+        at_limit = at[:-2] | at[1:-1] | at[2:]  # frames of each second difference
+        spikes = int(((acc > th.accel_spike_floor) & ~at_limit).sum())
+        stops = int(((acc > th.accel_spike_floor) & at_limit).sum())
+    else:
+        spikes = 0
+        stops = 0
     out: dict[str, Any] = {
         "frames": len(qpos),
         "landmark_rmse_mm": float(np.sqrt((err**2).mean())),
@@ -683,20 +712,20 @@ def validate_refit(
         "landmark_max_by_site_mm": {
             lm.source: float(e) for lm, e in zip(lmap.landmarks, err.max(0))
         },
-        "orientation_mean_deg": float(ori.mean()),
-        "orientation_max_deg": float(ori.max()),
+        "orientation_mean_deg": float(ori.mean()) if ori.size else None,
+        "orientation_max_deg": float(ori.max()) if ori.size else None,
         "coupling_residual": coupling,
         "limit_violations": viol,
         "dependent_limit_violations": dep_viol,
         "penetration_mm": pen,
         "sliding_mps": slide,
-        "contact_float_mm_median": float(np.nanmedian(float_mm))
-        if contact.any()
-        else 0.0,
-        "contact_float_mm_p95": float(np.nanpercentile(float_mm, 95))
-        if contact.any()
-        else 0.0,
-        "joint_speed_max_rps": float(np.abs(v).max()),
+        "contact_float_mm_median": float(np.median(float_mm))
+        if float_mm.size
+        else None,
+        "contact_float_mm_p95": float(np.percentile(float_mm, 95))
+        if float_mm.size
+        else None,
+        "joint_speed_max_rps": float(np.abs(v).max()) if v.size else None,
         "velocity_spikes": spikes,
         "limit_stops": stops,
     }
@@ -705,8 +734,8 @@ def validate_refit(
         "landmark_max": out["landmark_max_mm"] > th.landmark_max_mm,
         "coupling_residual": coupling > th.coupling_residual,
         "limit_violations": viol > th.limit_violations,
-        "penetration": pen > th.penetration_mm,
-        "sliding": slide > th.sliding_mps,
+        "penetration": pen is not None and pen > th.penetration_mm,
+        "sliding": slide is not None and slide > th.sliding_mps,
         "velocity_spikes": spikes > th.velocity_spikes,
         "limit_stops": stops > th.limit_stops,
     }
@@ -784,13 +813,17 @@ def find_cache_root(
             continue
         tried.append(sib)
         clip = sib / probe
-        if clip.is_file():
-            meta = read_refit_meta(clip) or {}
-            if (meta.get("model"), meta.get("model_fingerprint")) == (
-                model_name, fingerprint,
-            ):  # fmt: skip
-                return sib, tried
+        if clip.is_file() and clip_fits(clip, model_name, fingerprint):
+            return sib, tried
     return None, tried
+
+
+def clip_fits(path: str | Path, model_name: str, fingerprint: str) -> bool:
+    """Whether a clip was refitted on *model_name* with kinematic *fingerprint*."""
+    meta = read_refit_meta(path) or {}
+    return (
+        meta.get("model") == model_name and meta.get("model_fingerprint") == fingerprint
+    )
 
 
 def save_refit(
@@ -808,17 +841,27 @@ def save_refit(
     """
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_suffix(".tmp.npz")
-    np.savez_compressed(
-        tmp,
-        qpos=qpos.astype(np.float64),
-        joint_names=np.array([model.joint(j).name for j in range(model.njnt)]),
-        jnt_type=model.jnt_type.astype(np.int32),
-        frequency=np.float64(frequency),
-        split_points=np.array([0, len(qpos)], np.int32),
-        **{REFIT_META_KEY: np.array(json.dumps(meta, sort_keys=True))},
-    )
-    tmp.replace(path)
+    with tempfile.NamedTemporaryFile(
+        dir=path.parent,
+        prefix=f".{path.stem}.",
+        suffix=".npz",
+        delete=False,
+    ) as fh:
+        tmp = Path(fh.name)
+    try:
+        np.savez_compressed(
+            tmp,
+            qpos=qpos.astype(np.float64),
+            joint_names=np.array([model.joint(j).name for j in range(model.njnt)]),
+            jnt_type=model.jnt_type.astype(np.int32),
+            frequency=np.float64(frequency),
+            split_points=np.array([0, len(qpos)], np.int32),
+            **{REFIT_META_KEY: np.array(json.dumps(meta, sort_keys=True))},
+        )
+        tmp.replace(path)
+    except BaseException:
+        tmp.unlink(missing_ok=True)
+        raise
 
 
 def read_refit_meta(path: str | Path) -> dict[str, Any] | None:
@@ -997,15 +1040,24 @@ def stamp_fingerprint(
     with np.load(path, allow_pickle=False) as d:
         arrays = {k: d[k] for k in d.files}
     arrays[REFIT_META_KEY] = np.array(json.dumps(meta, sort_keys=True))
-    tmp = path.with_suffix(".tmp.npz")
-    np.savez_compressed(tmp, **arrays)
-    with np.load(tmp, allow_pickle=False) as d:
-        q = d["qpos"]
-        same = q.dtype == arrays["qpos"].dtype and q.shape == arrays["qpos"].shape
-        if not (same and q.tobytes() == arrays["qpos"].tobytes()):
-            tmp.unlink()
-            raise RuntimeError(f"{path}: qpos changed on rewrite; left untouched")
-    tmp.replace(path)
+    with tempfile.NamedTemporaryFile(
+        dir=path.parent,
+        prefix=f".{path.stem}.",
+        suffix=".npz",
+        delete=False,
+    ) as fh:
+        tmp = Path(fh.name)
+    try:
+        np.savez_compressed(tmp, **arrays)
+        with np.load(tmp, allow_pickle=False) as d:
+            q = d["qpos"]
+            same = q.dtype == arrays["qpos"].dtype and q.shape == arrays["qpos"].shape
+            if not (same and q.tobytes() == arrays["qpos"].tobytes()):
+                raise RuntimeError(f"{path}: qpos changed on rewrite; left untouched")
+        tmp.replace(path)
+    except BaseException:
+        tmp.unlink(missing_ok=True)
+        raise
     return True
 
 
@@ -1069,21 +1121,29 @@ def refit_clip(
 
 
 def summarize(metas: Sequence[dict[str, Any]]) -> dict[str, Any]:
-    """Aggregate per-clip metadata: medians, worst clips and the flagged list."""
+    """Aggregate measured metrics, their clip counts, and the flagged list.
+
+    Each statistic has a ``count`` of clips with that measurement. If none is
+    available, its median, p95 and max are ``None``.
+    """
     ms = [x["metrics"] for x in metas]
 
     def col(k: str) -> np.ndarray:
-        return np.array([x[k] for x in ms], np.float64)
+        return np.array([x[k] for x in ms if x[k] is not None], np.float64)
 
     keys = ("landmark_rmse_mm", "landmark_max_mm", "orientation_mean_deg",
             "coupling_residual", "limit_violations", "penetration_mm", "sliding_mps",
             "contact_float_mm_median", "contact_float_mm_p95", "velocity_spikes",
             "limit_stops", "joint_speed_max_rps")  # fmt: skip
-    stats = {
-        k: {"median": float(np.median(col(k))), "p95": float(np.percentile(col(k), 95)),
-            "max": float(col(k).max())}
-        for k in keys
-    }  # fmt: skip
+    stats = {}
+    for k in keys:
+        values = col(k)
+        stats[k] = {
+            "count": len(values),
+            "median": float(np.median(values)) if values.size else None,
+            "p95": float(np.percentile(values, 95)) if values.size else None,
+            "max": float(values.max()) if values.size else None,
+        }
     frames = sum(x["frames"] for x in ms)
     flagged = [
         {"source": x["source"], "flags": x["metrics"]["flags"]}
@@ -1109,6 +1169,7 @@ __all__ = [
     "RefitConfig",
     "RefitThresholds",
     "check_refit_meta",
+    "clip_fits",
     "default_cache_root",
     "file_sha256",
     "find_cache_root",

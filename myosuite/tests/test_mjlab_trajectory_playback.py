@@ -223,6 +223,8 @@ def _make_mock_env(
     return types.SimpleNamespace(
         scene=scene,
         sim=_MockSim(),
+        num_envs=n_envs,
+        device=physics.qpos.device,
         physics_dt=0.002,
         cfg=types.SimpleNamespace(decimation=5),
         episode_length_buf=episode_length_buf,
@@ -381,6 +383,88 @@ def test_keyframe_reset_event_restores_aux_free_joints() -> None:
     assert env.sim.forward_calls == 1
 
 
+def test_keyframe_reset_event_uses_entity_write_api_and_caches_tensors(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Single-root floating entities reset via write_cpu_state without re-uploading."""
+    from myosuite.tests.support.optional_deps import require_mjlab
+
+    require_mjlab()
+    import mujoco
+
+    half = float(np.sqrt(0.5))
+    model = types.SimpleNamespace(
+        nkey=1,
+        nq=8,
+        nv=7,
+        njnt=2,
+        nu=2,
+        key_qpos=np.array(
+            [[1.0, 2.0, 3.0, half, 0.0, 0.0, half, -0.4]], dtype=np.float32
+        ),
+        key_qvel=np.array([[0.1, 0.2, 0.3, 1.0, 0.0, 0.0, 0.7]], dtype=np.float32),
+        key_act=np.array([[0.25, 0.75]], dtype=np.float32),
+        jnt_type=np.array(
+            [int(mujoco.mjtJoint.mjJNT_FREE), int(mujoco.mjtJoint.mjJNT_HINGE)],
+            dtype=np.int32,
+        ),
+        jnt_qposadr=np.array([0, 7], dtype=np.int32),
+    )
+    env = _make_mock_env(n_envs=3, nq=8, nv=7, na=2)
+    env.scene.env_origins = torch.tensor(
+        [[0.0, 0.0, 0.0], [10.0, 20.0, 30.0], [-1.0, -2.0, -3.0]],
+        dtype=torch.float32,
+    )
+    ent = env.scene["robot"]
+    ent.is_fixed_base = False
+    ent.is_articulated = True
+    ent.indexing = types.SimpleNamespace(
+        free_joint_q_adr=torch.arange(7, dtype=torch.long),
+        joint_q_adr=torch.tensor([7], dtype=torch.long),
+        free_joint_v_adr=torch.arange(6, dtype=torch.long),
+        joint_v_adr=torch.tensor([6], dtype=torch.long),
+    )
+    writes: dict[str, Any] = {}
+    ent.write_root_state_to_sim = lambda state, env_ids=None: writes.update(
+        root=state.clone(), root_ids=env_ids.clone()
+    )
+    ent.write_joint_state_to_sim = lambda pos, vel, env_ids=None: writes.update(
+        joint_pos=pos.clone(), joint_vel=vel.clone(), joint_ids=env_ids.clone()
+    )
+
+    event = _mimic_keyframe_reset_event("robot", model)
+    event(env, None)
+
+    assert writes["root_ids"].tolist() == [0, 1, 2]
+    assert writes["joint_ids"].tolist() == [0, 1, 2]
+    np.testing.assert_allclose(
+        writes["root"][1, :3].numpy(), np.array([11.0, 22.0, 33.0]), atol=1e-6
+    )
+    np.testing.assert_allclose(
+        writes["root"][1, 10:13].numpy(), np.array([0.0, 1.0, 0.0]), atol=1e-6
+    )
+    np.testing.assert_allclose(
+        writes["joint_pos"][:, 0].numpy(), np.full(3, -0.4), atol=1e-6
+    )
+    np.testing.assert_allclose(
+        writes["joint_vel"][:, 0].numpy(), np.full(3, 0.7), atol=1e-6
+    )
+    np.testing.assert_allclose(
+        ent.data.data.act[1].numpy(), np.array([0.25, 0.75]), atol=1e-6
+    )
+
+    real_as_tensor = torch.as_tensor
+
+    def _forbid_numpy_upload(val: Any, *args: Any, **kwargs: Any) -> Any:
+        assert not isinstance(val, np.ndarray), "Unexpected per-reset host upload"
+        return real_as_tensor(val, *args, **kwargs)
+
+    monkeypatch.setattr(torch, "as_tensor", _forbid_numpy_upload)
+    event(env, slice(1, 3))
+    assert writes["root_ids"].tolist() == [1, 2]
+    assert env.sim.forward_calls == 2
+
+
 def _make_cache_with_source(
     source: ClipTrajectorySource,
     n_sites: int = _N_SITES,
@@ -399,12 +483,10 @@ def _make_cache_with_source(
 
 
 def _make_cache_random(n_sites: int = _N_SITES) -> dict[str, Any]:
-    """Build a cache dict that uses random box sampling (no clip)."""
-    np.random.default_rng(2)
+    """Build a cache dict that draws targets from a posture table (no clip)."""
     return dict(
         site_ids=_make_site_ids(n_sites),
-        lo=np.array([-0.5, -0.5, 0.0]),
-        hi=np.array([0.5, 0.5, 2.0]),
+        target_table=np.random.default_rng(2).uniform(-1.0, 1.0, (64, n_sites, 3)),
         tracking=types.SimpleNamespace(reward_scale=20.0, success_threshold=0.04),
         clip_source=None,
         last_step=None,
@@ -656,9 +738,9 @@ class TestClipTrajectorySourceAdvance:
         src.update(t1)
         tgt1 = src.site_targets(t1)
 
-        assert not torch.allclose(
-            tgt0, tgt1
-        ), "Targets must differ after advancing one frame"
+        assert not torch.allclose(tgt0, tgt1), (
+            "Targets must differ after advancing one frame"
+        )
 
     def test_targets_match_clip_data(self) -> None:
         """Targets at frame k must equal clip.site_xpos[k]."""
@@ -676,9 +758,9 @@ class TestClipTrajectorySourceAdvance:
                 .expand(_N, -1, -1)
             )
             actual = src.site_targets(t_k)
-            assert torch.allclose(
-                actual, expected, atol=1e-6
-            ), f"Frame {frame_k}: targets don't match clip"
+            assert torch.allclose(actual, expected, atol=1e-6), (
+                f"Frame {frame_k}: targets don't match clip"
+            )
 
     def test_clip_end_step_scores_the_last_frame(self) -> None:
         """The step that truncates at the clip end reads frame T-1, not wrapped frame 0."""
@@ -841,20 +923,20 @@ class TestMimicMjlabCacheDispatch:
         assert not torch.allclose(tgt0, tgt1)
 
     def test_sync_random_fallback_still_works(self) -> None:
-        """Random path must be unaffected when no clip_source is in the cache."""
+        """Without a clip each env's targets are one env-local table posture."""
         cache = _make_cache_random()
         env = _make_mock_env(t=0.0)
+        origins = torch.arange(_N * 3, dtype=torch.float32).reshape(_N, 3)
+        env.scene.env_origins = origins
 
         _sync_mimic_mjlab_targets(env, "robot", cache)
 
         tgt = cache["target_torch"]
         assert tgt is not None
         assert tgt.shape == (_N, _N_SITES, 3)
-        # Values must be within the box
-        lo = torch.as_tensor(cache["lo"], dtype=torch.float32)
-        hi = torch.as_tensor(cache["hi"], dtype=torch.float32)
-        assert (tgt >= lo).all()
-        assert (tgt <= hi).all()
+        table = torch.as_tensor(cache["target_table"], dtype=torch.float32)
+        gap = (tgt[:, None] - table[None]).abs().amax(dim=(2, 3)).amin(dim=1)
+        assert (gap < 1e-5).all()
 
     def test_sync_random_resamples_on_episode_reset(self) -> None:
         """Random path must resample targets when time regresses."""

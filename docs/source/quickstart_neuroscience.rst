@@ -191,6 +191,75 @@ For detailed fatigue dynamics and recovery curves, see
 ``tutorials/4.2_Fatigue_Modeling.ipynb``.
 
 
+Reaching with Fatigued Muscles
+------------------------------
+
+This example fatigues MyoArm by holding a posture, then reaches to that posture with an
+unchanged controller. A PD law on a minimum-jerk reference sets the joint accelerations, and
+static optimization turns them into excitations. The controller does not observe the fatigue.
+
+.. code-block:: python
+
+   import mujoco
+   import numpy as np
+   from myosuite import make_env
+   from myosuite.biomechanics.static_optimization import StaticOptimizer
+   from myosuite.core.muscle_conditions import CumulativeFatigue
+   from myosuite.physics.joint_coupling import JointCouplings, project_joint_couplings
+
+   DT, MOVE_TIME = 0.01, 0.6  # control step and duration of the reference movement [s]
+   model = make_env('myoArmReachFixed-v0').unwrapped.model
+   optimizer = StaticOptimizer(model)
+   still = np.zeros(model.nv)
+
+   def posture(elevation, elbow):
+       """Joint positions for two joint angles [deg]; the shoulder girdle follows."""
+       data = mujoco.MjData(model)
+       data.joint('shoulder_elv_r').qpos = np.radians(elevation)
+       data.joint('elbow_flexion_r').qpos = np.radians(elbow)
+       project_joint_couplings(JointCouplings.from_model(model), data.qpos)
+       return data.qpos.copy()
+
+   def reach_time(hold, start=posture(10, 90), goal=posture(40, 60)):
+       """Seconds until the fingertip stays within 3 cm of the goal for 0.1 s, or nan."""
+       data = mujoco.MjData(model)
+       data.qpos[:] = goal
+       mujoco.mj_forward(model, data)
+       target = data.site('IFtip').xpos.copy()
+
+       # Hold the goal posture, then start the reach with the fatigued fraction this leaves
+       fatigue = CumulativeFatigue(model)
+       holding = optimizer.solve(goal, still, still).activation
+       for _ in range(round(hold / DT)):
+           fatigue.compute_act(holding, dt=DT)
+       data.act[:] = np.minimum(optimizer.solve(start, still, still).activation, 1 - fatigue.MF)
+       fatigue.load_state_dict({'MA': data.act, 'MF': fatigue.MF, 'MR': 1 - fatigue.MF - data.act})
+
+       data.qpos[:] = start
+       gain, inside = 6 / MOVE_TIME, 0
+       for step in range(round(4 / DT)):
+           s = min(step * DT / MOVE_TIME, 1)
+           pos = start + (goal - start) * (10 * s**3 - 15 * s**4 + 6 * s**5)
+           vel = (goal - start) * (30 * s**2 - 60 * s**3 + 30 * s**4) / MOVE_TIME
+           acc = (goal - start) * (60 * s - 180 * s**2 + 120 * s**3) / MOVE_TIME**2
+           acc += gain**2 * (pos - data.qpos) + 2 * gain * (vel - data.qvel)
+           excitation = np.clip(optimizer.solve(data.qpos, data.qvel, acc).activation, 0, 1)
+           data.ctrl[:] = fatigue.step(excitation, dt=DT)
+           mujoco.mj_step(model, data, round(DT / model.opt.timestep))
+           inside = inside + 1 if np.linalg.norm(data.site('IFtip').xpos - target) < 0.03 else 0
+           if inside * DT >= 0.1:
+               return (step + 1 - inside) * DT
+       return np.nan
+
+   for hold in (0, 60, 120, 240):
+       print(f"{hold:3d} s hold: reach takes {reach_time(hold):.2f} s")
+
+With myo_sim 0.3.0 and MuJoCo 3.17 the reach takes 0.50 s after 0 and 60 s of holding, 1.93 s
+after 120 s and 2.33 s after 240 s. A higher or loaded posture tires the shoulder sooner, and the
+hand may then never settle on the goal (``nan``). These times come from the model and this
+controller. They have not been compared with measured reaches.
+
+
 Sarcopenia (Age-Related Muscle Loss)
 --------------------------------------
 
@@ -318,7 +387,7 @@ action instead, use a plain ``gymnasium.ActionWrapper``.
 To configure both backends, register an env id with a ``MotorNoiseWrapper`` in its
 ``additional_wrappers``: the mjlab twin reads it from the CPU registration like the muscle
 condition. For a single mjlab config, set ``env_cfg.actions["muscles"].motor_noise``. See
-``docs/wiki/cross-backend-contract.md`` for the order of operations and the random streams.
+``docs/source/developer/cross-backend-contract.md`` for the order of operations and the random streams.
 
 Mind the clip at low excitation: with the van Beers levels a command of ``u = 0.076`` (policy
 output 0 through the sigmoid) is clipped to 0 in 34 % of the steps and its mean rises to 0.118,

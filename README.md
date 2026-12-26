@@ -20,19 +20,29 @@
 <img width="1240" alt="MyoSuite tasks" src="https://raw.githubusercontent.com/MyoHub/myosuite/main/docs/source/images/MyoSuiteHeader.png">
 
 
-<details> <summary><strong><big>What's new in MyoSuite 3</big></strong></summary>
-MyoSuite 3 brings the whole suite to fast, scalable training while keeping the simple interface you know:
+## Run your first simulation
 
-- **Much faster learning.** Train with thousands of environments in parallel on a single GPU, then replay the policy on the CPU.
-- **One task, several backends.** The same `env_id` runs on your **CPU** through the standard [Gymnasium](https://gymnasium.farama.org/) interface (to explore, debug and replay policies, or to train with libraries such as Stable-Baselines3), on **mjlab** for massively parallel GPU training, and on an **experimental MJX** (JAX) path.
-- **Muscle conditions as features.** Motor noise, fatigue, sarcopenia and reafferentation are wrappers, not env arguments. `make_env(EnvConfig(env_id, features=...))` applies them identically on the CPU env and the GPU twin, together with the episode length and control step ([cross-backend contract](docs/wiki/cross-backend-contract.md)).
-- **MuscleMimic support.** Run, evaluate and train full-body and bimanual **MuscleMimic** policies, with ready-to-use checkpoints and motion datasets.
-- **Updated musculoskeletal models.** `myo-sim` moved from a moving `dev` branch to a pinned PyPI release with some model updates, including a torso/pelvis frame fix for the leg models ([myo_sim#132](https://github.com/MyoHub/myo_sim/pull/132)).
-- **The complete MyoChallenge suite** as Gymnasium environments: Baoding, Bimanual, Chase Tag, Die Reorient, OSL Run, Relocate, Soccer and Table Tennis.
-- **New tasks in a few lines.** Describe a task with a compact spec and reuse the shared observation, reward and model-building blocks instead of writing an environment class.
-- **Some existing environments changed.** Observations are no longer clipped and are read after a fresh forward step (55 env ids), the `motorFinger*` envs have stronger motors, the Random finger-reach tasks now sample only targets the fingertip can reach, and several reset and seed behaviours were corrected. Policies trained with MyoSuite 2.x or earlier snapshots may need retraining; see [`CHANGELOG.md`](CHANGELOG.md) for the full list.
-- **Ready to use.** Default trained policies on [Hugging Face](https://huggingface.co/myohub/myosuite-3-baselines) (see [`docs/baseline_checkpoints.md`](docs/baseline_checkpoints.md) for the full list and success rates) with evaluation videos, plus updated tutorials from the first rollout to GPU training and MuscleMimic. See the [changelog](CHANGELOG.md) for everything that changed since v2.12.
-</details>
+Install MyoSuite with Python 3.11 or newer (3.10 to 3.14 are supported). This example needs no GPU or display. Until 3.2.0 is released, [install from source](#install-from-source).
+
+```bash
+python -m pip install "myosuite>=3.2.0"
+```
+
+Take one step with a six-muscle elbow model and print the observation shape and reward.
+
+```python
+from myosuite import make_env
+
+env = make_env("myoElbowPose1D6MRandom-v0")
+try:
+    obs, info = env.reset(seed=0)
+    obs, reward, terminated, truncated, info = env.step(env.action_space.sample())
+    print("Observation shape", obs.shape, "Reward", reward)
+finally:
+    env.close()
+```
+
+`info["obs_dict"]` and `info["rwd_dict"]` break down the observation and reward every step.
 
 ## Start here
 
@@ -42,24 +52,55 @@ MyoSuite 3 brings the whole suite to fast, scalable training while keeping the s
 | **Biomechanics**      | [Biomechanics guide](docs/source/quickstart_biomechanics.rst) |
 | **Neuroscience**      | [Neuroscience guide](docs/source/quickstart_neuroscience.rst) |
 | **Rehab / sports**    | [Rehab guide](docs/source/quickstart_rehabilitation.rst)      |
-| **Changing the code** | [Developer getting started](docs/wiki/getting-started.md)     |
+| **Changing the code** | [Developer getting started](docs/source/developer/getting-started.md)     |
 
 
-## Install
+## Environments
 
-Python 3.10–3.14 is supported (the GPU `[mjlab]` extra needs Python ≤3.13). From source (recommended):
+Explore tasks from single-joint control to full-body competition. Each example below is a starting point. Fixed and random targets, competition phases and muscle conditions can have separate environment IDs.
+
+| What to explore | Tasks | Try this ID |
+| --- | --- | --- |
+| [Finger and elbow control](https://myosuite.readthedocs.io/en/latest/environments.html#myofinger-4-dof-56-muscles) | Reach a target, match a pose, compare muscle and motor control | `myoFingerReachRandom-v0` |
+| [Assistive devices](https://myosuite.readthedocs.io/en/latest/environments.html#myoelbow-1-dof-6-muscles) | Control the elbow or torso with an exoskeleton | `myoElbowPose1D6MExoRandom-v0` |
+| [Hand dexterity](https://myosuite.readthedocs.io/en/latest/environments.html#myohand-23-dof-39-muscles) | Turn a key, twirl a pen, hold or reorient an object | `myoHandKeyTurnRandom-v0` |
+| [Arm and bimanual manipulation](docs/source/environments.rst) | Reach, relocate an object, coordinate two hands | `myoChallengeBimanual-v0` |
+| [Locomotion](https://myosuite.readthedocs.io/en/latest/environments.html#myoleg-14-joints-plus-the-6-dof-free-root-20-dof-80-muscles) | Stand, walk over rough terrain, run with a prosthesis | `myoChallengeOslRunRandom-v0` |
+| [MyoChallenge](docs/source/environments.rst) | Rotate Baoding balls, reorient a die, play Chase Tag, soccer or table tennis | `myoChallengeChaseTagP2-v0` |
+| [Full-body control](https://myosuite.readthedocs.io/en/latest/environments.html#full-body-and-musclemimic) | Follow a direction or navigate between waypoints | `myoFullBodyWaypoint-v0` |
+| [Motion imitation](docs/source/tutorials.rst) | Track recorded full-body motions (needs licensed AMASS clips) | `myoMimic-v0` |
+| [Muscle conditions](docs/source/quickstart_neuroscience.rst) | Compare fatigue, sarcopenia and reafferentation with a baseline | `myoFatiElbowPose1D6MRandom-v0` |
+
+**Browse your installation.** Print the number of registered IDs per suite and search for a task. Replace `"hand"` with `"walk"`, `"challenge"` or an empty string to list every ID.
+
+```python
+from myosuite import register_all_envs
+
+suites = register_all_envs()
+for name, ids in suites.items():
+    print(name, len(ids))
+
+query = "hand"
+print(*sorted(i for i in suites["all"] if query in i.lower()), sep="\n")
+```
+
+[Environment reference](https://myosuite.readthedocs.io/en/latest/environments.html) · [GPU coverage](https://myosuite.readthedocs.io/en/latest/environments.html#gpu-mjlab-coverage) · [Tutorials](https://github.com/MyoHub/myosuite/tree/dev/tutorials)
+
+## Install from source
+
+Python 3.11+ is recommended (Python 3.10–3.14 is supported; the GPU `[mjlab]` extra needs Python ≤3.13). macOS requires Apple Silicon and a native ARM64 Python interpreter.
+
+Use the development branch for the scripts and examples below.
 
 ```bash
-git clone https://github.com/MyoHub/myosuite.git
+git clone --branch dev https://github.com/MyoHub/myosuite.git
 cd myosuite
 pip install -e ".[rl]"          # CPU training (Stable-Baselines3)
 # uv pip install -e ".[mjlab]" --torch-backend=auto   # GPU (NVIDIA, Linux or Windows), picks the torch
                                  # build for your driver; with pip see docs/source/install.rst
 ```
 
-Or: `uv sync -p 3.11 --extra rl`.
-
-From PyPI: `pip install -U myosuite`.
+Or: `uv sync -p 3.11 --extra rl`, then activate `.venv` or prefix commands with `uv run`.
 
 Verify (replace "onscreen" with "offscreen" when running on a remote, headless machine):
 
@@ -72,23 +113,9 @@ python -m myosuite.utils.examine_env --env_name myoElbowPose1D6MRandom-v0 --rend
 Run these from a directory that does not directly contain a folder named `myosuite` (for example not the parent of your clone); otherwise Python imports that folder as a namespace package and fails with `cannot import name ... from 'myosuite' (unknown location)`.
 
 
-## Quick start
+## Train a policy
 
-```python
-from myosuite import make_env
-
-env = make_env("myoElbowPose1D6MRandom-v0")
-obs, info = env.reset(seed=0)
-for _ in range(1000):
-    obs, reward, terminated, truncated, info = env.step(env.action_space.sample())
-    if terminated or truncated:
-        obs, info = env.reset()
-env.close()
-```
-
-`info["obs_dict"]` and `info["rwd_dict"]` break down the observation and reward every step.
-
-Train on CPU:
+Train on CPU with the `[rl]` extra installed from source:
 
 ```python
 from stable_baselines3 import PPO
@@ -97,6 +124,7 @@ from myosuite import make_env
 env = make_env("myoElbowPose1D6MRandom-v0")
 model = PPO("MlpPolicy", env, device="cpu")
 model.learn(total_timesteps=100_000)
+env.close()
 ```
 
 Or use the ready-made script (PPO, SAC or TD3; saves the model and scores the policy at the end):
@@ -105,7 +133,7 @@ Or use the ready-made script (PPO, SAC or TD3; saves the model and scores the po
 python scripts/train_sb3.py myoElbowPose1D6MRandom-v0 --timesteps 500000
 ```
 
-Train on GPU (same `env_id`, mjlab / RSL-RL):
+Train on GPU with `[mjlab]` (same `env_id`, mjlab / RSL-RL):
 
 ```bash
 python scripts/train_mjlab.py myoElbowPose1D6MRandom-v0 --env.scene.num-envs 1024
@@ -133,22 +161,9 @@ env_cpu = make_env(cfg)                               # CPU with noise and fatig
 env_gpu = make_env(cfg, backend="mjlab", num_envs=1024)  # the same on the GPU
 ```
 
-Muscle-condition variants of an env are separate ids with a prefix: `myoSarcElbowPose1D6MRandom-v0` (sarcopenia), `myoFatiElbowPose1D6MRandom-v0` (fatigue), `myoReafHandPoseRandom-v0` (reafferentation). Each is the base env registered with the matching wrapper; to use these features (noise, fatigue, ...) on any env, or to register your own variant, see the [neuroscience guide](docs/source/quickstart_neuroscience.rst) (examples) and the [cross-backend contract](docs/wiki/cross-backend-contract.md#muscle-command-features-wrappers) (how features are registered and which envs and backends support them).
+Muscle-condition variants of an env are separate ids with a prefix: `myoSarcElbowPose1D6MRandom-v0` (sarcopenia), `myoFatiElbowPose1D6MRandom-v0` (fatigue), `myoReafHandPoseRandom-v0` (reafferentation). Each is the base env registered with the matching wrapper; to use these features (noise, fatigue, ...) on any env, or to register your own variant, see the [neuroscience guide](docs/source/quickstart_neuroscience.rst) (examples) and the [cross-backend contract](docs/source/developer/cross-backend-contract.md#muscle-command-features-wrappers) (how features are registered and which envs and backends support them).
 
 
-
-## Environments
-
-| Body      | Example IDs                                                     |
-| --------- | --------------------------------------------------------------- |
-| Elbow     | `myoElbowPose1D6MRandom-v0`, `myoFatiElbowPose1D6MRandom-v0` |
-| Finger    | `myoFingerPoseRandom-v0`, `myoFingerReachRandom-v0`         |
-| Hand      | `myoHandPoseRandom-v0`, `myoChallengeBaodingP2-v1`          |
-| Arm       | `myoArmReachRandom-v0`                                        |
-| Leg       | `myoLegWalk-v0`, `myoLegDirectionalForward-v0`              |
-| Full body | `myoMimicFullbody-v0`                                         |
-
-List every registered CPU ID: `python -c "import myosuite; print('\n'.join(myosuite.myosuite_env_suite))"`. Annotated catalog: [environments](https://myosuite.readthedocs.io/en/latest/environments.html).
 
 ### Backends
 
@@ -159,7 +174,7 @@ List every registered CPU ID: `python -c "import myosuite; print('\n'.join(myosu
 
 The mjlab backend needs `pip install -e ".[mjlab]"`. `make_env` only builds the env (to step it, evaluate a policy or write your own training loop); `scripts/train_sb3.py` (CPU) and `scripts/train_mjlab.py` (GPU) are the ready-made training scripts.
 
-A task’s CPU and mjlab halves share one `env_id` (see [cross-backend contract](docs/wiki/cross-backend-contract.md)). `make_env(EnvConfig(env_id, backend=..., features=...))` builds either half with the same episode length, control step and muscle-command features. An MJX (JAX) path also exists; it is **experimental** and not the supported training route.
+A task’s CPU and mjlab halves share one `env_id` (see [cross-backend contract](docs/source/developer/cross-backend-contract.md)). `make_env(EnvConfig(env_id, backend=..., features=...))` builds either half with the same episode length, control step and muscle-command features. An MJX (JAX) path also exists; it is **experimental** and not the supported training route.
 
 
 ## Tutorials
@@ -173,14 +188,37 @@ GPU walk-through: [2.2 Train MjLab Policy](tutorials/2.2_Train_MjLab_Policy.ipyn
 Full-body MuscleMimic: [5.1 Load Policy](tutorials/5.1_Fullbody_Load_Policy.ipynb) (playback) and [5.3 Train with mjlab](tutorials/5.3_Fullbody_Train_MjLab_Policy.ipynb); background, data and checkpoints in the [MuscleMimic README](myosuite/integrations/musclemimic/README.md).
 
 
+<details> <summary><strong><big>What's new in MyoSuite 3</big></strong></summary>
+MyoSuite 3 brings the whole suite to fast, scalable training while keeping the simple interface you know:
+
+- **Much faster learning.** Train with thousands of environments in parallel on a single GPU, then replay the policy on the CPU.
+- **One task, several backends.** The same `env_id` runs on your **CPU** through the standard [Gymnasium](https://gymnasium.farama.org/) interface (to explore, debug and replay policies, or to train with libraries such as Stable-Baselines3), on **mjlab** for massively parallel GPU training, and on an **experimental MJX** (JAX) path.
+- **Muscle conditions as features.** Motor noise, fatigue, sarcopenia and reafferentation are wrappers, not env arguments. `make_env(EnvConfig(env_id, features=...))` applies them identically on the CPU env and the GPU twin, together with the episode length and control step ([cross-backend contract](docs/source/developer/cross-backend-contract.md)).
+- **MuscleMimic support.** Run, evaluate and train full-body and bimanual **MuscleMimic** policies, with ready-to-use checkpoints and motion datasets.
+- **Updated musculoskeletal models.** `myo-sim` moved from a moving `dev` branch to a pinned PyPI release with some model updates, including a torso/pelvis frame fix for the leg models ([myo_sim#132](https://github.com/MyoHub/myo_sim/pull/132)).
+- **The complete MyoChallenge suite** as Gymnasium environments: Baoding, Bimanual, Chase Tag, Die Reorient, OSL Run, Relocate, Soccer and Table Tennis.
+- **New tasks in a few lines.** Describe a task with a compact spec and reuse the shared observation, reward and model-building blocks instead of writing an environment class.
+- **Some existing environments changed.** Observations are no longer clipped and are read after a fresh forward step (55 env ids), the `motorFinger*` envs have stronger motors, the Random finger-reach tasks now sample only targets the fingertip can reach, and several reset and seed behaviours were corrected. Policies trained with MyoSuite 2.x or earlier snapshots may need retraining; see [`CHANGELOG.md`](CHANGELOG.md) for the full list.
+- **Ready to use.** Default trained policies on [Hugging Face](https://huggingface.co/myohub/myosuite-3-baselines) (see [`docs/baseline_checkpoints.md`](docs/baseline_checkpoints.md) for the full list and success rates) with evaluation videos, plus updated tutorials from the first rollout to GPU training and MuscleMimic. See the [changelog](CHANGELOG.md) for everything that changed since v2.12.
+</details>
+
 ## License
 
 [Apache License](LICENSE).
 
 ## Citation
 
-If you use MyoSuite, please cite the MyoSuite paper:
+If you use MyoSuite, please cite the MyoSuite 3 software and the MyoSuite paper:
 
+```bibtex
+@misc{MyoSuite2026,
+  title        = {{MyoSuite} 3.0 -- A multimodal platform for efficient and scalable musculoskeletal motor control},
+  author       = {Caggiano, Vittorio and Hodossy, Balint and Fischer, Florian and Wang, Cheryl and {MyoSuite Team}},
+  year         = {2026},
+  howpublished = {\url{https://github.com/myohub/myosuite}},
+}
+```
+and
 ```bibtex
 @inproceedings{Caggiano2022MyoSuite,
   title     = {{MyoSuite} -- A contact-rich simulation suite for musculoskeletal motor control},
@@ -189,17 +227,6 @@ If you use MyoSuite, please cite the MyoSuite paper:
   year      = {2022},
   doi       = {10.48550/ARXIV.2205.13600},
   url       = {https://arxiv.org/abs/2205.13600},
-}
-```
-
-For MyoSuite 3 (the GPU backends, the muscle conditions, the MyoChallenge envs), cite it as software:
-
-```bibtex
-@misc{MyoSuite2026,
-  title        = {{MyoSuite} 3.0 -- A multimodal platform for efficient and scalable musculoskeletal motor control},
-  author       = {Caggiano, Vittorio and Hodossy, Balint and Fischer, Florian and Wang, Cheryl and {MyoSuite Team}},
-  year         = {2026},
-  howpublished = {\url{https://github.com/myohub/myosuite}},
 }
 ```
 
