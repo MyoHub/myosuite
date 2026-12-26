@@ -41,7 +41,9 @@ conda activate test_myosuite
 pip install myosuite
 python3 -c "import myosuite; print(f'MyoSuite version: {myosuite.__version__}')"
 pip install pytest
-python3 -m pytest -o addopts= --pyargs myosuite.tests.test_myo
+mkdir smoke_tests
+cp /path/to/checkout/myosuite/tests/{__init__,test_envs,test_myo}.py smoke_tests/
+python3 -m pytest -o addopts= smoke_tests/test_myo.py
 conda deactivate
 conda remove --name test_myosuite --all
 ```

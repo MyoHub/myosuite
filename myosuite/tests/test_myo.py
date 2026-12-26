@@ -6,8 +6,8 @@
 import pytest
 
 import myosuite
-from myosuite.tests.test_envs import TestEnvs
 
+from .test_envs import TestEnvs
 
 pytestmark = [pytest.mark.tier3, pytest.mark.legacy]
 
