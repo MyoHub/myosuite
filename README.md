@@ -59,16 +59,34 @@ finally:
 
 ## Environments
 
-| Body      | Example IDs                                                     |
-| --------- | --------------------------------------------------------------- |
-| Elbow     | `myoElbowPose1D6MRandom-v0`, `myoFatiElbowPose1D6MRandom-v0` |
-| Finger    | `myoFingerPoseRandom-v0`, `myoFingerReachRandom-v0`         |
-| Hand      | `myoHandPoseRandom-v0`, `myoChallengeBaodingP2-v1`          |
-| Arm       | `myoArmReachRandom-v0`                                        |
-| Leg       | `myoLegWalk-v0`, `myoLegDirectionalForward-v0`              |
-| Full body | `myoMimicFullbody-v0`                                         |
+Explore tasks from single-joint control to full-body competition. Each example below is a starting point. Fixed and random targets, competition phases and muscle conditions can have separate environment IDs.
 
-List every registered CPU ID: `python -c "import myosuite; print('\n'.join(myosuite.myosuite_env_suite))"`. Annotated catalog: [environments](https://myosuite.readthedocs.io/en/latest/environments.html).
+| What to explore | Tasks | Try this ID |
+| --- | --- | --- |
+| [Finger and elbow control](https://myosuite.readthedocs.io/en/latest/environments.html#myofinger-4-dof-56-muscles) | Reach a target, match a pose, compare muscle and motor control | `myoFingerReachRandom-v0` |
+| [Assistive devices](https://myosuite.readthedocs.io/en/latest/environments.html#myoelbow-1-dof-6-muscles) | Control the elbow or torso with an exoskeleton | `myoElbowPose1D6MExoRandom-v0` |
+| [Hand dexterity](https://myosuite.readthedocs.io/en/latest/environments.html#myohand-23-dof-39-muscles) | Turn a key, twirl a pen, hold or reorient an object | `myoHandKeyTurnRandom-v0` |
+| [Arm and bimanual manipulation](docs/source/environments.rst) | Reach, relocate an object, coordinate two hands | `myoChallengeBimanual-v0` |
+| [Locomotion](https://myosuite.readthedocs.io/en/latest/environments.html#myoleg-14-joints-plus-the-6-dof-free-root-20-dof-80-muscles) | Stand, walk over rough terrain, run with a prosthesis | `myoChallengeOslRunRandom-v0` |
+| [MyoChallenge](docs/source/challenge-doc.rst) | Rotate Baoding balls, reorient a die, play Chase Tag, soccer or table tennis | `myoChallengeChaseTagP2-v0` |
+| [Full-body control](https://myosuite.readthedocs.io/en/latest/environments.html#full-body-and-musclemimic) | Follow a direction or navigate between waypoints | `myoFullBodyWaypoint-v0` |
+| [Motion imitation](docs/source/tutorials.rst) | Track full-body and bimanual reference motions | `myoMimicFullbody-v0` |
+| [Muscle conditions](docs/source/quickstart_neuroscience.rst) | Compare fatigue, sarcopenia and reafferentation with a baseline | `myoFatiElbowPose1D6MRandom-v0` |
+
+**Browse your installation.** Print the number of registered IDs per suite and search for a task. Replace `"hand"` with `"walk"`, `"challenge"` or an empty string to list every ID.
+
+```python
+from myosuite import register_all_envs
+
+suites = register_all_envs()
+for name, ids in suites.items():
+    print(name, len(ids))
+
+query = "hand"
+print(*sorted(i for i in suites["all"] if query in i.lower()), sep="\n")
+```
+
+[Environment reference](https://myosuite.readthedocs.io/en/latest/environments.html) · [GPU coverage](https://myosuite.readthedocs.io/en/latest/environments.html#gpu-mjlab-coverage) · [Tutorials](https://github.com/MyoHub/myosuite/tree/dev/tutorials)
 
 ## Install from source
 
