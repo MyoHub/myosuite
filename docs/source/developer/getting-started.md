@@ -11,8 +11,11 @@ page is about *changing* the code.
 ## 1. Set up and prove it works
 
 ```bash
-# from the repo root
-uv sync -p 3.11 --extra dev     # or: pip install -e ".[dev]"
+git clone --branch dev https://github.com/MyoHub/myosuite.git
+cd myosuite
+uv sync -p 3.11 --extra dev
+# Activate the environment for all commands below.
+source .venv/bin/activate  # PowerShell: .\.venv\Scripts\Activate.ps1
 # GPU (NVIDIA, Linux or Windows): uv pip install -e ".[mjlab]" --torch-backend=auto
 # (picks the torch build for your driver; with pip see docs/source/install.rst)
 
@@ -137,7 +140,7 @@ pytest myosuite/tests/test_registry.py -v
 pytest myosuite/tests/test_parity.py -v
 ```
 
-Branch from `dev` and open the pull request against `dev`. CI runs for non-draft pull requests into `main` and `dev`. Pull requests into `dev` and merges to `dev` run on Ubuntu with Python 3.11; release pull requests into `main` and manual runs add macOS, Windows, and Python 3.13 and 3.15 (Ubuntu). A draft pull request does not run CI until it is marked ready.
+Branch from `dev` and open the pull request against `dev`. Check the [Python workflow](https://github.com/MyoHub/myosuite/blob/dev/.github/workflows/python-app.yml) for triggers and supported platforms.
 See [AGENTS.md](https://github.com/MyoHub/myosuite/blob/dev/AGENTS.md) for the full gate list. A pre-commit hook blocks imports of the
 deleted `BaseV0`/`env_base.MujocoEnv` classes — if it fires, you copied from an
 old example; use `MyoGymnasiumEnv` instead.
