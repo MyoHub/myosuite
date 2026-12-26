@@ -185,7 +185,7 @@ build-backend = "setuptools.build_meta"
 [tool.setuptools]
 # Ship only the myosuite package: without `include`, setuptools also installs the
 # repo's docs/, scripts/, training/ and tutorials/ as top-level packages.
-packages = { find = { include = ["myosuite", "myosuite.*"], exclude = ["myosuite.agents", "myosuite.agents.*"] } }
+packages = { find = { include = ["myosuite", "myosuite.*"], exclude = ["myosuite.agents", "myosuite.agents.*", "myosuite.tests", "myosuite.tests.*"] } }
 
 [tool.setuptools.package-data]
 "myosuite" = [
@@ -206,8 +206,9 @@ packages = { find = { include = ["myosuite", "myosuite.*"], exclude = ["myosuite
 ]
 
 [tool.setuptools.exclude-package-data]
-# Keep docs-only MJX benchmark plots and local bytecode caches out of the wheel.
+# Exclude tests even when cached source manifests list them as package data.
 "myosuite" = [
+    "tests/**",
     "envs/myo/backends/mjx/*.png",
     "**/__pycache__/*",
     "**/*.pyc",
