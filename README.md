@@ -220,7 +220,7 @@ If you use MyoSuite, please cite the MyoSuite paper:
   howpublished = {\url{https://github.com/myohub/myosuite}},
 }
 ```
-and 
+and
 ```bibtex
 @inproceedings{Caggiano2022MyoSuite,
   title     = {{MyoSuite} -- A contact-rich simulation suite for musculoskeletal motor control},
