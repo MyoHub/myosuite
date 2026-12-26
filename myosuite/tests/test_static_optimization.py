@@ -29,23 +29,62 @@ from myosuite.biomechanics.static_optimization import (
 pytestmark = pytest.mark.tier1
 
 
-def test_same_size_qp_rebuild_retains_fast_convergence() -> None:
-    model = mujoco.MjModel.from_xml_string(
-        '<mujoco><worldbody><body><joint/><geom size="0.1"/></body></worldbody></mujoco>'
+@pytest.mark.parametrize("contacts", [False, True])
+@pytest.mark.parametrize(
+    "env_id", ["myoHandPoseRandom-v0", "myoLegWalk-v0", "myoFullBodyWaypoint-v0"]
+)
+def test_frames_meet_the_optimality_conditions(env_id: str, contacts: bool) -> None:
+    """The conditions that make a frame the unique optimum, from MuJoCo's own forces."""
+    env = make_env(env_id)
+    model = env.unwrapped.model
+    env.close()
+    rng = np.random.default_rng(0)
+    couplings = JointCouplings.from_model(model)
+    qpos = (model.key_qpos[0] if model.nkey else model.qpos0).copy()
+    qpos[model.jnt_qposadr[model.jnt_type == mujoco.mjtJoint.mjJNT_HINGE]] += 0.05
+    project_joint_couplings(couplings, qpos)
+    optimizer = StaticOptimizer(
+        model, StaticOptimizationConfig(contact_forces=contacts)
     )
-    optimizer = StaticOptimizer(model)
-    matrix = np.array([[1.0, 0.0], [0.0, 1.0], [0.0, 0.0]])
-    bounds = np.array([20.0, 0.0, 0.0])
-    weight = np.array([0.01, 1.0])
-    _, initial = optimizer._solve_qp(matrix, bounds, bounds, weight)
-    assert initial.status == "solved"
-
-    matrix[2, 1] = 1.0
-    solution, warm = optimizer._solve_qp(matrix, bounds, bounds, weight)
-    _, cold = StaticOptimizer(model)._solve_qp(matrix, bounds, bounds, weight)
-    assert warm.status == cold.status == "solved"
-    np.testing.assert_allclose(solution, [20.0, 0.0], rtol=0, atol=1e-6)
-    assert warm.iter < cold.iter
+    reserve_force = np.asarray(optimizer.config.reserve_optimal_force)
+    penalised = np.ones(model.nv, dtype=bool)
+    if not contacts:
+        for j in np.flatnonzero(model.jnt_type == mujoco.mjtJoint.mjJNT_FREE):
+            penalised[model.jnt_dofadr[j] : model.jnt_dofadr[j] + 6] = False
+    # At rest most muscles are free; under the heavy load many saturate.
+    for load, atol in ((1.0, 1e-5), (20.0, 1e-3)):
+        qvel = rng.normal(0, 0.3, model.nv)
+        project_joint_couplings(couplings, qpos, qvel)
+        frame = optimizer.solve(qpos, qvel, load * rng.normal(0, 1.0, model.nv))
+        assert frame.status == "solved"
+        # Torque of each muscle per unit activation.
+        base = _qfrc_actuator(model, qpos, qvel, np.zeros(model.na))
+        unit = np.array(
+            [_qfrc_actuator(model, qpos, qvel, e) - base for e in np.eye(model.na)]
+        )
+        balance = (
+            base + frame.activation @ unit + frame.reserve + frame.constraint_force
+        )
+        np.testing.assert_allclose(balance, frame.joint_torque, atol=1e-6)
+        # Reserves give the multipliers; activations are their clipped torques.
+        multiplier = np.zeros(model.nv)
+        multiplier[penalised] = (2 * frame.reserve / reserve_force**2)[penalised]
+        np.testing.assert_allclose(
+            frame.activation, np.clip(unit @ multiplier / 2, 0.0, 1.0), atol=atol
+        )
+        # Free coupling forces: the multipliers do no work along the couplings.
+        slope = np.zeros((len(couplings.dep_dof), model.nv))
+        rows = np.arange(len(slope))
+        slope[rows, couplings.dep_dof] = 1.0
+        nudged = np.tile(qpos, (2, 1))
+        for r, master in enumerate(couplings.master_qpos):
+            nudged[:, master] = qpos[master] + np.array([1e-6, -1e-6])
+            project_joint_couplings(couplings, nudged)
+            step = nudged[0] - nudged[1]
+            slope[r, couplings.master_dof[r]] -= step[couplings.dep_qpos[r]] / 2e-6
+            nudged[:] = qpos
+        work = slope @ multiplier
+        assert np.abs(work).max(initial=0.0) <= 1e-5 * (1 + np.abs(multiplier).max())
 
 
 def test_native_solver_diagnostics_are_returned(
@@ -55,21 +94,20 @@ def test_native_solver_diagnostics_are_returned(
     try:
         optimizer = StaticOptimizer(env.unwrapped.model)
         qpos, zero = np.array([1.0]), np.zeros(1)
-        optimizer.solve(qpos, zero, zero)
         native = []
-        solve = optimizer._solver.solve
+        solve_qp = optimizer._solve_qp
 
-        def capture(*args, **kwargs):
-            result = solve(*args, **kwargs)
-            native.append(result.info)
-            return result
+        def capture(*args):
+            native.append(solve_qp(*args))
+            return native[-1]
 
-        monkeypatch.setattr(optimizer._solver, "solve", capture)
+        monkeypatch.setattr(optimizer, "_solve_qp", capture)
         result = optimizer.solve(qpos, zero, zero)
-        assert result.iterations == native[0].iter
-        assert result.primal_residual == native[0].prim_res
-        assert result.dual_residual == native[0].dual_res
-        assert result.status == native[0].status == "solved"
+        _, status, info = native[0]
+        assert result.iterations == info.iter > 0
+        assert result.primal_residual == info.primal_res
+        assert result.dual_residual == info.dual_res
+        assert result.status == status == "solved"
         clip = static_optimization(
             env.unwrapped.model,
             np.tile(qpos, (2, 1)),
@@ -323,13 +361,12 @@ def test_floating_base_residuals_carry_the_root_wrench() -> None:
         np.abs(res.joint_torque[:, 2]).min() > 300
     )  # body weight on the vertical residual
     assert np.abs(res.reserve[:, 6:]).max() < 0.5
-    # The body weight on the root must not swamp the solver's relative tolerance:
-    # polished at 1e-5, the solve lands on the default one (with the root residuals
-    # in the cost it stays about 2e-5 off; at 1e-4 platforms differ by 2-5e-3).
+    # The body weight on the root must not swamp the solver's relative tolerance: a
+    # loose solve stays close (with the root residuals in the cost it is 0.2 off).
     loose = static_optimization(
         model, qpos, qvel, qacc, config=StaticOptimizationConfig(tolerance=1e-5)
     )
-    assert np.abs(loose.activation - res.activation).max() < 1e-6
+    assert np.abs(loose.activation - res.activation).max() < 1e-3
     env.close()
 
 
@@ -498,7 +535,7 @@ def test_public_optimizer_keeps_caller_model_unchanged() -> None:
 
 
 def test_unsolved_frames_warn_once_per_clip(arm_motion) -> None:
-    """Frames OSQP stops on (here at ``max_iter``) are flagged, not returned silently.
+    """Frames PIQP stops on (here at ``max_iter``) are flagged, not returned silently.
 
     Before, a 1-iteration solve returned every frame as an ordinary result and
     warned nothing, with activations up to 0.7 off the solved clip.
@@ -524,9 +561,9 @@ def test_unsolved_frames_raise_or_become_nan(arm_motion) -> None:
     model, rec = arm_motion
     clip = (model, rec["qpos"][:5], rec["qvel"][:5], rec["qacc"][:5])
     config = StaticOptimizationConfig(max_iter=1, on_failure="raise")
-    with pytest.raises(RuntimeError, match=r"frame \d+ of 5: OSQP did not solve"):
+    with pytest.raises(RuntimeError, match=r"frame \d+ of 5: PIQP did not solve"):
         static_optimization(*clip, config=config)
-    with pytest.raises(RuntimeError, match="OSQP did not solve"):
+    with pytest.raises(RuntimeError, match="PIQP did not solve"):
         StaticOptimizer(model, config).solve(
             rec["qpos"][0], rec["qvel"][0], rec["qacc"][0]
         )

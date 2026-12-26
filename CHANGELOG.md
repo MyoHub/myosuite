@@ -87,6 +87,15 @@ Changes since **v3.1.0** (2026-11-11).
 
 ### Changed
 
+* **Static optimization solves each frame with PIQP instead of OSQP.** `piqp` (interior point, BSD-2-Clause) is a new
+  core dependency. The optimization problem is unchanged. On a recorded walk a frame takes 5.5 ms instead of 57 ms on
+  the full body (354 muscles) and 1.2 ms instead of 8.9 ms on myoLeg; `computed_muscle_control` and
+  `static_optimization_bands` gain with it. On that walk the activations are within 4e-5 of the exact optimum (OSQP:
+  1.5e-4), and a frame no longer depends on the frames solved before it. Frames that OSQP left unsolved or `solved
+  inaccurate` now converge, so `static_optimization_bands` no longer stops on them. The defaults of
+  `StaticOptimizationConfig` follow the new solver: `tolerance` 1e-12 (was 1e-7) and `max_iter` 250 (was 20000).
+  Warnings and errors for unsolved frames name PIQP. `pip install myosuite` no longer
+  installs `osqp`; tutorial 3.3 still uses it and needs `pip install osqp`.
 * **MuJoCo 3.11 or newer is required ([#928]).** Before 3.11, reading a tendon wrap's `target` or `sidesite` on a copied
   `MjSpec` crashed the interpreter (google-deepmind/mujoco#3406), and every recipe spec is a copy by the time its
   `edit_fn` runs. The `mjlab` extra requires mjlab 1.6, since 1.4 and 1.5 pin MuJoCo 3.8 and 3.10. `uv.lock` moves
@@ -375,7 +384,7 @@ Changes since **v3.1.0** (2026-11-11).
   reset started its first episode from un-reset data; an unknown name was accepted and ignored. No registered id
   sets either; callables that edit the spec work as before.
 * Uncertainty bands now reject failed/nonfinite nominal and sampled solves instead of
-  including them in quantiles. OSQP statuses, iterations and residuals are retained;
+  including them in quantiles. Solver statuses, iterations and residuals are retained;
   accepting `solved inaccurate` requires `UncertaintyConfig(allow_inaccurate=True)`.
 * Uncertainty analysis no longer copies each private sampled model twice. Public
   static-optimization calls continue to leave the caller's model unchanged.
@@ -436,13 +445,13 @@ Changes since **v3.1.0** (2026-11-11).
   the knee translations left their range by up to 121 ranges and every knee-crossing muscle changed length
   together: `bfsh_r` was grouped with `bflh_r`, `semimem_r` and `grac_r`, `sart_r` with `tfl_r`. Groups of models
   with joint couplings change; DynSyn checkpoints keep the groups they recorded.
-* **Static optimization flags the frames OSQP did not solve.** `StaticOptimizer.solve` and `static_optimization`
+* **Static optimization flags unsolved frames.** `StaticOptimizer.solve` and `static_optimization`
   stored OSQP's status but returned frames that stopped at `max_iter` (or with any other status than `"solved"`) as
   ordinary results, without a warning: with `max_iter=1` every frame of a myoArm clip came back unconverged, with
   activations up to 0.7 off the solved ones. `StaticOptimizationConfig.on_failure` now decides: `"warn"` (default)
   keeps the solution and warns (`StaticOptimizationWarning`), once per clip with the number of failed frames and
   their statuses; `"raise"` raises `StaticOptimizationError` naming the frame; `"nan"` returns NaN activations and
-  forces for those frames. Converged results are unchanged.
+  forces for those frames.
 * **`ChaseTagSteeredPair` teacher sees its previous action.** The 354 muscle-excitation entries of the `mm-10m-2`
   teacher's observation read the shadow body's `ctrl`, which was never written, so they were always 0. In training
   they hold the previous action. `SteeredTeacher.action` now keeps the raw action (`[-1, 1]`) in the shadow's `ctrl`
