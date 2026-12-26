@@ -23,6 +23,7 @@ from typing import Literal
 
 import numpy as np
 from stable_baselines3 import PPO, SAC, TD3
+from stable_baselines3.common.base_class import BaseAlgorithm
 from stable_baselines3.common.callbacks import CheckpointCallback
 from stable_baselines3.common.monitor import Monitor
 from stable_baselines3.common.utils import set_random_seed
@@ -36,6 +37,7 @@ from stable_baselines3.common.vec_env import (
 import gymnasium as gym
 import myosuite  # noqa: F401  (registers the envs)
 from myosuite import make_env
+from myosuite.utils.policy_utils import score_policy
 
 ALGOS = {"ppo": PPO, "sac": SAC, "td3": TD3}
 
@@ -95,9 +97,10 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     return args
 
 
-def _make_vec_env(
+def make_vec_env(
     env_id: str, n_envs: int, seed: int, vec_env: Literal["dummy", "subproc"] = "dummy"
 ) -> VecEnv:
+    """Seeded, monitored vector environment of ``env_id`` (env ``i`` uses ``seed + i``)."""
     if n_envs < 1:
         raise ValueError("n_envs must be positive")
 
@@ -117,27 +120,53 @@ def _make_vec_env(
     return _SpawnVecEnv(factories) if vec_env == "subproc" else DummyVecEnv(factories)
 
 
+def build_model(
+    algo: str,
+    env: VecEnv,
+    *,
+    seed: int,
+    verbose: int = 0,
+    tensorboard_log: str | None = None,
+    device: str = "auto",
+) -> BaseAlgorithm:
+    """The Stable-Baselines3 ``MlpPolicy`` model this script trains (default settings).
+
+    Args:
+        algo: ``"ppo"``, ``"sac"`` or ``"td3"``.
+        env: Vectorized training environment.
+        seed: Seed of the model.
+        verbose: Stable-Baselines3 verbosity level.
+        tensorboard_log: Folder for TensorBoard logs, if any.
+        device: Torch device.
+
+    Returns:
+        The untrained model.
+    """
+    return ALGOS[algo](
+        "MlpPolicy",
+        env,
+        seed=seed,
+        verbose=verbose,
+        tensorboard_log=tensorboard_log,
+        device=device,
+    )
+
+
 def evaluate(
     model, env_id: str, episodes: int, seed: int, vecnorm=None
 ) -> tuple[float, float]:
     """Mean return and share of episodes solved on the last step (deterministic policy)."""
     env = make_env(env_id)
-    returns, solved = [], []
+
+    def act(obs: np.ndarray) -> np.ndarray:
+        net_obs = vecnorm.normalize_obs(obs) if vecnorm is not None else obs
+        return model.predict(net_obs, deterministic=True)[0]
+
     try:
-        for ep in range(episodes):
-            obs, _ = env.reset(seed=seed + 10_000 + ep)
-            total, info, done = 0.0, {}, False
-            while not done:
-                net_obs = vecnorm.normalize_obs(obs) if vecnorm is not None else obs
-                action, _ = model.predict(net_obs, deterministic=True)
-                obs, reward, terminated, truncated, info = env.step(action)
-                total += float(reward)
-                done = terminated or truncated
-            returns.append(total)
-            solved.append(float(bool(info.get("solved", False))))
+        scores = score_policy(env, act, episodes=episodes, seed=seed)
     finally:
         env.close()
-    return float(np.mean(returns)), float(np.mean(solved))
+    return scores["mean_return"], scores["final_solved_rate"]
 
 
 def main(argv: list[str] | None = None) -> Path:
@@ -153,13 +182,13 @@ def main(argv: list[str] | None = None) -> Path:
     out.parent.mkdir(parents=True, exist_ok=True)
     set_random_seed(args.seed)
 
-    base_env = env = _make_vec_env(args.env_id, args.n_envs, args.seed, args.vec_env)
+    base_env = env = make_vec_env(args.env_id, args.n_envs, args.seed, args.vec_env)
     failed = True
     try:
         if args.normalize:
             env = VecNormalize(env, norm_obs=True, norm_reward=False, clip_obs=10.0)
-        model = ALGOS[args.algo](
-            "MlpPolicy",
+        model = build_model(
+            args.algo,
             env,
             seed=args.seed,
             verbose=1,
