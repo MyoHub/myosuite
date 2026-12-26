@@ -37,10 +37,15 @@ def test_deploy_uses_a_disposable_prefix(tmp_path: Path, fail: int) -> None:
     scratch = tmp_path / "smoke space"
     scratch.mkdir()
     source = _SCRIPT.read_text(encoding="utf-8")
-    script = tmp_path / "smoke.sh"
+    script = tmp_path / ".github" / "smoke.sh"
+    script.parent.mkdir()
+    tests = tmp_path / "myosuite" / "tests"
+    tests.mkdir(parents=True)
+    for name in ("__init__.py", "test_envs.py", "test_myo.py"):
+        shutil.copyfile(Path(__file__).parent / name, tests / name)
     script.write_text(_RECORD + source, encoding="utf-8", newline="\n")
     result = subprocess.run(
-        [bash, "--noprofile", "--norc", script.name, str(fail)],
+        [bash, "--noprofile", "--norc", str(script), str(fail)],
         cwd=tmp_path,
         capture_output=True,
         text=True,
@@ -60,7 +65,7 @@ def test_deploy_uses_a_disposable_prefix(tmp_path: Path, fail: int) -> None:
         ("run", "python -I -c import myosuite"),
         (
             "run",
-            "python -I -m pytest -o addopts= -p no:cacheprovider --pyargs myosuite.tests.test_myo",
+            "python -I -m pytest -o addopts= -p no:cacheprovider smoke_tests/test_myo.py",
         ),
     ]
     for row, (command, args) in zip(rows, expected):
