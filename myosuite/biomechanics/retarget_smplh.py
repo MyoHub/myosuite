@@ -63,6 +63,7 @@ from myosuite.biomechanics.smplh import (
     load_amass,
 )
 from myosuite.physics.joint_coupling import JointCouplings, project_joint_couplings
+from myosuite.utils.mujoco_joint_utils import joint_qpos_width
 
 SMPL_TO_MODEL = np.array([[0.0, 0.0, 1.0], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0]])
 """SMPL's canonical frame (x left, y up, z forward) in a model world frame facing +x
@@ -158,7 +159,8 @@ class SMPLHMap:
         version: Bumped whenever an entry or weight changes.
         points: Target tree (root first, parents before children).
         orientations: Orientation targets.
-        calibration: Model joint values (rad) of SMPL's rest pose; other joints at 0.
+        calibration: Hinge/slide joint values (rad, m) of SMPL's rest pose; other joints
+            at 0.
         smpl_to_model: SMPL canonical axes in the calibration pose's world frame.
         feet: ``(left, right)`` model bodies whose collision geoms are the soles.
         contact_vertices: ``(left, right)`` SMPL+H vertices of the foot contacts.
@@ -373,7 +375,11 @@ def calibrate(model: mujoco.MjModel, smap: SMPLHMap, template: SMPLH) -> Calibra
     d = mujoco.MjData(m)
     q = m.qpos0.copy()
     for name, v in smap.calibration.items():
-        q[m.jnt_qposadr[m.joint(name).id]] = v
+        j = m.joint(name).id
+        # A ball or free joint would only take the value as its first coordinate.
+        if joint_qpos_width(m, j) != 1:
+            raise ValueError(f"Calibration joint {name!r} is not a hinge/slide joint.")
+        q[m.jnt_qposadr[j]] = v
     project_joint_couplings(JointCouplings.from_model(m), q)
     d.qpos[:] = q
     mujoco.mj_kinematics(m, d)

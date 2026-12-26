@@ -56,8 +56,8 @@ jobs:
       UV_NO_SYNC: "true"
     strategy:
       fail-fast: false
-      # PRs into dev run Ubuntu 3.11 only; macOS, Windows and Python 3.13 / 3.15 run
-      # after the merge (push to dev), on release PRs into main and nightly. CI
+      # PRs into dev and pushes to dev run Ubuntu 3.11 only; macOS, Windows and Python
+      # 3.13 / 3.15 run on release PRs into main, pushes to main and manual runs. CI
       # starts at 3.11, the recommended default (3.10 stays installable but is not
       # tested); 3.13 tests the NumPy 2.5+ (>=3.12) wheel line together with mjlab
       # (<3.14); 3.15 (ONNX-free native CPU path) covers the newest Python. Both run
@@ -66,7 +66,7 @@ jobs:
       matrix:
         # On Linux 3.11 and 3.13 (the mjlab lines) the suite runs as two parallel jobs: `mjlab` (tests marked
         # by conftest.py as using mjlab / MuJoCo Warp) and `cpu` (everything else).
-        include: ${{ fromJSON(github.event_name == 'pull_request' && github.base_ref == 'dev' && '[{"os":"ubuntu-latest","python-version":"3.11","group":"cpu"},{"os":"ubuntu-latest","python-version":"3.11","group":"mjlab"}]' || '[{"os":"ubuntu-latest","python-version":"3.11","group":"cpu"},{"os":"ubuntu-latest","python-version":"3.11","group":"mjlab"},{"os":"macos-latest","python-version":"3.11","group":"all"},{"os":"windows-latest","python-version":"3.11","group":"all"},{"os":"ubuntu-latest","python-version":"3.13","group":"cpu"},{"os":"ubuntu-latest","python-version":"3.13","group":"mjlab"},{"os":"ubuntu-latest","python-version":"3.15","group":"all"}]') }}
+        include: ${{ fromJSON((github.base_ref == 'dev' || (github.event_name == 'push' && github.ref == 'refs/heads/dev')) && '[{"os":"ubuntu-latest","python-version":"3.11","group":"cpu"},{"os":"ubuntu-latest","python-version":"3.11","group":"mjlab"}]' || '[{"os":"ubuntu-latest","python-version":"3.11","group":"cpu"},{"os":"ubuntu-latest","python-version":"3.11","group":"mjlab"},{"os":"macos-latest","python-version":"3.11","group":"all"},{"os":"windows-latest","python-version":"3.11","group":"all"},{"os":"ubuntu-latest","python-version":"3.13","group":"cpu"},{"os":"ubuntu-latest","python-version":"3.13","group":"mjlab"},{"os":"ubuntu-latest","python-version":"3.15","group":"all"}]') }}
 
     steps:
       - name: Set environment variable for macOS
@@ -291,3 +291,31 @@ jobs:
             myosuite/tests/test_reset_reproducibility.py::test_same_instance_reset_is_reproducible \
             myosuite/tests/test_reset_reproducibility.py::test_fresh_instances_ignore_global_rng \
             -k 'myoChallengeBaodingP2-v1 or myoChallengeRelocateP1-v0 or myoHandReorient8-v0 or myoLegRoughTerrainWalk-v0'
+
+  mujoco-4:
+    name: CPU tests on MuJoCo 4.2
+    # Like the other platforms: after a merge, on release PRs and on manual runs.
+    if: github.base_ref != 'dev' && (github.event_name != 'pull_request' || github.event.pull_request.draft == false)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      MUJOCO_GL: egl
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - uses: astral-sh/setup-uv@v4
+      # The override replaces MyoSuite's mujoco<4. No [mjlab]: its releases pin MuJoCo 3.
+      - name: Install
+        run: |
+          sudo apt-get -o Acquire::Retries=3 update -y -qq
+          sudo apt-get -o Acquire::Retries=3 install -y libgl1 libegl1
+          uv venv --python 3.11
+          echo "mujoco==4.2.0" > mujoco4.txt
+          uv pip install --override mujoco4.txt -e ".[rl]" pytest pytest-benchmark ffmpeg torch ipython usd-core onnx \
+            "onnxscript>=0.5.4" "rsl-rl-lib==5.4.2" "musclemimic_models==1.0.6"
+          uv pip list
+          uv run --no-sync python -c "import mujoco; assert mujoco.__version__ == '4.2.0', mujoco.__version__"
+      - name: Pytest
+        run: uv run --no-sync python -m pytest -o addopts= myosuite/tests -v -m "not slow and not mjlab"

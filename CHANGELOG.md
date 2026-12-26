@@ -59,6 +59,12 @@ Changes since **v3.1.0** (2026-11-11).
 * **Standalone distributional Soft Actor-Critic trainer (`training/sac`):** the `myosuite-sac` package outside `myosuite/`, built on `training/common`, combines twin continuous Gaussian distributional Huber critics and Dimension-wise Entropy Modulation (adapted from FastDSAC, MIT) with hyperspherical bottleneck normalization and truncated-Zeta temporal action-noise persistence (adapted from FlashSAC, MIT). The vector env (CPU and `mjlab>=1.6`), `n`-step replay buffer, evaluation, ONNX checkpoint export and PPO reference arm come from the shared `training/common` package.
 * **Computed muscle control** (`myosuite.biomechanics.computed_muscle_control`): `computed_muscle_control(model, qpos, qvel, qacc, dt)` (or `ComputedMuscleControl.reset` and `.step` per control step) finds the excitations that make a forward simulation track a motion (Thelen, Anderson & Delp 2003) with `StaticOptimizer` and its per-frame `min_activation`. Every step bounds each actuator by the activations its dynamics can reach, takes velocity-dependent forces (force-velocity, joint damping) at the velocity that delivers the desired acceleration over MuJoCo's Euler steps, inverts MuJoCo's own activation dynamics exactly (any `dyntype`, `tausmooth` included) and applies the reserves and residuals, as OpenSim does. For standing and walking the simulation has no contacts and the estimated ground reactions (`contact_forces=True`) are applied, as OpenSim applies measured ones. A 37-degree motion that the 2-dof elbow's muscles produced in simulation is tracked within 0.03 deg at 500 Hz control and 0.25 deg at 100 Hz; myoArm reaches at 100 Hz within 2.4 deg (RMS 0.19 deg); MyoLeg stands on its estimated ground reactions within 0.1 mm; retargeted KIT walks on MyoFullBody (354 muscles, 100 Hz, about 25 ms per step) within 1.5 mm at the root and 0.27 deg RMS at the joints (6-8 deg max), with the residuals that static optimization of the same clips already needs ([#644]).
 * **Inverse kinematics and marker retargeting:** `myosuite.physics.inverse_kinematics.solve_ik(model, targets)` (implemented in `myosuite.biomechanics.inverse_kinematics`) returns the `qpos` that places one or more sites at target positions and/or `wxyz` orientations on any `MjModel`. It iterates the differential IK of [mink](https://github.com/kevinzakka/mink), now a core dependency: each step is a quadratic program on MuJoCo's analytic Jacobians, applied with `mj_integratePos` (ball and free joints included). Hinge and slide joints stay within `jnt_range` and equality-coupled joints stay tied; a joint that follows another through a joint equality is set by its coupling, not its range, since MyoLeg's knee couplings leave their followers' ranges. `joints=` restricts which joints move, and unreachable targets raise `IKError` (`strict=False` returns the closest pose). It replaces `qpos_from_site_pose`, which still works but emits a `DeprecationWarning`. `myosuite.core.retargeting.retarget(model, markers)` fits a `.trc` or `.c3d` file (`.c3d` needs the new `capture` extra, `ezc3d`) or marker arrays frame by frame and returns a `MotionClip`; its new `metadata` field holds the per-frame marker error and sole height. Markers named like sites need no map, NaN samples are skipped, and a free-root clip is shifted so its sole touches the ground. Tutorial 3.2 uses `solve_ik` and shows mink's realtime IK, using mink's `daqp` QP backend alongside the MyoChallenge 2025 IK demos. New tutorial 3.7 retargets a two-link arm.
+* **DAQP as a second solver for static optimization:** `StaticOptimizationConfig(solver="daqp")`. Both solvers solve
+  the same problem, and PIQP stays the default. DAQP finds the exact optimum. It is faster on arm, hand and leg models
+  and on smooth motions; on the torso and the full body, PIQP is faster for unrelated or heavily loaded frames.
+  `max_iter=None`, the new default, is each solver's own limit (PIQP: 250). `daqp` was already installed with `mink`
+  and is imported only when it is selected; MyoSuite now requires 0.10 or later, because older versions could return
+  wrong solutions after the first solve.
 * **Subject body scaling (`make_env(scales=...)` and `scale_model`, with the rules of `myo_sim`):** `myosuite.core.body_scaling.scale_spec` and `scale_model(spec, scales, *, total_mass=None)` delegate OpenSim Scale Tool geometry, muscle-length, and mass scaling to `myo_sim.scaling` (`MyoHub/myo_sim#149`), accepting body factors, OpenSim ScaleSet / `.osim` files, or per-body point correspondences. `make_env("myoLegWalk-v0", scales=..., total_mass=...)` (or `EnvConfig.task_kwargs`) builds the identical subject model on the CPU and on mjlab; other tasks raise an error. One factor for the whole body is the supported use; different factors per segment or axis are experimental. `write_manifest` records `scales`, `total_mass`, deployment model provenance, and a path-free model digest; `check_contract` compares them (`strict=True` rejects checkpoints for another body). Skin influences (`myosuite.viz.skin`, `skin_glb`) support segment-local anisotropic scaling ([#166], [#525]).
 * **Measured ground forces as generalized forces ([#1009]).** `myosuite.biomechanics.opensim_grf.opensim_grf_to_qfrc`
   turns the force plates of an OpenSim `ExternalLoads` file into `qfrc` along a motion, and `normalize_opensim_motion`
@@ -88,6 +94,15 @@ Changes since **v3.1.0** (2026-11-11).
 
 ### Changed
 
+* **Static optimization solves each frame with PIQP instead of OSQP.** `piqp` (interior point, BSD-2-Clause) is a new
+  core dependency. The optimization problem is unchanged. On a recorded walk a frame takes 5.5 ms instead of 57 ms on
+  the full body (354 muscles) and 1.2 ms instead of 8.9 ms on myoLeg; `computed_muscle_control` and
+  `static_optimization_bands` gain with it. On that walk the activations are within 4e-5 of the exact optimum (OSQP:
+  1.5e-4), and a frame no longer depends on the frames solved before it. Frames that OSQP left unsolved or `solved
+  inaccurate` now converge, so `static_optimization_bands` no longer stops on them. The defaults of
+  `StaticOptimizationConfig` follow the new solver: `tolerance` 1e-12 (was 1e-7) and `max_iter` 250 (was 20000).
+  Warnings and errors for unsolved frames name PIQP. `pip install myosuite` no longer
+  installs `osqp`; tutorial 3.3 still uses it and needs `pip install osqp`.
 * **MuJoCo 3.11 or newer is required ([#928]).** Before 3.11, reading a tendon wrap's `target` or `sidesite` on a copied
   `MjSpec` crashed the interpreter (google-deepmind/mujoco#3406), and every recipe spec is a copy by the time its
   `edit_fn` runs. The `mjlab` extra requires mjlab 1.6, since 1.4 and 1.5 pin MuJoCo 3.8 and 3.10. `uv.lock` moves
@@ -111,6 +126,8 @@ Changes since **v3.1.0** (2026-11-11).
 
 ### Fixed
 
+* Landmark maps raise `ValueError` if their calibration or a posture prior gives a ball or free joint a single value.
+  A calibrated ball joint silently kept its rest orientation, and a prior of 0 turned it by 180 degrees ([#1034]).
 * **`myoMimic-v0`: `reset(seed=...)` fully determines the episode again.** The env adapts its start
   distribution across episodes (return-based start bins, 30 % of the starts before recent failures), so a
   used env's seeded reset started elsewhere than a fresh env's. A seeded reset now forgets those statistics
@@ -119,6 +136,9 @@ Changes since **v3.1.0** (2026-11-11).
   `reset(seed=...)` now draw their starts as a fresh env would ([#1000]).
 * **Landmark IK and clip validation respect the limits of ball joints ([#1022]).** Rotations outside a ball joint's range
   were accepted.
+* `LandmarkIK` has the exact gradient for orientation targets with an `axis_weight`. The rescaled axis turns with its
+  body, which the Jacobian ignored, so near the optimum the solver rejected step after step. With 1 to 3 cm of landmark
+  noise, full-body SMPL-H fits need about half the iterations; poses change by at most 1.3e-3 rad.
 * The ChaseTag teacher's clip check and SuperMimic's task-contract check no longer reject a myo_sim patch release with an unchanged body. Clips carrying a kinematic fingerprint load when it matches, and SuperMimic checkpoints store the physical digest of the compiled body and ignore `model_version` only when it matches; checkpoints saved before keep the exact-version check. Clips that carry a fingerprint now also fail when it differs from the installed body under the same version ([#974]). SuperMimic checkpoints from 3.1.0 have no such digest and were trained with myo_sim 0.2.5, so loading them now needs `accept_contract_mismatch`.
 * **The walk tasks observe and reward the velocity of the centre of mass.** `myoLegWalk-v0`, the rough, hilly and stairs
   walks and their `myoSarc`/`myoFati` variants computed `com_vel` as the mass-weighted mean of the linear part of
@@ -371,7 +391,7 @@ Changes since **v3.1.0** (2026-11-11).
   reset started its first episode from un-reset data; an unknown name was accepted and ignored. No registered id
   sets either; callables that edit the spec work as before.
 * Uncertainty bands now reject failed/nonfinite nominal and sampled solves instead of
-  including them in quantiles. OSQP statuses, iterations and residuals are retained;
+  including them in quantiles. Solver statuses, iterations and residuals are retained;
   accepting `solved inaccurate` requires `UncertaintyConfig(allow_inaccurate=True)`.
 * Uncertainty analysis no longer copies each private sampled model twice. Public
   static-optimization calls continue to leave the caller's model unchanged.
@@ -432,13 +452,13 @@ Changes since **v3.1.0** (2026-11-11).
   the knee translations left their range by up to 121 ranges and every knee-crossing muscle changed length
   together: `bfsh_r` was grouped with `bflh_r`, `semimem_r` and `grac_r`, `sart_r` with `tfl_r`. Groups of models
   with joint couplings change; DynSyn checkpoints keep the groups they recorded.
-* **Static optimization flags the frames OSQP did not solve.** `StaticOptimizer.solve` and `static_optimization`
+* **Static optimization flags unsolved frames.** `StaticOptimizer.solve` and `static_optimization`
   stored OSQP's status but returned frames that stopped at `max_iter` (or with any other status than `"solved"`) as
   ordinary results, without a warning: with `max_iter=1` every frame of a myoArm clip came back unconverged, with
   activations up to 0.7 off the solved ones. `StaticOptimizationConfig.on_failure` now decides: `"warn"` (default)
   keeps the solution and warns (`StaticOptimizationWarning`), once per clip with the number of failed frames and
   their statuses; `"raise"` raises `StaticOptimizationError` naming the frame; `"nan"` returns NaN activations and
-  forces for those frames. Converged results are unchanged.
+  forces for those frames.
 * **`ChaseTagSteeredPair` teacher sees its previous action.** The 354 muscle-excitation entries of the `mm-10m-2`
   teacher's observation read the shadow body's `ctrl`, which was never written, so they were always 0. In training
   they hold the previous action. `SteeredTeacher.action` now keeps the raw action (`[-1, 1]`) in the shadow's `ctrl`
@@ -517,9 +537,13 @@ Changes since **v3.1.0** (2026-11-11).
 
 ### Dependencies
 
+* **Experimental: the CPU backend runs on MuJoCo 4.0 to 4.2 ([#972]).** MuJoCo 3 stays the default; MuJoCo 4 needs an
+  override (Python 3.11 or newer, see the install guide). mjlab on MuJoCo 4.2 works with a pinned development commit.
+  Several envs do not replay their MuJoCo 3 trajectories on MuJoCo 4, because some muscle paths and contacts differ; see
+  *Compatibility notes for MuJoCo 4* in `docs/baseline_checkpoints.md`.
 * **`myo-sim` 0.3.0 (was 0.2.5).** Body masses and muscle parameters are unchanged, and the CPU envs give the same
   observations up to rounding, so published checkpoints and parity baselines stay valid. Default classes of left arms and
-  hands now end in `_l`; code that selects left-side elements by class needs the new names. MuJoCo stays below 4. See
+  hands now end in `_l`; code that selects left-side elements by class needs the new names. See
   *Compatibility notes for 3.2.0* in `docs/baseline_checkpoints.md`.
 * Support `gymnasium>=1.0,<2` (CI resolves gymnasium 1.4) and NumPy 2.5 with Python 3.13 CI coverage ([#904]).
 * Cap `torch<2.16` in the `mjlab` extra: 2.16 removes `torch.jit.script`, which mjlab 1.6.1 uses ([#1096]).
@@ -588,6 +612,7 @@ Changes since **v3.1.0** (2026-11-11).
 [#950]: https://github.com/MyoHub/myosuite/pull/950
 [#951]: https://github.com/MyoHub/myosuite/pull/951
 [#963]: https://github.com/MyoHub/myosuite/pull/963
+[#972]: https://github.com/MyoHub/myosuite/pull/972
 [#974]: https://github.com/MyoHub/myosuite/pull/974
 [#981]: https://github.com/MyoHub/myosuite/pull/981
 [#1000]: https://github.com/MyoHub/myosuite/pull/1000
@@ -596,6 +621,7 @@ Changes since **v3.1.0** (2026-11-11).
 [#1012]: https://github.com/MyoHub/myosuite/pull/1012
 [#1022]: https://github.com/MyoHub/myosuite/pull/1022
 [#1024]: https://github.com/MyoHub/myosuite/pull/1024
+[#1034]: https://github.com/MyoHub/myosuite/pull/1034
 [#1039]: https://github.com/MyoHub/myosuite/pull/1039
 [#1042]: https://github.com/MyoHub/myosuite/pull/1042
 [#1079]: https://github.com/MyoHub/myosuite/pull/1079

@@ -166,11 +166,17 @@ def _builder_on_sim_arrays(setup: dict[str, Any], frames: np.ndarray) -> np.ndar
     """CPU ``FullbodyObsAdapter`` fed mjlab's own post-step arrays (same inputs)."""
     from types import SimpleNamespace
 
+    from myosuite.physics.quat_math_torch import frame_xmat
+
     sim = setup["env"].sim.data
+    fields = {
+        f: frame_xmat(sim, "site") if f == "site_xmat" else getattr(sim, f)
+        for f in _SIM_FIELDS
+    }
     return np.stack(
         [
             setup["adapter"].build(
-                SimpleNamespace(**{f: getattr(sim, f)[e].numpy() for f in _SIM_FIELDS}),
+                SimpleNamespace(**{f: v[e].numpy() for f, v in fields.items()}),
                 int(frame),
             )
             for e, frame in enumerate(frames)
