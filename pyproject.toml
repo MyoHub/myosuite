@@ -35,10 +35,10 @@ dependencies = [
     "numpy",
     "scipy",
     "pandas",
-    "osqp",
     "piqp>=0.8",
     # Also installed by mink. Before 0.10, solves after the first one could be wrong.
     "daqp>=0.10",
+    # MuJoCo 4 (4.0-4.2) is experimental and needs an override; see docs/source/install.rst.
     # 3.11 fixes a crash when reading tendon wrap targets on copied specs
     # (google-deepmind/mujoco#3406); every recipe spec is a copy.
     "mujoco>=3.11,<4",
@@ -233,6 +233,7 @@ markers = [
     "tier3: Performance, tutorials, and legacy integration tests.",
     "slow: Slow-running tests (benchmarks, long rollouts, or heavy external deps).",
     "legacy: Tests that exercise deprecated BaseV0/env_base paths or legacy-style APIs.",
+    "mujoco3_reference: Frozen MuJoCo 3 reference results; skipped on MuJoCo 4 (docs/baseline_checkpoints.md, 'Baselines on MuJoCo 4').",
     "mjlab: Tests in modules that use mjlab / MuJoCo Warp (set by conftest.py; CI runs them in their own job).",
 ]
 # A test module with no explicit `pytestmark = pytest.mark.tierN` is defaulted to

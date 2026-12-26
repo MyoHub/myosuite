@@ -42,7 +42,7 @@ simple to advanced; extra files of notebook `X.Y` live in `files/X.Y/`.
 | **3 — Analysis** | | |
 | 3.1 | [Analyse Movements](./3.1_Analyse_Movements.ipynb) — kinematics and synergies | `pip install stable-baselines3 scikit-learn` |
 | 3.2 | [Inverse Kinematics](./3.2_Inverse_Kinematics.ipynb) — pose a site with `solve_ik` | — |
-| 3.3 | [Inverse Dynamics](./3.3_Inverse_Dynamics.ipynb) | `osqp` |
+| 3.3 | [Inverse Dynamics](./3.3_Inverse_Dynamics.ipynb) | `pip install osqp` |
 | 3.4 | [Computed Muscle Control](./3.4_Computed_Muscle_Control.ipynb) | — |
 | 3.5 | [Playback Mot File](./3.5_Playback_Mot_File.ipynb) — OpenSim `.mot` playback | — |
 | 3.6 | [Blender Rendering](./3.6_Blender_Rendering.ipynb) — studio renders of a rollout with volumetric muscles | `pip install usd-core`, [Blender](https://www.blender.org/download/) 4.5+ |
@@ -77,7 +77,7 @@ Headless video on Linux often needs `MUJOCO_GL=egl`; on macOS use `MUJOCO_GL=glf
 
 The models come from the `myo-sim` package, which MyoSuite pins to 0.3.0 on PyPI and installs automatically. A plain `pip install myosuite` or `pip install -e .` therefore gives the same XML assets the notebooks use; no extra install step is needed. The few MPL, YCB and furniture assets are bundled in `myosuite/envs/myo/assets/`.
 
-The `.[dev]` extra is only for development (tests and linters), not for models. Do not install a different `myo-sim` version unless you intend to retrain: the tutorials and their baseline policies are only checked with the pinned version.
+The `.[dev]` extra is only for development (tests and linters), not for models. Do not install a different `myo-sim` version unless you intend to retrain: the tutorials and their baseline policies are only checked with the pinned version. The baselines were trained on MuJoCo 3, which MyoSuite installs.
 
 ## Inverse kinematics and retargeting
 

@@ -83,7 +83,9 @@ class MjlabEnvAccessor(EnvAccessor):
 
     def site_xmat(self, site_ids: Any) -> torch.Tensor:
         """Orientations of requested sites as rotation matrices, shape ``(N, len, 3, 3)``."""
-        return self._data.site_xmat[:, site_ids]
+        from myosuite.physics.quat_math_torch import frame_xmat
+
+        return frame_xmat(self._data, "site", site_ids)
 
     def site_ang_vel(self, site_ids: Any) -> torch.Tensor:
         """Angular velocities of requested sites (their bodies'), shape ``(N, len, 3)``."""
