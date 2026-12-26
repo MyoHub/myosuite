@@ -109,9 +109,6 @@ Changes since **v3.1.0** (2026-11-11).
 
 ### Fixed
 
-* `LandmarkIK` has the exact gradient for orientation targets with an `axis_weight`. The rescaled axis turns with its
-  body, which the Jacobian ignored, so near the optimum the solver rejected step after step. With 1 to 3 cm of landmark
-  noise, full-body SMPL-H fits need about half the iterations; poses change by at most 1.3e-3 rad.
 * **`myoMimic-v0`: `reset(seed=...)` fully determines the episode again.** The env adapts its start
   distribution across episodes (return-based start bins, 30 % of the starts before recent failures), so a
   used env's seeded reset started elsewhere than a fresh env's. A seeded reset now forgets those statistics
@@ -120,6 +117,9 @@ Changes since **v3.1.0** (2026-11-11).
   `reset(seed=...)` now draw their starts as a fresh env would ([#1000]).
 * **Landmark IK and clip validation respect the limits of ball joints ([#1022]).** Rotations outside a ball joint's range
   were accepted.
+* `LandmarkIK` has the exact gradient for orientation targets with an `axis_weight`. The rescaled axis turns with its
+  body, which the Jacobian ignored, so near the optimum the solver rejected step after step. With 1 to 3 cm of landmark
+  noise, full-body SMPL-H fits need about half the iterations; poses change by at most 1.3e-3 rad.
 * The ChaseTag teacher's clip check and SuperMimic's task-contract check no longer reject a myo_sim patch release with an unchanged body. Clips carrying a kinematic fingerprint load when it matches, and SuperMimic checkpoints store the physical digest of the compiled body and ignore `model_version` only when it matches; checkpoints saved before keep the exact-version check. Clips that carry a fingerprint now also fail when it differs from the installed body under the same version ([#974]). SuperMimic checkpoints from 3.1.0 have no such digest and were trained with myo_sim 0.2.5, so loading them now needs `accept_contract_mismatch`.
 * **The walk tasks observe and reward the velocity of the centre of mass.** `myoLegWalk-v0`, the rough, hilly and stairs
   walks and their `myoSarc`/`myoFati` variants computed `com_vel` as the mass-weighted mean of the linear part of
