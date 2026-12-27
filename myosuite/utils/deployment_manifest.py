@@ -313,6 +313,19 @@ def validate_deployment_manifest(
     return mismatches
 
 
+def recorded_deployment(checkpoint: str | Path) -> dict[str, Any] | None:
+    """Return the deployment manifest of a checkpoint, or ``None`` if it has none.
+
+    The sidecar ``<checkpoint>.manifest.json`` comes before the manifest of the folder.
+    """
+    from myosuite.utils.checkpoint_manifest import read_manifest
+
+    sidecar = Path(f"{checkpoint}.manifest.json")
+    if sidecar.is_file():
+        return json.loads(sidecar.read_text(encoding="utf-8"))
+    return (read_manifest(Path(checkpoint).parent) or {}).get("deployment")
+
+
 def validate_policy_manifest(
     checkpoint: str | Path,
     env: Any,
@@ -328,15 +341,8 @@ def validate_policy_manifest(
     motion references supply ``current`` from the actual configured deployment;
     otherwise recorded references cannot be verified and are rejected.
     """
-    from myosuite.utils.checkpoint_manifest import read_manifest
-
     checkpoint = Path(checkpoint)
-    sidecar = Path(str(checkpoint) + ".manifest.json")
-    if sidecar.is_file():
-        manifest = json.loads(sidecar.read_text(encoding="utf-8"))
-    else:
-        folder_manifest = read_manifest(checkpoint.parent)
-        manifest = (folder_manifest or {}).get("deployment")
+    manifest = recorded_deployment(checkpoint)
     if manifest is None:
         return []
     missing = []
