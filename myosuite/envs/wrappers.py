@@ -240,12 +240,11 @@ class DictObservationWrapper(
 class PerturbationWrapper(_ForwardPublicAttributes, RecordConstructorArgs, gym.Wrapper):
     """Apply scheduled external forces/torques to named bodies at runtime.
 
-    Enables perturbation-response experiments — reactive balance, motor
-    adaptation, and neuroscience lesion studies — without modifying env
-    source code.  Perturbations are injected into MuJoCo's
-    ``data.xfrc_applied`` before each control step.  Every step the wrapper
-    rewrites the rows of the bodies it perturbs as the sum of the active
-    perturbations (zero once none is active).
+    Enables perturbation-response experiments, such as reactive balance and
+    motor adaptation, without modifying env source code.  Perturbations are
+    injected into MuJoCo's ``data.xfrc_applied`` before each control step.
+    Every step the wrapper rewrites the rows of the bodies it perturbs as the
+    sum of the active perturbations (zero once none is active).
 
     A perturbation is a dict with the following keys:
 
@@ -273,9 +272,6 @@ class PerturbationWrapper(_ForwardPublicAttributes, RecordConstructorArgs, gym.W
         for _ in range(200):
             obs, r, term, trunc, info = env.step(env.action_space.sample())
 
-        # Selective muscle "lesion": zero a muscle by disabling its output
-        # (set via xfrc_applied; full muscle disable requires env modification).
-
     Args:
         env: A MyoGymnasiumEnv instance.
     """
@@ -294,10 +290,15 @@ class PerturbationWrapper(_ForwardPublicAttributes, RecordConstructorArgs, gym.W
         Args:
             perturbation: Dict with keys ``body``, ``force`` (optional),
                 ``torque`` (optional), ``start``, ``end`` (optional, default -1).
+
+        Raises:
+            KeyError: If the model has no body of that name.
         """
+        body = str(perturbation["body"])
+        self.unwrapped.model.body(body)  # raises for an unknown name
         self._perturbations.append(
             {
-                "body": str(perturbation["body"]),
+                "body": body,
                 "force": np.asarray(
                     perturbation.get("force", [0.0, 0.0, 0.0]), dtype=np.float64
                 ),
@@ -330,8 +331,6 @@ class PerturbationWrapper(_ForwardPublicAttributes, RecordConstructorArgs, gym.W
         model = getattr(env, "model", None)
 
         if data is not None and model is not None:
-            import mujoco
-
             # Rebuild the rows from scratch: perturbations on one body add up,
             # and one closing window does not cancel the others.
             for body_id in self._touched_bodies:
@@ -343,9 +342,7 @@ class PerturbationWrapper(_ForwardPublicAttributes, RecordConstructorArgs, gym.W
                 )
                 if not active:
                     continue
-                body_id = mujoco.mj_name2id(model, mujoco.mjtObj.mjOBJ_BODY, p["body"])
-                if body_id < 0:
-                    continue
+                body_id = model.body(p["body"]).id
                 data.xfrc_applied[body_id, :3] += p["force"]
                 data.xfrc_applied[body_id, 3:] += p["torque"]
                 self._touched_bodies.add(body_id)
