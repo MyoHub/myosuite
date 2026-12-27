@@ -13,9 +13,11 @@ real-mjlab test is skipped when mjlab is not installed.
 
 from __future__ import annotations
 
+import importlib.util
 import tempfile
 import types
 import unittest
+from unittest import mock
 
 import numpy as np
 import pytest
@@ -488,9 +490,8 @@ class TestRegisterMimicMjlabTasksWithSar(unittest.TestCase):
                 sar_dir="/nonexistent/path",
             )
 
-    def test_valid_sar_dir_does_not_raise(self) -> None:
-        """With a real SAR dir, registration proceeds without error even
-        when musclemimic_models is absent (silently skips registration)."""
+    def _register(self) -> list[str]:
+        """Register with a model of ``N_MUSCLES`` muscles; return the task ids."""
         from myosuite.envs.myo.backends.mjlab.mimic_mjlab_env import (
             register_mimic_mjlab_tasks_with_sar,
         )
@@ -499,33 +500,34 @@ class TestRegisterMimicMjlabTasksWithSar(unittest.TestCase):
             save_synergy_model,
         )
 
-        rng = np.random.default_rng(7)
-        acts = rng.random((200, N_MUSCLES)).astype(np.float32)
-        model = extract_synergies(acts, n_synergies=N_SYN)
-
+        acts = np.random.default_rng(7).random((200, N_MUSCLES)).astype(np.float32)
+        registered: list[str] = []
         with tempfile.TemporaryDirectory() as tmp:
-            save_synergy_model(model, tmp)
-            registered: list[str] = []
+            save_synergy_model(extract_synergies(acts, n_synergies=N_SYN), tmp)
+            register_mimic_mjlab_tasks_with_sar(
+                register_mjlab_task=lambda **task: registered.append(task["task_id"]),
+                rl_cfg_fn=lambda: None,
+                sar_dir=tmp,
+            )
+        return registered
 
-            def _reg(**kwargs: object) -> None:
-                registered.append(str(kwargs.get("task_id", "")))
+    @unittest.skipUnless(
+        importlib.util.find_spec("musclemimic_models"), "needs musclemimic_models"
+    )
+    def test_model_that_fits_no_body_raises(self) -> None:
+        """The muscle-count error was logged at DEBUG and nothing was registered."""
+        with self.assertRaisesRegex(ValueError, f"{N_MUSCLES} muscles"):
+            self._register()
 
-            # Should not raise regardless of musclemimic_models availability.
-            try:
-                register_mimic_mjlab_tasks_with_sar(
-                    register_mjlab_task=_reg,
-                    rl_cfg_fn=lambda: None,
-                    sar_dir=tmp,
-                )
-            except Exception as exc:
-                # Only fail if the exception is NOT about missing musclemimic_models / mjlab.
-                msg = str(exc).lower()
-                if (
-                    "musclemimic_models" not in msg
-                    and "mjlab" not in msg
-                    and "no module" not in msg
-                ):
-                    raise
+    def test_nothing_is_registered_without_musclemimic_models(self) -> None:
+        find_spec = importlib.util.find_spec
+        with mock.patch(
+            "importlib.util.find_spec",
+            lambda name, *args: (
+                None if name == "musclemimic_models" else find_spec(name, *args)
+            ),
+        ):
+            self.assertEqual(self._register(), [])
 
 
 if __name__ == "__main__":
