@@ -35,7 +35,8 @@ def normalize_opensim_motion(
         knee-flexion sign map empty for Rajagopal ``walker_knee`` paths or
         :data:`GAIT2392_SIGNS` otherwise. Plain labels do not show which knee was used:
         for a Rajagopal file with plain labels, or a motion that was normalized before,
-        use ``signs={}`` instead of the returned map.
+        use ``signs={}`` instead of the returned map. The arms of a Rajagopal file also
+        need :data:`~myosuite.biomechanics.opensim_motion.RAJAGOPAL2016_OFFSETS`.
     """
     keep_cols: list[int] = []
     clean_labels: list[str] = []
