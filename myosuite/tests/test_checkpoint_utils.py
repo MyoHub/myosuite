@@ -14,6 +14,7 @@ import numpy as np
 import pytest
 
 from myosuite.tests.support.sb3_models import raw_observations, vec_normalized_model
+from myosuite.utils.checkpoint_manifest import write_manifest
 from myosuite.utils.checkpoint_utils import (
     default_roots,
     find_checkpoint,
@@ -216,6 +217,34 @@ def test_find_checkpoint_falls_back_to_the_hf_baseline(
     found = find_checkpoint("myoElbowPose1D6MRandom-v0", roots=(tmp_path,))
 
     assert found == hf_dir / "model_200.pt"
+
+
+@pytest.mark.tier2
+@pytest.mark.parametrize(
+    "folder",
+    ["logs/rsl_rl/myo_leg_walk/run", "baselines/checkpoints/myoLegWalk-v0", "hf"],
+)
+def test_find_checkpoint_warns_about_the_policy_of_a_scaled_subject(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, folder: str
+) -> None:
+    """A local run, a local baseline and a download are compared with the env's body."""
+    monkeypatch.setattr(
+        "myosuite.utils.checkpoint_utils.mjlab_experiment",
+        lambda _env_id: "myo_leg_walk",
+    )
+    monkeypatch.setattr(
+        "myosuite.core.hf_io.download_baseline_checkpoint",
+        lambda _env_id: tmp_path / "hf",
+    )
+    run = tmp_path / folder
+    run.mkdir(parents=True)
+    (run / "model_100.pt").write_bytes(b"")
+    write_manifest(run, "myoLegWalk-v0", scales={"femur_r": 1.08})
+
+    with pytest.warns(UserWarning, match="built for the nominal body"):
+        found = find_checkpoint("myoLegWalk-v0", roots=(tmp_path,))
+
+    assert found == run / "model_100.pt"
 
 
 def test_find_checkpoint_falls_back_to_sb3_zip_when_no_hf_baseline(
