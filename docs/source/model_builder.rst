@@ -202,7 +202,7 @@ The following names are recognised out of the box:
    * - ``"osl"``
      - —
      - —
-     - Leg + Osseointegrated Prosthetic Limb (OSL) add-on
+     - Leg + Open Source Leg (OSL) prosthesis
    * - ``"torso"``
      - 18
      - 210
@@ -693,6 +693,45 @@ Pathological conditions
                       geom_size=[0.022, 0, 0], rgba=[0.8, 0.6, 0.4, 1.0])
        .build()
    )
+
+
+Joint actuators in place of muscles
+-----------------------------------
+
+A body without muscles helps to test a task before the harder muscle control. The example takes the torso with both
+arms and hands from ``myo_sim`` and gives each independent joint a position actuator:
+
+.. code-block:: python
+
+   import mujoco
+   import myo_sim
+   from myo_sim.physics import strip_muscles_for_joint_torque_sim
+   from myosuite.core.model_builder import ModelBuilder
+
+   TORSO = {"flex_extension", "lat_bending", "axial_rotation"}
+
+   def use_joint_actuators(spec: mujoco.MjSpec) -> mujoco.MjSpec:
+       """Replace the muscles by one position actuator per independent joint."""
+       spec = strip_muscles_for_joint_torque_sim(spec)
+       for motor in spec.actuators:
+           kp = 1000 if motor.target in TORSO else 20  # N·m/rad
+           motor.set_to_position(kp=kp, dampratio=1, inheritrange=True)
+       return spec
+
+   model, spec = (
+       ModelBuilder.from_spec(myo_sim.load_spec("myotorso_arms"))
+       .apply_transform(use_joint_actuators)
+       .build()
+   )
+   data = mujoco.MjData(model)
+
+``data.ctrl`` holds one target angle in radians for each of the 57 actuators, within the range of the joint. The
+actuators are called ``tau_<joint>``. The other joints follow through the joint equality constraints of the model, so
+they get no actuator. Without the ``set_to_position`` line, the actuators are torque motors.
+
+With these gains, the model holds its start pose against gravity within 3.5°. The torso needs the high gain: with 20 it
+folds forward by 75°. Tune the gains for your task. The actuators have no force limit, so their torques can exceed
+those of the muscles.
 
 
 Caching
