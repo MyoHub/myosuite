@@ -348,24 +348,50 @@ take which features.
 Evaluating Muscle Effort
 ------------------------
 
-Once you have recorded rollouts or solved muscle trajectories, :mod:`myosuite.biomechanics`
-provides pure NumPy/SciPy analysis tools.
-
-**Muscle effort, co-contraction, and saturation** (:mod:`myosuite.biomechanics.effort`):
+:mod:`myosuite.biomechanics.effort` measures the effort, co-contraction and saturation of the muscles in a recorded
+rollout. Copy the muscle states after each step:
 
 .. code-block:: python
 
+   import numpy as np
+   from myo_sim.physics import dense_actuator_moment
+
+   from myosuite import make_env
    from myosuite.biomechanics.effort import (
        cocontraction_index,
        muscle_saturation,
+       muscle_saturation_bounds,
        squared_activation,
        wasted_torque,
    )
 
-   effort = squared_activation(activations)          # mean squared activation
-   cci = cocontraction_index(moment_arms, forces)    # antagonist co-contraction per DoF
-   wasted = wasted_torque(moment_arms, forces)       # cancelled joint torque (N·m)
-   sat = muscle_saturation(actions)                  # fraction of commands near bounds
+   env = make_env('myoElbowPose1D6MRandom-v0')
+   env.reset(seed=0)
+   env.action_space.seed(0)
+   model, data = env.unwrapped.model, env.unwrapped.data
+
+   actions, activations, forces, moment_arms = [], [], [], []
+   for _ in range(100):
+       actions.append(env.action_space.sample())
+       env.step(actions[-1])
+       activations.append(data.act.copy())
+       forces.append(data.actuator_force.copy())  # N
+       moment_arms.append(dense_actuator_moment(model, data))  # m, one row per actuator (here all muscles)
+   env.close()
+
+   effort = squared_activation(np.array(activations))  # mean over time of the summed squares
+   cci = cocontraction_index(np.array(moment_arms), np.array(forces))  # antagonist share per DoF
+   wasted = wasted_torque(np.array(moment_arms), np.array(forces))  # cancelled torque per step (N·m)
+   bounds = muscle_saturation_bounds(sigmoid=True, clip=(-1.0, 1.0))  # the env's map from action to excitation
+   saturation = muscle_saturation(np.array(actions), bounds)  # share of saturated commands
+
+A command is saturated if its excitation is within 0.05 of 0 or 1, or if the env clips the action. This env clips actions
+to [-1, 1] and maps them to excitations with a sigmoid. Without ``bounds``, ``muscle_saturation`` reads its input as
+excitations between 0 and 1. Use it that way for the leg walks such as ``myoLegWalk-v0``, whose actions are the
+excitations.
+
+MyoSuite has no metabolic rate model. `Discussion 1032 <https://github.com/MyoHub/myosuite/discussions/1032>`__ lists the
+muscle states that such a model needs.
 
 See :doc:`api/biomechanics` for the full API reference across all modules.
 
