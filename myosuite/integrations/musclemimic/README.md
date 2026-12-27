@@ -241,7 +241,7 @@ uv run myosuite-musclemimic-fullbody-eval --backend mjlab \
 
 # Trained checkpoint (local file)
 uv run myosuite-musclemimic-fullbody-eval --backend mjlab \
-  --motion_path KIT/314/walking_medium09_poses --checkpoint path/to/ckpt.pt
+  --motion_path KIT/314/walking_medium09_poses --checkpoint-file path/to/ckpt.pt
 
 # Trained checkpoint from Weights & Biases
 uv run myosuite-musclemimic-fullbody-eval --backend mjlab \
