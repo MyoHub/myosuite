@@ -40,61 +40,33 @@ and two position actuators for pelvis translation in the x,y plane.
 Observation Space
 ^^^^^^^^^^^^^^^^^^^^^^^^^
 
+The observation vector has 417 entries, in this order:
 
-.. temporary change backup
-.. +-----------------------------------------+-----------------------------+-----------------+
-.. | **Description**                         |      **Component**          |   **Count**     |
-.. +-----------------------------------------+-----------------------------+-----------------+
-.. | Pelvis Position                         | pelvis_pos                  |  (3)            |
-.. +-----------------------------------------+-----------------------------+-----------------+
-.. | Joint Positions                         | body_qpos                   |  (58)           |
-.. +-----------------------------------------+-----------------------------+-----------------+
-.. | Joint Velocities                        | body_vel                    |  (58)           |
-.. +-----------------------------------------+-----------------------------+-----------------+
-.. | Ball Position                           | ball_pos                    |  (3)            |
-.. +-----------------------------------------+-----------------------------+-----------------+
-.. | Ball Velocity                           | ball_vel                    |  (3)            |
-.. +-----------------------------------------+-----------------------------+-----------------+
-.. | Paddle Position                         | paddle_pos                  |  (3)            |
-.. +-----------------------------------------+-----------------------------+-----------------+
-.. | Paddle Velocity                         | paddle_vel                  |  (3)            |
-.. +-----------------------------------------+-----------------------------+-----------------+
-.. | Paddle Orientation                      | paddle_ori                  |  (4)            |
-.. +-----------------------------------------+-----------------------------+-----------------+
-.. | Paddle Reaching Error                   | reach_err                   |  (3)            |
-.. +-----------------------------------------+-----------------------------+-----------------+
-.. | Muscle Activations                      | muscle_activations          |  (273)          |
-.. +-----------------------------------------+-----------------------------+-----------------+
-.. | Touching Information                    | touching_info               |  (6)            |
-.. +-----------------------------------------+-----------------------------+-----------------+
-
-
-
-+-----------------------------------+--------------------+-----------+
-| **Description**                   | **Component**      | **Count** |
-+-----------------------------------+--------------------+-----------+
-| Pelvis Position                   | pelvis_pos         | 3         |
-+-----------------------------------+--------------------+-----------+
-| Joint Positions                   | body_qpos          | 58        |
-+-----------------------------------+--------------------+-----------+
-| Joint Velocities                  | body_vel           | 58        |
-+-----------------------------------+--------------------+-----------+
-| Ball Position                     | ball_pos           | 3         |
-+-----------------------------------+--------------------+-----------+
-| Ball Velocity                     | ball_vel           | 3         |
-+-----------------------------------+--------------------+-----------+
-| Paddle Position                   | paddle_pos         | 3         |
-+-----------------------------------+--------------------+-----------+
-| Paddle Velocity                   | paddle_vel         | 3         |
-+-----------------------------------+--------------------+-----------+
-| Paddle Orientation                | paddle_ori         | 3         |
-+-----------------------------------+--------------------+-----------+
-| Paddle Reaching Error (see below) | reach_err          | 3         |
-+-----------------------------------+--------------------+-----------+
-| Muscle Activations                | muscle_activations | 273       |
-+-----------------------------------+--------------------+-----------+
-| Touching Information (see below)  | touching_info      | 6         |
-+-----------------------------------+--------------------+-----------+
++-----------------------------------+---------------+-----------+
+| **Description**                   | **Component** | **Count** |
++-----------------------------------+---------------+-----------+
+| Pelvis Position                   | pelvis_pos    | 3         |
++-----------------------------------+---------------+-----------+
+| Joint Positions                   | body_qpos     | 58        |
++-----------------------------------+---------------+-----------+
+| Joint Velocities                  | body_qvel     | 58        |
++-----------------------------------+---------------+-----------+
+| Ball Position                     | ball_pos      | 3         |
++-----------------------------------+---------------+-----------+
+| Ball Velocity                     | ball_vel      | 3         |
++-----------------------------------+---------------+-----------+
+| Paddle Position                   | paddle_pos    | 3         |
++-----------------------------------+---------------+-----------+
+| Paddle Velocity                   | paddle_vel    | 3         |
++-----------------------------------+---------------+-----------+
+| Paddle Orientation (quaternion)   | paddle_ori    | 4         |
++-----------------------------------+---------------+-----------+
+| Paddle Reaching Error (see below) | reach_err     | 3         |
++-----------------------------------+---------------+-----------+
+| Touching Information (see below)  | touching_info | 6         |
++-----------------------------------+---------------+-----------+
+| Muscle Activations                | act           | 273       |
++-----------------------------------+---------------+-----------+
 
 
 
@@ -102,14 +74,14 @@ Observation Space
 
 **Description of observations**
 
-    - The paddle reaching error measures the distance between the paddle and the ping-pong ball
-    - The touching information indicates the pingpong ball's contact with various objects in the environment:
-        - Paddle: Whether the ball is in contact with the paddle.
-        - Own: Whether the ball is in contact with the agent.
-        - Opponent: Whether the ball is in contact with an opponent agent.
-        - Ground: Whether the ball is in contact with the ground.
-        - Net: Whether the ball is in contact with the net.
-        - Env: Whether the ball is in contact with any part of the environment.
+    - The paddle reaching error is the paddle position minus the ball position.
+    - The touching information has one flag per kind of object that the ball touches, in this order:
+        - Paddle: the paddle.
+        - Own: the agent's half of the table.
+        - Opponent: the opponent's half of the table.
+        - Net: the net.
+        - Ground: the ground.
+        - Env: anything else.
 
 
 
@@ -204,60 +176,60 @@ in a net with and without a goalkeeper.
 
 Action Space
 ^^^^^^^^^^^^^^^^^^^^^^^^
-The action space includes two major parts, the :ref:`myoLeg`, consiting of 80 leg muscles, and the :ref:`myoTorso`, consisting of 210 lumabr muscles.
+The action space includes two major parts, the :ref:`myoLeg`, consisting of 80 leg muscles, and the :ref:`myoTorso`, consisting of 210 lumbar muscles.
 
 
 Observation Space
 ^^^^^^^^^^^^^^^^^^^^^^^^^
 
+The observation vector has 1273 entries, in this order. The sizes are those of MyoSuite 3. In MyoSuite 2, ``internal_qpos`` and
+``internal_qvel`` had 46 entries, because the leg model had 14 more knee joints.
 
-.. temporary change backup
-.. +-----------------------------------------+-----------------------------+-----------------+
-.. | **Description**                         |      **Component**          |   **Count**     |
-.. +-----------------------------------------+-----------------------------+-----------------+
-.. | Ball Position                           | ball_pos                    | (3)             |
-.. +-----------------------------------------+-----------------------------+-----------------+
-.. | 4 Position Coords (bounding goal area)  | goal_bounds                 | (12)            |
-.. +-----------------------------------------+-----------------------------+-----------------+
-.. | Muscles Activations                     | act                         | (290)           |
-.. +-----------------------------------------+-----------------------------+-----------------+
-.. | Joint Angles                            | internal_qpos               | (46)            |
-.. +-----------------------------------------+-----------------------------+-----------------+
-.. | Joint Velocities                        | internal_qvel               | (46)            |
-.. +-----------------------------------------+-----------------------------+-----------------+
-.. | Foot Position (Right)                   | r_toe_pos                   | (3)             |
-.. +-----------------------------------------+-----------------------------+-----------------+
-.. | Ball Contact Forces with Foot           | l_toe_pos                   | (3)             |
-.. +-----------------------------------------+-----------------------------+-----------------+
-.. | Body COM in world frame                 | model_root_pos              | (7)             |
-.. +-----------------------------------------+-----------------------------+-----------------+
-.. | Body COM vel in world frame             | model_root_vel              | (6)             |
-.. +-----------------------------------------+-----------------------------+-----------------+
++-----------------------------------------+-----------------+-----------+
+| **Description**                         | **Component**   | **Count** |
++-----------------------------------------+-----------------+-----------+
+| Joint Angles (torso and legs)           | internal_qpos   | 32        |
++-----------------------------------------+-----------------+-----------+
+| Joint Velocities (see below)            | internal_qvel   | 32        |
++-----------------------------------------+-----------------+-----------+
+| Foot and Toe Contact Forces (see below) | grf             | 4         |
++-----------------------------------------+-----------------+-----------+
+| Torso Orientation (world quaternion)    | torso_angle     | 4         |
++-----------------------------------------+-----------------+-----------+
+| Pelvis Orientation (world quaternion)   | pelvis_angle    | 4         |
++-----------------------------------------+-----------------+-----------+
+| Ball Position                           | ball_pos        | 3         |
++-----------------------------------------+-----------------+-----------+
+| Root Pose (see below)                   | model_root_pos  | 7         |
++-----------------------------------------+-----------------+-----------+
+| Root Velocity (see below)               | model_root_vel  | 6         |
++-----------------------------------------+-----------------+-----------+
+| Muscle Lengths                          | muscle_length   | 290       |
++-----------------------------------------+-----------------+-----------+
+| Muscle Velocities                       | muscle_velocity | 290       |
++-----------------------------------------+-----------------+-----------+
+| Muscle Forces (see below)               | muscle_force    | 290       |
++-----------------------------------------+-----------------+-----------+
+| Toe Position (Right)                    | r_toe_pos       | 3         |
++-----------------------------------------+-----------------+-----------+
+| Toe Position (Left)                     | l_toe_pos       | 3         |
++-----------------------------------------+-----------------+-----------+
+| 4 Position Coords (bounding goal area)  | goal_bounds     | 12        |
++-----------------------------------------+-----------------+-----------+
+| Goalkeeper Position (x, y)              | goalkeeper_pos  | 2         |
++-----------------------------------------+-----------------+-----------+
+| Time in seconds                         | time            | 1         |
++-----------------------------------------+-----------------+-----------+
+| Muscle Activations                      | act             | 290       |
++-----------------------------------------+-----------------+-----------+
 
+**Description of observations**
 
-+----------------------------------------+----------------+-----------+
-| **Description**                        | **Component**  | **Count** |
-+----------------------------------------+----------------+-----------+
-| Ball Position                          | ball_pos       | 3         |
-+----------------------------------------+----------------+-----------+
-| 4 Position Coords (bounding goal area) | goal_bounds    | 12        |
-+----------------------------------------+----------------+-----------+
-| Muscles Activations                    | act            | 290       |
-+----------------------------------------+----------------+-----------+
-| Joint Angles                           | internal_qpos  | 46        |
-+----------------------------------------+----------------+-----------+
-| Joint Velocities.                      | internal_qvel  | 46        |
-+----------------------------------------+----------------+-----------+
-| Foot Position (Right)                  | r_toe_pos      | 3         |
-+----------------------------------------+----------------+-----------+
-| Foot Position (Left)                   | l_toe_pos      | 3         |
-+----------------------------------------+----------------+-----------+
-| Body COM in world frame                | model_root_pos | 7         |
-+----------------------------------------+----------------+-----------+
-| Body COM vel in world frame            | model_root_vel | 6         |
-+----------------------------------------+----------------+-----------+
-
-Note: The body COM is represented with a freejoint, hence the 7 dimensions, in the form of [x, y, z, qw, qx, qy, qz]. Similarly the body COM velocity is represented with 6 dimensions, in the form of [vx, vy, vz, alpha, beta, gamma].
+    - The joint velocities are multiplied by the control time step (0.01 s).
+    - The contact forces are the touch sensors of the right foot, the right toes, the left foot and the left toes.
+    - The root pose is the free joint of the body in the world frame, in the form of [x, y, z, qw, qx, qy, qz].
+    - The root velocity is in the form of [vx, vy, vz, wx, wy, wz]. The linear part is in the world frame, the angular part in the body frame.
+    - The muscle forces are divided by 1000. Muscle forces and velocities are clipped to [-100, 100].
 
 
 
