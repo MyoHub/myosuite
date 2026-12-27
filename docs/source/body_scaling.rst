@@ -256,5 +256,5 @@ subject digest and deployment model provenance. ``test_body_scaling_skin.py``
 checks segment-local skin scaling and the fidelity of ``.skn``/GLB exports.
 
 Remaining work is tracked in issues:
-`OpenSim biomechanical validation <https://github.com/MyoHub/myosuite/issues/560>`__
+`subject scaling in the registered tasks and policy entry points <https://github.com/MyoHub/myosuite/issues/561>`__
 and `optional estimation/retargeting adapters <https://github.com/MyoHub/myosuite/issues/562>`__.
