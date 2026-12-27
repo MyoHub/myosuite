@@ -69,6 +69,10 @@ don't get an entry here.
 - Why: bridged policies drove every muscle at half excitation and dropped the left arm. SAR synergies were fit on
   clip tails with state carried over between episodes. Re-collect cached activations and re-extract synergy models.
 
+## [2026-12-27] feature | reference ghost of `myoMimic-v0` in mjlab's viewers
+
+- `MotionCommand._debug_vis_impl` draws the reference body and the 17 tracked positions through mjlab's `DebugVisualizer`, in the native viewer, the browser viewer and recorded videos. It takes the place of the marker renderer proposed in #887, which was not merged (agreed in [discussion 994](https://github.com/MyoHub/myosuite/discussions/994#discussioncomment-20163040)). `MotionCommandCfg(debug_vis=False)` turns it off.
+
 ## [2026-12-24] feature | distribution-matching reward on the CPU and mjlab (#950, #951)
 
 - `myosuite.terms.distribution_reward` rewards a policy for reproducing the distribution of a movement feature.
