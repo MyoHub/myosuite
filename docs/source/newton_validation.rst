@@ -141,10 +141,19 @@ the correction itself removes that error.
 
 **Ground of the leg.** The MJCF of ``myoLegWalk-v0`` holds a colliding height field 5 mm below
 the floor, and the env moves it to ``z = -10`` m when it starts. Until 2026-12-27 the probe
-loaded the MJCF without this step. MuJoCo Warp's contacts with a height field differ from
-MuJoCo's (`MuJoCo-Warp issue 2120 <https://github.com/google-deepmind/mujoco_warp/issues/2120>`__),
-so ``Leg`` failed on CUDA with 0.00585 and 40.4 N in 1.9.0. The probe now takes the position
-from the env. The ``Leg`` rows of the older versions below still include the height field.
+loaded the MJCF without this step, and ``Leg`` failed on CUDA in 1.9.0 with errors of 0.00585 in
+``qpos`` and 40.4 N in force. MuJoCo Warp 4.1.0 differs from MuJoCo in the contacts with the
+height field in two ways:
+
+* It reports the deepest contact of each foot geom too deep by 1.5 times the contact margin. The
+  closed `MuJoCo-Warp PR 1848 <https://github.com/google-deepmind/mujoco_warp/pull/1848>`__
+  reports this error for a flat height field.
+* It limits the number of contacts between a geom and a height field
+  (`MuJoCo-Warp PR 847 <https://github.com/google-deepmind/mujoco_warp/pull/847>`__). Each foot
+  geom gets at most two here, and MuJoCo writes up to six.
+
+Each difference alone takes the leg out of the bounds. The probe now takes the position from the
+env. The ``Leg`` rows of the older versions below still include the height field.
 
 This script makes the comparison without Newton. MuJoCo Warp 3.17.0, 4.1.0 and 4.2.0 stay
 within the bounds for all 128 steps. With ``--height-field`` the script loads the MJCF as it
