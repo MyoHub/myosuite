@@ -147,6 +147,18 @@ def snapshot_step(path: Path) -> int | None:
     return int(match[2]) if match is not None else None
 
 
+def check_checkpoint(env_id: str, checkpoint: Path) -> None:
+    """Warn when *checkpoint* was trained on another body or contract than *env_id* has.
+
+    The contract is read from the CPU env, so a task without one is not compared.
+    """
+    from myosuite import gym_registry_specs  # noqa: PLC0415
+    from myosuite.utils.checkpoint_manifest import check_contract  # noqa: PLC0415
+
+    if env_id in gym_registry_specs():
+        check_contract(env_id, checkpoint.parent)
+
+
 def find_checkpoint(
     env_id: str,
     checkpoint: str | Path | None = None,
@@ -186,6 +198,7 @@ def find_checkpoint(
             key=lambda c: (c.parent.name, _ckpt_step(c) or 0),
         )
         if runs:
+            check_checkpoint(env_id, runs[-1])
             return runs[-1]
     for root in roots:
         baseline = sorted(
@@ -199,19 +212,18 @@ def find_checkpoint(
             key=lambda c: _ckpt_step(c) or 0,
         )
         if baseline:
+            check_checkpoint(env_id, baseline[-1])
             return baseline[-1]
     from myosuite.core.hf_io import download_baseline_checkpoint  # noqa: PLC0415
 
     hf_dir = download_baseline_checkpoint(env_id)
     if hf_dir is not None:
-        from myosuite.utils.checkpoint_manifest import check_contract  # noqa: PLC0415
-
-        check_contract(env_id, hf_dir)
         hf_ckpts = sorted(
             (c for c in hf_dir.glob("model_*.pt") if _ckpt_step(c) is not None),
             key=lambda c: _ckpt_step(c) or 0,
         )
         if hf_ckpts:
+            check_checkpoint(env_id, hf_ckpts[-1])
             return hf_ckpts[-1]
     for root in roots:
         if sb3_zip and (root / sb3_zip).is_file():

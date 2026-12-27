@@ -9,12 +9,15 @@ from __future__ import annotations
 import importlib.util
 import shutil
 import sys
+import warnings
 from pathlib import Path
 from types import ModuleType
+from typing import Any
 
 import numpy as np
 import pytest
 
+from myosuite.utils.checkpoint_manifest import write_manifest
 from myosuite.utils.checkpoint_utils import find_vec_normalize, snapshot_step
 from myosuite.utils.policy_mixture import PolicyMixture, select_snapshots
 
@@ -174,6 +177,39 @@ def test_the_evaluation_script_names_the_loader_for_sb3_snapshots(
         (SystemExit, FileNotFoundError), match="checkpoint_utils.load_policy"
     ):
         script.main()
+
+
+@pytest.mark.tier2
+@pytest.mark.parametrize(
+    ("env_id", "recorded", "expected"),
+    [
+        ("myoLegWalk-v0", {}, 0),
+        ("myoLegWalk-v0", {"scales": {"femur_r": 1.08}}, 1),
+        ("myoUnregistered-v0", {"contract": {"obs_shape": [3]}}, 0),
+    ],
+    ids=["nominal", "scaled", "no CPU env"],
+)
+def test_the_evaluation_script_warns_about_the_policy_of_a_scaled_subject(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    env_id: str,
+    recorded: dict[str, Any],
+    expected: int,
+) -> None:
+    """The script builds the nominal body, so a policy of that body gives no warning."""
+    torch = pytest.importorskip("torch")
+    pytest.importorskip("tyro")
+    write_manifest(tmp_path, env_id, **recorded)
+    torch.save({}, tmp_path / "model_100.pt")
+    script = _load("eval_mjlab_policy")
+    monkeypatch.setattr(script, "evaluate_mjlab", lambda *args: None)
+    argv = [env_id, "--checkpoint", str(tmp_path), "--backend", "mjlab"]
+    monkeypatch.setattr(sys, "argv", ["eval_mjlab_policy.py", *argv])
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        script.main()
+    found = [w for w in caught if "built for the nominal body" in str(w.message)]
+    assert len(found) == expected
 
 
 def test_one_policy_for_all_envs_gets_the_observations_as_they_are() -> None:

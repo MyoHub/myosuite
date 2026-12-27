@@ -264,6 +264,28 @@ Hodossy et al. (2026), *Towards a Virtual Gait Lab: Testing Prosthetics with Dyn
 `IEEE Transactions on Medical Robotics and Bionics <https://ieeexplore.ieee.org/abstract/document/11606461>`__.
 
 
+Assistive Devices
+-----------------
+
+Four devices come with MyoSuite environments:
+
+* Elbow exoskeleton: ``myoElbowPose1D6MExoFixed-v0`` and ``myoElbowPose1D6MExoRandom-v0``
+* Torso exosuit: ``myoTorsoExoPoseFixed-v0``
+* Open Source Leg: ``myoChallengeOslRunFixed-v0`` and ``myoChallengeOslRunRandom-v0``
+* Modular Prosthetic Limb (arm): ``myoChallengeBimanual-v0``
+
+More devices are in `assist_sim <https://github.com/neumovelab/assist_sim>`__, the model package of
+`MyoAssist <https://github.com/neumovelab/myoassist>`__. It attaches leg exoskeletons, prosthetic legs, a back exosuit
+and a wheelchair to ``myo_sim`` bodies, and its
+`catalog <https://myoassist.neumove.org/modeling/devices/catalog.html>`__ lists them. ``myo_sim`` itself is meant for
+biological models, so its Open Source Leg and exoskeleton models
+`will move to MyoAssist <https://github.com/MyoHub/myo_sim/blob/v0.3.0/myo_sim/models/legacy/osl/README.md>`__. MyoAssist
+pins a MyoSuite 2.x release and needs its own Python environment.
+
+To add a device of your own to a MyoSuite model, attach its XML file to a body with ``attach_spec``, see
+:doc:`model_builder`.
+
+
 Sports Tasks
 -------------
 

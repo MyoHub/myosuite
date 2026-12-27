@@ -38,6 +38,9 @@ def test_package_discovery_is_limited_to_myosuite() -> None:
     stray = sorted({p.split(".")[0] for p in packages} - {"myosuite"})
     assert not stray, f"top-level packages besides myosuite: {stray}"
     assert "myosuite.agents" not in packages
+    assert not any(
+        p == "myosuite.tests" or p.startswith("myosuite.tests.") for p in packages
+    )
 
 
 def test_python_310_remains_installable_until_mujoco_4() -> None:
