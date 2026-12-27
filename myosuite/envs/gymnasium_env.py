@@ -23,7 +23,9 @@ import gymnasium as gym
 import numpy as np
 
 from myosuite.envs.muscle_stages import (
+    constructor_options,
     reject_removed_kwargs,
+    reject_unknown_options,
 )
 from myosuite.utils.path_utils import evaluate_success as _evaluate_success
 from myosuite.utils.policy_utils import examine_policy as _examine_policy
@@ -294,6 +296,7 @@ class MyoGymnasiumEnv(gym.Env):
     Args:
         frame_skip: Number of MuJoCo substeps per gym step.
         render_mode: Rendering mode passed to gymnasium.Env.
+        seed: Seed of ``np_random`` until a reset passes its own.
 
     Example:
         >>> env = make_env("myoElbowPose1D6MRandom-v0")
@@ -314,7 +317,7 @@ class MyoGymnasiumEnv(gym.Env):
     """``scales`` and ``total_mass`` the model was built with (``None``: the nominal body)."""
 
     def __new__(cls, *args: Any, **kwargs: Any) -> MyoGymnasiumEnv:
-        """Reject constructor kwargs the env would ignore (replaced or unsupported)."""
+        """Reject constructor kwargs the env would ignore (replaced, unsupported or unknown)."""
         reject_removed_kwargs(cls, kwargs)
         if not cls.supports_scales and any(
             kwargs.get(name) is not None for name in ("scales", "total_mass")
@@ -323,15 +326,19 @@ class MyoGymnasiumEnv(gym.Env):
                 f"{cls.__name__} does not build its model for a subject; it takes "
                 "no scales or total_mass."
             )
+        reject_unknown_options(f"{cls.__name__}()", kwargs, constructor_options(cls))
         return super().__new__(cls)
 
     def __init__(
         self,
         frame_skip: int = 10,
         render_mode: str | None = None,
+        seed: int | None = None,
         **kwargs: Any,
     ) -> None:
         super().__init__()
+        if seed is not None:
+            self.seed(seed)
         self.frame_skip = frame_skip
         self.render_mode = render_mode
 

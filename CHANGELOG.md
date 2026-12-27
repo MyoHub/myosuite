@@ -2,6 +2,17 @@
 
 All notable changes to this project are documented in this file.
 
+## [3.3.0] - Unreleased
+
+### Changed
+
+* **`make_env` rejects options that the env does not have.** `make_env("myoLegWalk-v0", scale=0.9)` built the nominal body
+  without a message, because the option is called `scales`. Such a call now raises `TypeError` on the CPU and mjlab
+  backends and lists the options of the env. An env class of your own has to declare its options in `__init__`; an option
+  that it only reads from `**kwargs` is rejected. A pickled env that was built with an unknown option no longer loads.
+  `make_env(env_id, seed=...)` now seeds every single-agent env. The `ModularTaskEnv` ids, `myoMimicFullbody-v0`,
+  `myoMimicBimanual-v0` and `myoFullBodyDirectional-v0` ignored the seed until a reset passed one.
+
 ## [3.2.0]
 
 Release date and downloads: [v3.2.0 on GitHub](https://github.com/MyoHub/myosuite/releases/tag/v3.2.0).

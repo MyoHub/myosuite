@@ -77,6 +77,10 @@ class ReachEnvV0(CtrlStageHost, MyoGymnasiumEnv, EzPickle):   # CtrlStageHost: r
     def reset_task(self, np_random): ...          # sample per-episode targets
 ```
 
+Declare every option in the signature. `MyoGymnasiumEnv` raises `TypeError` for an option
+that no `__init__` of the class declares, so an option that is only read from `**kwargs` is
+rejected.
+
 Register it in the suite's `__init__.py`:
 
 ```python
