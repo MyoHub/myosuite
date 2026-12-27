@@ -224,7 +224,7 @@ Retargeting Body Captures
 -------------------------
 
 Beyond optical marker files, :mod:`myosuite.biomechanics` maps AMASS / SMPL+H body-mesh
-motions onto ``myoLeg`` and ``myoFullBody``: :mod:`myosuite.biomechanics.smplh`
+motions onto ``myofullbody``: :mod:`myosuite.biomechanics.smplh`
 (``SMPLH``, ``load_amass``) and :mod:`myosuite.biomechanics.retarget_smplh`.
 
 
