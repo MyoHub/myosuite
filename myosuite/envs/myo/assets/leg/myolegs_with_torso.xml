@@ -22,7 +22,7 @@
     <compiler meshdir='../myo_sim/' texturedir='../myo_sim/'/>
 
     <asset>
-        <hfield name="terrain" size="6 6 1 0.001" nrow="100" ncol="100"/>
+        <hfield name="terrain" size="6 6 1 0.1" nrow="100" ncol="100"/>
     </asset>
 
     <worldbody>

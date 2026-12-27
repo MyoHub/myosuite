@@ -259,6 +259,14 @@ worlds), while the CPU rough-terrain walk draws a new terrain at every reset, so
 measure different things. The hilly and stairs walks are registered with one fixed terrain (`variant="fixed"`) on both backends. Tiling several height-field patches in one field, one per env, would match the CPU
 distribution; this is not implemented.
 
+**Base plane of the terrain height fields (3.3.0).** `myoLegRoughTerrainWalk-v0`, `myoChallengeChaseTagP2-v0`,
+`myoChallengeChaseTagP2eval-v0` and their `myoSarc`/`myoFati` variants have other foot contacts in some steps. The base
+plane of the height field moved from -0.001 m to -0.1 m, because slopes next to a height below the base plane were too
+high. At the same states (random actions, 20 episodes), 13 of 832 contacts on the rough terrain change by more than
+1 mm (up to 7.1 mm) and 8 disappear; in ChaseTag P2 3 of 1,363 change (up to 4.5 mm). The published rough-terrain policy was not evaluated again on the CPU.
+It was trained on the mjlab twin, whose field has no height below its base plane. The base plane of the rough, hilly
+and stairs twins moves as well; MuJoCo returns the same contacts on their fields with both bases.
+
 **Older policies and datasets.** Policies trained on the earlier CPU `myoChallengeChaseTagFBP2-v0` contract
 (1496-dim observation, 0.02 s control step, random terrain) no longer load, and SAR activation datasets or synergy
 models collected before the MuscleMimic bridge fix (#459) must be recollected.
