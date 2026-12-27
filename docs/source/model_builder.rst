@@ -146,6 +146,10 @@ Quick reference
 
    * - Method
      - Purpose
+   * - ``ModelBuilder.from_spec(spec)``
+     - Start from a complete ``MjSpec``, e.g. ``myo_sim.load_spec("myolegs")``
+   * - ``attach_spec(spec, name, parent)``
+     - Attach an ``MjSpec`` of your own at the parent body's origin
    * - ``attach_fragment(name, parent)``
      - Attach a body-part XML at the parent body's origin
    * - ``place_fragment(name, pos, quat, parent)``
@@ -212,9 +216,21 @@ The following names are recognised out of the box:
      - —
      - Full-body scaffold
 
-Custom fragment paths (absolute ``*.xml``) can be added via
-``myo_sim.FragmentRegistry.register(name, path)`` when the ``myo_sim`` package
-is installed.
+A part of your own, for example an assistive device, has no name in this list. Load its XML file and attach it with
+``attach_spec``. Its body keeps the position from the file, relative to the parent body. Every named element of the file,
+assets included, needs a name that the model does not have yet:
+
+.. code-block:: python
+
+   import mujoco
+   import myo_sim
+   from myosuite.core.model_builder import ModelBuilder
+
+   model, spec = (
+       ModelBuilder.from_spec(myo_sim.load_spec("myolegs"))
+       .attach_spec(mujoco.MjSpec.from_file("brace.xml"), name="brace", parent="tibia_r")
+       .build()
+   )
 
 
 Positioning objects
