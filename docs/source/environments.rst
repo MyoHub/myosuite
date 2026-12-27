@@ -161,8 +161,8 @@ Differences from the CPU env that matter when moving policies between backends:
   being resampled at each reset (``myoLegRoughTerrainWalk`` uses one fixed sample).
 * Leg locomotion twins (walk, directional, terrain) are step-parity tested like the other
   twins, with looser tolerances where contacts dominate (see :doc:`backend_parity`).
-  Height-field contacts differ most, because MuJoCo Warp creates at most one
-  capsule-hfield contact.
+  :ref:`Height-field contacts <height-field-contacts>` differ most. Evaluate policies for
+  the terrain walks on the CPU env.
 
 .. _naming-conventions:
 
