@@ -100,7 +100,7 @@ body-scaling guide.
 | myoTorsoExoPoseFixed-v0      | `model_188.pt`   | 100.0%                        |
 | myoTorsoPoseFixed-v0         | `model_103.pt`   | 100.0%                        |
 
-¹ Trained for MyoSuite 3.2 with the corrected centre-of-mass velocity and the sustained success criterion; 256 mjlab episodes with mean actions. On the CPU, the registered (single-start) hilly walk is solved. The registered flat walk is a single trajectory that is sensitive to rounding: it lasts all 1000 steps, but whether its last second is on target differs between machines (80 of 89 runs with a slightly perturbed first action end solved). On the CPU, the forward walk solves 50 of 50 episodes and the random-direction walk 94 of 100. The rough-terrain policy solves 78% of 300 CPU episodes, where every episode draws a new terrain. With random hill heights the hilly policy solves 89%. The 3.1 and 3.0 policies stay under the tags `v3.1.0` and `v3.0`.
+¹ Trained for MyoSuite 3.2 with the corrected centre-of-mass velocity and the sustained success criterion; 256 mjlab episodes with mean actions. On the CPU, the registered (single-start) hilly walk is solved. The registered flat walk is a single trajectory that is sensitive to rounding: it lasts all 1000 steps, but whether its last second is on target differs between machines (80 of 89 runs with a slightly perturbed first action end solved). On the CPU, the forward walk solves 50 of 50 episodes and the random-direction walk 94 of 100. The rough-terrain policy solves 80.8% of 1,000 CPU episodes, where every episode draws a new terrain (base plane of 3.3.0). With random hill heights the hilly policy solves 89%. The 3.1 and 3.0 policies stay under the tags `v3.1.0` and `v3.0`.
 
 ² `myoLegDirectionalForward-v0` and `myoLegDirectionalBackward-v0` swapped names after 3.0.0: the model faces `-y`, so the task that
 walks along `-y` is now the forward one. Each checkpoint moved with its task definition; a checkpoint downloaded under the old
@@ -260,12 +260,23 @@ measure different things. The hilly and stairs walks are registered with one fix
 distribution; this is not implemented.
 
 **Base plane of the terrain height fields (3.3.0).** `myoLegRoughTerrainWalk-v0`, `myoChallengeChaseTagP2-v0`,
-`myoChallengeChaseTagP2eval-v0` and their `myoSarc`/`myoFati` variants have other foot contacts in some steps. The base
-plane of the height field moved from -0.001 m to -0.1 m, because slopes next to a height below the base plane were too
-high. At the same states (random actions, 20 episodes), 13 of 832 contacts on the rough terrain change by more than
-1 mm (up to 7.1 mm) and 8 disappear; in ChaseTag P2 3 of 1,363 change (up to 4.5 mm). The published rough-terrain policy was not evaluated again on the CPU.
-It was trained on the mjlab twin, whose field has no height below its base plane. The base plane of the rough, hilly
-and stairs twins moves as well; MuJoCo returns the same contacts on their fields with both bases.
+`myoChallengeChaseTagP2eval-v0` and their `myoSarc`/`myoFati` variants have other foot contacts in some steps. The
+base plane of the height field moved from -0.001 m to -0.1 m, because the old one caused two errors. Slopes next to a
+height below the base plane were too high. A flat patch was only 1 mm thick, so MuJoCo pushed a foot downwards once
+the axis of its capsule was more than 0.5 mm below the surface. At the same states (random actions, 20 episodes), 13
+of 832 contacts on the rough terrain change by more than 1 mm (up to 7.1 mm) and 8 disappear, all because of the
+slopes. In ChaseTag P2, 3 of 1,363 contacts change (up to 4.5 mm), all because of the thin field. The published
+rough-terrain policy (`model_3203.pt`, mean actions) solves 81.8% of 1,000 CPU episodes with the old base plane and
+80.8% with the new one on the same terrains (difference -1.0 points, 95% interval -3.7 to 1.7). The other CPU success
+rates of `myoLegRoughTerrainWalk-v0` in this file and in `training/sac/README.md` were measured with the old base
+plane.
+
+The base plane of the rough, hilly and stairs twins moves as well. MuJoCo returns the same contacts on their fields
+with both base planes. The rough twin has one terrain and one start, so its episodes differ only by rounding: the
+policy solves 96.4% of 4,096 episodes with the old and 96.2% with the new base plane. Nothing changes for the envs
+that keep the field at z = -10 m: `myoLegWalk-v0`, `myoLegStandRandom-v0`, `myoChallengeChaseTagP1-v0` and
+`myoChallengeChaseTagFBP2-v0`. The run track (`myoChallengeOslRunFixed-v0`, `myoChallengeOslRunRandom-v0`) keeps the old
+base plane and the error of the thin field.
 
 **Older policies and datasets.** Policies trained on the earlier CPU `myoChallengeChaseTagFBP2-v0` contract
 (1496-dim observation, 0.02 s control step, random terrain) no longer load, and SAR activation datasets or synergy
