@@ -89,9 +89,9 @@ body-scaling guide.
 | myoHandPoseRandom-v0         | `model_24999.pt` | 35.9%                         |
 | myoHandReachFixed-v0         | `model_97.pt`    | 100.0%                        |
 | myoHandReachRandom-v0        | `model_1912.pt`  | 96.9%                         |
-| myoLegDirectionalBackward-v0 | `model_681.pt`   | 100.0%²                       |
-| myoLegDirectionalForward-v0  | `model_555.pt`   | 94.5%¹ ²                      |
-| myoLegDirectionalRandom-v0   | `model_4087.pt`  | 93.0%¹                        |
+| myoLegDirectionalBackward-v0 | `model_681.pt`   | 100.0%² ⁵                     |
+| myoLegDirectionalForward-v0  | `model_555.pt`   | 94.5%¹ ² ⁵                    |
+| myoLegDirectionalRandom-v0   | `model_4087.pt`  | 93.0%¹ ⁵                      |
 | myoLegHillyTerrainWalk-v0    | `model_3326.pt`  | 95.3%¹                        |
 | myoLegRoughTerrainWalk-v0    | `model_3203.pt`  | 96.9%¹                        |
 | myoLegStairTerrainWalk-v0    | -                  | -                             |
@@ -109,6 +109,9 @@ name walks in the opposite direction of the new one.
 ³ 3.1 baseline `model_4999.pt`. The registered env is deterministic: `variant="fixed"` (hill height 0.63) and a fixed start, so the mean-action policy plays a single trajectory, which fell at step 673 in the original CPU evaluation with the 3.1 start. The separate 3.1.0 replay on MuJoCo 3.17.0 above ended at step 704. With `task_kwargs={"variant": "random"}` (hill height drawn from U(0.53, 0.73) at every reset), 256 CPU episodes give 20.7% (95% Wilson interval 16.2-26.1%) from the 3.1 start and 9.4% (128 episodes) from the old start; sampled actions on the registered env give 43.0% (128 episodes). The earlier 26.6% (one draw of 64 episodes) and 15.3% (mean of seeds 1-3) were measured on the mjlab twin, whose variation between seeds is not explained yet; the released 3.0.0 code gives 18.4, 19.9 and 14.1% on the same seeds, so 3.1 did not regress.
 
 ⁴ 3.1 baseline `model_1360.pt`. Trained on MyoSuite 3.1.0 from the coupled-knee reset (#630): 4096 envs, seed 42, stopped on success at iteration 1360. Mean-action success 100% (1000 of 1000 steps) on seeds 0-4, 64 mjlab episodes each and the CPU env. It replaces `model_3000.pt`, which was trained from the pre-3.1 start, falls from the 3.1 start (*Coupled knee joints at reset (leg tasks)* below) and stays under the `v3.0` tag for MyoSuite 3.0. Like that checkpoint, it was trained with the earlier `com_vel`: after the `com_vel` fix it falls at step 161 (CPU env, seed 0; *Centre-of-mass velocity of the walk tasks* below), so use `model_1360.pt` with 3.1.0 for reproduction.
+
+⁵ Measured in the scene of MyoSuite 3.2, which has a second ground 5 mm below the floor. The policy was not evaluated again
+after that ground was removed (*One ground for the directional walks* below).
 
 CPU evaluations that pass a NumPy array as `FatigueWrapper.fatigue_reset_vec` now reuse the requested initial fatigue in every episode. Earlier versions mutated that array during stepping, which changed later episodes. Reevaluate checkpoints measured with this configuration.
 
@@ -370,6 +373,14 @@ contract hash in `manifest.json` does not warn and the checkpoints still load. A
 `myoLegHillyTerrainWalk-v0` `model_4999.pt`; the stairs walk has no checkpoint and the `myoSarc`/`myoFati` variants use
 the checkpoint of their base env. They were trained on the earlier value, as an input and as the quantity the
 1.2 m/s target applies to. The CPU replays in the 3.2.0 compatibility notes show shorter episodes on all three tasks. MyoSuite 3.2 replaces them (footnote ¹). Retrain your own policies before comparing walking speeds or success rates.
+
+**One ground for the directional walks (3.3.0).** The scene of `myoLegDirectionalForward-v0`,
+`myoLegDirectionalBackward-v0`, `myoLegDirectionalRandom-v0` and their mjlab twins had a height field 5 mm below the
+floor, and both collided with the feet. The height field is removed, so the ground is softer: the median depth of the
+feet in the floor rises from 3.0 to 3.5 mm for the same policy. `model_555.pt`, `model_681.pt` and `model_4087.pt` were
+trained with both grounds and were not evaluated again. For the forward walk we trained one policy with both grounds and
+one with the floor alone (600 iterations, one seed). With sampled actions the first solves 99.1 % of 1,024 mjlab
+episodes with both grounds and 97.0 % on the floor alone, and the second solves 99.9 % on either.
 
 **Bounded action std in the PPO defaults (#566).** The mjlab PPO configs of the muscle tasks and of `motorFinger*`
 (whose actions are clipped before the linear map to `ctrlrange`) now keep the policy's action std in [0.05, 1.0]. The

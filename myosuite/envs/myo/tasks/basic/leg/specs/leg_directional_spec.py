@@ -42,15 +42,19 @@ from myosuite.terms.base_reward import LOCOMOTION_SOLVED_WINDOW_S
 
 
 def _leg_model_path() -> str:
-    """Resolve the bundled rigid-torso myoLeg host XML used by walk/directional tasks."""
-    return str(resolve_leg_xml("myolegs_with_torso.xml"))
+    """Resolve the bundled rigid-torso myoLeg host XML on a flat floor.
+
+    ``myolegs_with_torso.xml`` also has a height field 5 mm below the floor, which the
+    feet reach when they press into the floor.
+    """
+    return str(resolve_leg_xml("myolegs_with_torso_plane.xml"))
 
 
 @dataclass
 class LegDirectionalForwardTask(TaskConfig):
     """Directional myoLeg task: walk forward at a fixed commanded velocity.
 
-    Uses the bundled ``myolegs_with_torso.xml`` host model (rigid torso,
+    Uses the bundled ``myolegs_with_torso_plane.xml`` host model (rigid torso,
     free-floating pelvis root joint). Registered as
     ``myoLegDirectionalForward-v0`` on import.
     """

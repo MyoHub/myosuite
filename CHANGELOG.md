@@ -2,6 +2,16 @@
 
 All notable changes to this project are documented in this file.
 
+## [3.3.0] - Unreleased
+
+### Fixed
+
+* **The directional walks have one ground.** `myoLegDirectionalForward-v0`, `myoLegDirectionalBackward-v0` and
+  `myoLegDirectionalRandom-v0` had a height field 5 mm below the floor, and both collided with the feet. The height field
+  carried 22 % of the ground force of a trained policy. The three ids and their mjlab twins now load
+  `myolegs_with_torso_plane.xml`, which has only the floor. Observations, actions and rewards are defined as before, but
+  the feet sink in slightly deeper. Evaluate your policies again.
+
 ## [3.2.0]
 
 Release date and downloads: [v3.2.0 on GitHub](https://github.com/MyoHub/myosuite/releases/tag/v3.2.0).

@@ -7,11 +7,10 @@
     source  :: https://github.com/MyoHub/MyoSuite
     License :: Under Apache License, Version 2.0 (the "License"); you may not use this file except in compliance with the License. You may obtain a copy of the License at http://www.apache.org/licenses/LICENSE-2.0 Unless required by applicable law or agreed to in writing, software distributed under the License is distributed on an "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied. See the License for the specific language governing permissions and limitations under the License.
 
-    Same composition as myolegs_with_torso.xml, but uses the flat plane
-    "floor" geom from myosuite_scene.xml instead of adding an hfield terrain
-    geom. mjlab/MuJoCo Warp forward on hfield terrain has been unreliable
-    (including native crashes) on some platforms, so the mjlab walk task
-    uses this plane-terrain variant instead.
+    Same composition as myolegs_with_torso.xml, on the "floor" plane of
+    myosuite_scene.xml alone. The directional walks load it
+    (leg_directional_spec.py): the height field of the other file would be a
+    second ground 5 mm below the floor.
 ====================================================== -©vk©-->
 
     <include file="../myo_sim/torso/assets/myotorso_rigid_assets.xml"/>

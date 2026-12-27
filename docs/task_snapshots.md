@@ -50,7 +50,7 @@ here, also has one.)
 
 ![leg directional forward](task_snapshots/leg_directional_forward.png)
 
-- **MSK model**: same `myolegs_with_torso`, 80 muscles, 16 bodies, as `myoLegWalk-v0`.
+- **MSK model**: `myolegs_with_torso_plane`, the body of `myoLegWalk-v0` (80 muscles, 16 bodies) on the floor plane alone.
 - **Task**: track a commanded planar heading + speed (`myosuite/envs/myo/tasks/basic/leg/specs/leg_directional_spec.py`).
   Reward = `1.0 * heading + 0.1 * act_reg`, where `heading` rewards CoM velocity
   along `heading_dir` at `target_speed`.
