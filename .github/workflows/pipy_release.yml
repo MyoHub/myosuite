@@ -236,6 +236,11 @@ jobs:
           - macos-latest
           - windows-latest
     steps:
+      - name: Check out the smoke tests, which the wheel does not contain
+        uses: actions/checkout@v4
+        with:
+          path: source
+
       - name: Set up Python 3.11
         uses: actions/setup-python@v5
         with:
@@ -263,8 +268,10 @@ jobs:
             sleep 20
           done
           python -c "import myosuite; assert myosuite.__version__ == '$RELEASE_VERSION', myosuite.__version__"
+          mkdir smoke_tests
+          cp source/myosuite/tests/{__init__,test_envs,test_myo}.py smoke_tests/
           if [ "$RUNNER_OS" = "Linux" ]; then
-            xvfb-run -a python -m pytest -o addopts= -p no:cacheprovider --pyargs myosuite.tests.test_myo
+            xvfb-run -a python -m pytest -o addopts= -p no:cacheprovider smoke_tests/test_myo.py
           else
-            python -m pytest -o addopts= -p no:cacheprovider --pyargs myosuite.tests.test_myo
+            python -m pytest -o addopts= -p no:cacheprovider smoke_tests/test_myo.py
           fi
