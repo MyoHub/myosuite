@@ -226,8 +226,9 @@ def test_nominal_iteration_failure_stops_before_sampling(
     assert (error.value.result.primal_residual > 0).any()
 
 
+@pytest.mark.parametrize("solver", ["piqp", "daqp"])
 def test_sample_iteration_failure_is_reported(
-    elbow: mujoco.MjModel, monkeypatch: pytest.MonkeyPatch
+    elbow: mujoco.MjModel, monkeypatch: pytest.MonkeyPatch, solver: str
 ) -> None:
     solve = StaticOptimizer.solve
 
@@ -241,7 +242,11 @@ def test_sample_iteration_failure_is_reported(
         UncertaintySolveError, match="sample 0.*maximum iterations"
     ) as error:
         static_optimization_bands(
-            elbow, _CLIP[:8], _DT, config=UncertaintyConfig(samples=3, strength_cv=0.2)
+            elbow,
+            _CLIP[:8],
+            _DT,
+            config=UncertaintyConfig(samples=3, strength_cv=0.2),
+            optimization=StaticOptimizationConfig(solver=solver),
         )
     assert error.value.sample_index == 0
     assert (error.value.result.iterations == 1).all()

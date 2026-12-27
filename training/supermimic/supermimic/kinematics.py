@@ -70,6 +70,7 @@ class SkeletonKinematics:
 
         # nodes in tree order (mujoco orders parents before children)
         self.body_names, self.parent, off_p, off_R, self.joints = [], [], [], [], []
+        hinges = []
         local = {}
         for b in range(1, m.nbody):
             if b not in keep:
@@ -115,6 +116,9 @@ class SkeletonKinematics:
                         qpos0=float(m.qpos0[m.jnt_qposadr[j]]),
                     )
                 )
+                if jt == mujoco.mjtJoint.mjJNT_HINGE:
+                    js[-1]["hinge"] = len(hinges)
+                    hinges.append(j)
             self.joints.append(js)
         self.off_p = torch.tensor(np.array(off_p), dtype=dtype, device=device)
         self.off_R = torch.tensor(np.array(off_R), dtype=dtype, device=device)
@@ -132,13 +136,16 @@ class SkeletonKinematics:
         self._coupled_qadr, self._coupled_dadr = (
             adr(a[coupled_list]) for a in (m.jnt_qposadr, m.jnt_dofadr)
         )
-        # every non-root joint in model order, as a gather from cat(independent, coupled)
-        self.full_index = torch.tensor(
-            [
-                indep_col[j] if j in indep_col else self.num_q + coupled_col[j]
-                for j in info.joint_ids
-            ],
-            device=device,
+        # Columns in cat(independent, coupled) for the full state and the retained hinges.
+        col = {
+            j: indep_col[j] if j in indep_col else self.num_q + coupled_col[j]
+            for j in info.joint_ids
+        }
+        self.full_index = adr(list(col.values()))
+        self._hinge_cols = adr([col[j] for j in hinges])
+        self._hinge_axes = torch.tensor(m.jnt_axis[hinges], dtype=dtype, device=device)
+        self._hinge_ref = torch.tensor(
+            m.qpos0[m.jnt_qposadr[hinges]], dtype=dtype, device=device
         )
         self.q_lo = torch.tensor(info.q_lo, dtype=dtype, device=device)
         self.q_hi = torch.tensor(info.q_hi, dtype=dtype, device=device)
@@ -170,6 +177,11 @@ class SkeletonKinematics:
         """
         qc, qdc = self.coupled(q, qd)
         n = self.num_bodies
+        # Compute all local rotations before propagating the parent transforms.
+        angles = torch.cat((q, qc), -1).index_select(-1, self._hinge_cols)
+        rotations = axis_angle_to_mat(
+            self._hinge_axes, angles - self._hinge_ref
+        ).unbind(-3)
         P, Rs, V, W = [None] * n, [None] * n, [None] * n, [None] * n
         if self.unbind:
             src = {
@@ -191,22 +203,22 @@ class SkeletonKinematics:
             for jt in self.joints[i]:
                 kind, col = jt["src"]
                 xs, xds = src[kind]
-                qj = (xs[col] if self.unbind else xs[..., col]) - jt["qpos0"]
                 qdj = (xds[col] if self.unbind else xds[..., col]).unsqueeze(-1)
                 axis_w = mv3(Ri, jt["axis"])
                 if jt["slide"]:
+                    qj = (xs[col] if self.unbind else xs[..., col]) - jt["qpos0"]
                     dp = axis_w * qj.unsqueeze(-1)
                     pi = pi + dp
                     vi = vi + torch.cross(wi, dp, dim=-1) + axis_w * qdj
                     continue
                 if jt["pos"] is None:
                     wi = wi + axis_w * qdj
-                    Ri = mm3(Ri, axis_angle_to_mat(jt["axis"], qj))
+                    Ri = mm3(Ri, rotations[jt["hinge"]])
                     continue
                 anchor = pi + mv3(Ri, jt["pos"])
                 va = vi + torch.cross(wi, anchor - pi, dim=-1)
                 wi = wi + axis_w * qdj
-                Ri = mm3(Ri, axis_angle_to_mat(jt["axis"], qj))
+                Ri = mm3(Ri, rotations[jt["hinge"]])
                 pi = anchor - mv3(Ri, jt["pos"])
                 vi = va + torch.cross(wi, pi - anchor, dim=-1)
             P[i], Rs[i], V[i], W[i] = pi, Ri, vi, wi

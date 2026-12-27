@@ -242,3 +242,20 @@ def test_quat_yaw_is_the_world_heading_of_the_body_x_axis(xp_name: str) -> None:
     else:
         got = quat_yaw(np, q)
     np.testing.assert_allclose(got, expected, atol=1e-12)
+
+
+@pytest.mark.parametrize("ids", [slice(None), 1, [2, 0]])
+def test_frame_xmat_reads_matrices_and_quaternions(ids: Any) -> None:
+    """MuJoCo Warp up to 4.0 stores site matrices, newer versions quaternions."""
+    torch = pytest.importorskip("torch")
+    from myosuite.physics.quat_math_torch import frame_xmat
+
+    quats = np.random.default_rng(0).normal(size=(2, 3, 4))
+    quats /= np.linalg.norm(quats, axis=-1, keepdims=True)
+    mats = quat_math.quat2mat(quats)
+    old = SimpleNamespace(site_xmat=torch.tensor(mats, dtype=torch.float32))
+    new = SimpleNamespace(site_xquat=torch.tensor(quats, dtype=torch.float32))
+    for data in (old, new):
+        np.testing.assert_allclose(
+            frame_xmat(data, "site", ids).numpy(), mats[:, ids], atol=1e-6
+        )

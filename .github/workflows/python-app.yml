@@ -291,3 +291,31 @@ jobs:
             myosuite/tests/test_reset_reproducibility.py::test_same_instance_reset_is_reproducible \
             myosuite/tests/test_reset_reproducibility.py::test_fresh_instances_ignore_global_rng \
             -k 'myoChallengeBaodingP2-v1 or myoChallengeRelocateP1-v0 or myoHandReorient8-v0 or myoLegRoughTerrainWalk-v0'
+
+  mujoco-4:
+    name: CPU tests on MuJoCo 4.2
+    # Like the other platforms: after a merge, on release PRs and on manual runs.
+    if: github.base_ref != 'dev' && (github.event_name != 'pull_request' || github.event.pull_request.draft == false)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      MUJOCO_GL: egl
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - uses: astral-sh/setup-uv@v4
+      # The override replaces MyoSuite's mujoco<4. No [mjlab]: its releases pin MuJoCo 3.
+      - name: Install
+        run: |
+          sudo apt-get -o Acquire::Retries=3 update -y -qq
+          sudo apt-get -o Acquire::Retries=3 install -y libgl1 libegl1
+          uv venv --python 3.11
+          echo "mujoco==4.2.0" > mujoco4.txt
+          uv pip install --override mujoco4.txt -e ".[rl]" pytest pytest-benchmark ffmpeg torch ipython usd-core onnx \
+            "onnxscript>=0.5.4" "rsl-rl-lib==5.4.2" "musclemimic_models==1.0.6"
+          uv pip list
+          uv run --no-sync python -c "import mujoco; assert mujoco.__version__ == '4.2.0', mujoco.__version__"
+      - name: Pytest
+        run: uv run --no-sync python -m pytest -o addopts= myosuite/tests -v -m "not slow and not mjlab"

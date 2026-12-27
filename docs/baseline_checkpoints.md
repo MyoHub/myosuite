@@ -138,6 +138,66 @@ Pure `joint_penalty` and `joint_limit_violation` terms now read `EnvAccessor.joi
 `myoChallengeSoccerP1/P2-v0` and variants now report `rwd_dict["sparse"] = float(goal_scored)` instead of `float(done)` (which previously paid sparse points on a fall) and enforce `min_agent_spawn_distance` at reset when positive. Dense rewards (`sparse` weight is 0) and observations at default spawn settings are unchanged; no checkpoint of these ids is published here.
 CPU `myoLegStandRandom-v0` (`LegReachEnvV0._generate_qpos`) now perturbs and clips only `jnt_limited` joints instead of clamping the pelvis freejoint `qpos[0]` to `0.0` at reset. Observation/action shapes and checkpoint loading are unchanged; CPU reset evaluations keep the keyframe pelvis X position.
 
+## Compatibility notes for MuJoCo 4
+
+MyoSuite installs MuJoCo 3. Its CPU backend also runs on MuJoCo 4.0 to 4.2 (Python 3.11+) as an experimental, manual
+install, with `myo-sim` 0.3. Released mjlab versions and MJX need MuJoCo 3; mjlab on MuJoCo 4.2 needs a pinned
+development commit (see the install guide). Every checkpoint above was trained and measured on
+MuJoCo 3. Observation and action shapes and registration are unchanged. Checkpoints load as before, except those with a
+deployment manifest written on MuJoCo 3: `load_policy` refuses them unless you pass `allow_provenance_mismatch=True`. In all 224
+registered CPU envs (compared on 4.0.1 with `myo-sim` 0.2.5) the compiled models have the same sizes, options and geom contact settings (contype, conaffinity,
+condim, friction, solref, solmix, margin); the TableTennis envs' total mass differs by 0.2 g. The dynamics differ in
+these places:
+
+- **Muscle paths.** MuJoCo 4 chooses the side of a tendon wrap by a new rule. `myo-sim` 0.3 moves three side sites, so
+  `LAT2` and `SUP` keep their MuJoCo 3 path in all sampled postures and `TMAJ` at the default pose. `BIClong`, `DELT1`, `LAT3` and
+  `TMAJ` still differ in up to 5 % of random postures, where their paths already jump on MuJoCo 3. All leg muscle paths
+  are identical on 3.11 and 4.2 in 3,000 random postures of `myoLegWalk-v0` that respect the coupled joints. Setting the
+  knee without its coupled kneecap joints, as in the raw `qpos0`, shifts `recfem_r` and `recfem_l` by 171 mm.
+- **Contacts.** Capsule-heightfield contacts are computed differently. For a foot capsule on the rough terrain,
+  rebuilt standalone at one state, the contact distance is -1.486 mm on 3.11 and +0.006 mm on 4.0.1; the vertical
+  clearance of the capsule above MuJoCo's triangulation of the same terrain, an upper bound on the true distance, is
+  +0.021 mm.
+- **Hand-object episodes** (`myoHandReorient8-v0`, `myoChallengeBaodingP2-v1`) drift apart after tens of contact-rich
+  steps with identical models and tendon lengths; this is not yet traced to a specific MuJoCo change.
+
+Measured on Linux, Python 3.11, MuJoCo 3.11.0 vs 4.0.1, with `myo-sim` 0.2.5, before the three side sites moved. MuJoCo 4.1.0 gives
+the same results as 4.0.1 in every row:
+
+| Check | 3.11.0 | 4.0.1 |
+| --- | --- | --- |
+| Parity replays within tolerance (`test_parity.py`) | 10/10 | 6/10 |
+| `myoChallengeBaodingP2-v1` max obs / reward diff | 0 / 0 | 7.5e-5 / 8.7e-5 (from step 34) |
+| `myoChallengeRelocateP1-v0` max obs / reward diff | 2.4e-5 / 2.0e-7 | 0.068 / 0.027 (from step 0), 3 flag mismatches |
+| `myoHandReorient8-v0` max obs / reward diff | 7.4e-4 / 7.0e-7 | 8.6 / 5.0 (from step 42), 1 flag mismatch |
+| `myoLegRoughTerrainWalk-v0` max obs / reward diff | 7.1e-15 / 2.6e-13 | 0.50 / 100 (from step 1), 2 flag mismatches |
+| `myoLegRoughTerrainWalk-v0` `model_4176.pt`, 100 seeds | 48% success | 36% success |
+| `myoArmReachRandom-v0` `model_4999.pt`, 100 seeds | 74% success | 74% success |
+| `myoElbowPose1D6MRandom-v0`, `myoFingerReachRandom-v0`, `myoHandReachRandom-v0`, `myoHandPose3Fixed-v0`, `myoLegWalk-v0`, 20 seeds | reference | same success, mean return within 3e-4 |
+| `onnx/chasetag_fbvs_baseline.onnx` tags an idle player in 600 steps | yes | no |
+| Recorded TERRA full-body rollout (`test_terra.py`) replays within 1e-6 qpos | yes | no (up to 0.049) |
+
+Success is the deterministic CPU success (`info["solved"]` at the episode's end), seeds 0-99 (0-19 for the 20-seed
+row). The parity baselines and the published checkpoints stay the MuJoCo 3 reference: there is no separate MuJoCo 4
+baseline set.
+
+### Baselines on MuJoCo 4
+
+All published baselines were trained and are validated on MuJoCo 3.x. Only the ones below were evaluated on MuJoCo 4 (4.0.1 and 4.1.0 with the same results, unless a row names another version); the others, e.g. the directional, stand and torso checkpoints, were not.
+
+| Baseline | On MuJoCo 4 | Cause |
+| --- | --- | --- |
+| `myoLegRoughTerrainWalk-v0` `model_4176.pt` | 42.5% -> 37.5% success (3.11.0 v 4.2.0, 200 seeds, `myo-sim` 0.3.0, p = 0.34: no clear difference) | Most likely the more accurate capsule-heightfield contacts of MuJoCo 4; not isolated |
+| `onnx/chasetag_fbvs_baseline.onnx` | no longer tags an idle player within 600 steps | Most likely the moved muscle paths (side-site rule) of the full body; not isolated |
+| `myoArmReachRandom-v0` `model_4999.pt` | unchanged (74% both, 100 seeds; also on 4.2.0 with `myo-sim` 0.3.0) | |
+| `myoElbowPose1D6MRandom-v0`, `myoFingerReachRandom-v0`, `myoHandReachRandom-v0`, `myoHandPose3Fixed-v0`, `myoLegWalk-v0` | unchanged (20 seeds) | |
+
+The tests that freeze MuJoCo 3 numbers (the parity replays of `myoChallengeBaodingP2-v1`, `myoChallengeRelocateP1-v0`,
+`myoHandReorient8-v0` and `myoLegRoughTerrainWalk-v0`, the TERRA rollout check and the ChaseTag baseline check) carry
+the `mujoco3_reference` marker and are skipped when MuJoCo 4 is installed. With `myo-sim` 0.3.0, all six still fail on
+4.1.0 and 4.2.0; `myoChallengeRelocateP1-v0` now first deviates at step 4 instead of step 0. Retrain or re-evaluate a policy before
+relying on it on MuJoCo 4.
+
 ## Compatibility notes for 3.1.0
 
 What changes for checkpoints between MyoSuite 3.0.x and 3.1.0. The notes below the table give the details.

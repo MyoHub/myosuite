@@ -52,6 +52,16 @@ def test_twin_builds_the_cpu_subject_model(env_id: str) -> None:
         cpu.close()
 
 
+def test_twin_keeps_the_scales_it_was_built_with() -> None:
+    scales = {"femur_r": [1.02, 1.07, 0.98]}
+    kwargs = {"scales": scales}
+    cfg = rebuild_twin_cfg(ENV_ID, task_kwargs=kwargs)
+    spec_fn = cfg.scene.entities["robot"].spec_fn
+    before = spec_fn().compile().body_pos
+    scales["femur_r"][1] = 1.2
+    np.testing.assert_array_equal(spec_fn().compile().body_pos, before)
+
+
 def test_nominal_twin_is_unchanged() -> None:
     from mjlab.tasks.registry import load_env_cfg  # noqa: PLC0415
 

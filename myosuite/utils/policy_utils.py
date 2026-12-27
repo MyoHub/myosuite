@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import tempfile
 import time as timer
+from collections.abc import Callable
 from pathlib import Path
 from sys import platform
 from typing import Any
@@ -16,6 +17,56 @@ from typing import Any
 import numpy as np
 
 from myosuite.utils.prompt_utils import Prompt, prompt
+from myosuite.utils.sb3_sweep import solved_from_info
+
+#: Offset between training seeds and evaluation episode seeds.
+EVAL_SEED_OFFSET = 10_000
+
+
+def score_policy(
+    env: Any,
+    act_fn: Callable[[np.ndarray], np.ndarray],
+    *,
+    episodes: int,
+    seed: int,
+) -> dict[str, float]:
+    """Score an ``obs -> action`` callable on seeded episodes of a CPU environment.
+
+    Episode ``i`` is reset with ``seed + EVAL_SEED_OFFSET + i``, so every policy is scored
+    on the same start states.
+
+    Args:
+        env: Gymnasium environment; the caller closes it.
+        act_fn: Maps one observation to one environment action.
+        episodes: Number of episodes (at least 1).
+        seed: Training seed the evaluation seeds derive from.
+
+    Returns:
+        ``mean_return``, ``final_solved_rate`` (solved on the last step),
+        ``any_step_solved_rate`` and ``mean_episode_length``.
+
+    Raises:
+        ValueError: If ``episodes`` is less than 1.
+    """
+    if episodes < 1:
+        raise ValueError(f"episodes must be positive, got {episodes}")
+    results = []
+    for episode in range(episodes):
+        obs, _ = env.reset(seed=seed + EVAL_SEED_OFFSET + episode)
+        total, solved, done = 0.0, [], False
+        while not done:
+            obs, reward, terminated, truncated, info = env.step(act_fn(obs))
+            total += float(reward)
+            solved.append(solved_from_info(info))
+            done = bool(terminated or truncated)
+        results.append((total, solved[-1], any(solved), len(solved)))
+    mean = np.mean(np.asarray(results, dtype=np.float64), axis=0)
+    return {
+        "mean_return": float(mean[0]),
+        "final_solved_rate": float(mean[1]),
+        "any_step_solved_rate": float(mean[2]),
+        "mean_episode_length": float(mean[3]),
+    }
 
 
 def examine_policy(

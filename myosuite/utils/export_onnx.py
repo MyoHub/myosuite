@@ -298,7 +298,7 @@ def _write_policy_spec(
     return spec_path
 
 
-def _export_policy(
+def export_policy(
     policy: torch.nn.Module,
     obs_dim: int,
     output: Path,
@@ -314,6 +314,16 @@ def _export_policy(
     Uses the TorchScript exporter (``dynamo=False``): torch's default dynamo exporter
     writes the weights to a separate ``.onnx.data`` file, so the ``.onnx`` alone does
     not load, and prints progress that a non-UTF-8 stdout cannot encode.
+
+    Args:
+        policy: Module that maps observations to actions; moved to the CPU.
+        obs_dim: Observation dimension.
+        output: Path of the ``.onnx`` file to write.
+        opset: ONNX opset version.
+        verify: Compare the exported model with ``policy`` before writing it.
+        write_spec: Also write ``<output stem>.policy_spec.json``.
+        checkpoint: Checkpoint named in the spec.
+        framework: Training framework named in the spec.
     """
     _torch = _require_torch()
     output = Path(output)
@@ -578,7 +588,7 @@ def export_sb3_to_onnx(
 
     wrapper = _DeterministicWrapper(model.policy, algo_name, obs_stats)
     wrapper.eval()
-    _export_policy(
+    export_policy(
         wrapper,
         obs_dim,
         output,
@@ -635,7 +645,7 @@ def export_rslrl_to_onnx(
     if expected != obs_dim:
         raise ValueError(f"--obs-dim {obs_dim} != checkpoint input size {expected}")
 
-    _export_policy(
+    export_policy(
         policy,
         obs_dim,
         output,
@@ -882,7 +892,7 @@ def export_orbax_to_onnx(
     actor_net = _OrbaxActorNet(artifacts.params)
     wrapper = _OrbaxPolicyWrapper(actor_net, artifacts.obs_mean, artifacts.obs_var)
     wrapper.eval()
-    _export_policy(
+    export_policy(
         wrapper,
         artifacts.obs_dim,
         output,
