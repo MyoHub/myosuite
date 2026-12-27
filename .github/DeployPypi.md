@@ -4,7 +4,7 @@ The [MyoSuite PyPI Release workflow](workflows/pipy_release.yml) publishes the v
 
 ## Prepare the release on dev
 
-Update the [changelog](../CHANGELOG.md) with the release date and set the version in [myosuite/version.py](../myosuite/version.py). Packaging and Sphinx read that file. For a minor release, the following command updates the version on your working branch. Run it once, then review the diff.
+Finish the entry in the [changelog](../CHANGELOG.md). In place of a date, link to the GitHub Release (`https://github.com/MyoHub/myosuite/releases/tag/v<version>`), which the workflow creates and dates. Set the version in [myosuite/version.py](../myosuite/version.py). Packaging and Sphinx read that file. For a minor release, the following command updates the version on your working branch. Run it once, then review the diff.
 
 ```bash
 python .github/release_utils.py --release-type minor --update-version

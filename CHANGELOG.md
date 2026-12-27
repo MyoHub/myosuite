@@ -2,7 +2,9 @@
 
 All notable changes to this project are documented in this file.
 
-## [3.2.0] - 2026-12-26
+## [3.2.0]
+
+Release date and downloads: [v3.2.0 on GitHub](https://github.com/MyoHub/myosuite/releases/tag/v3.2.0).
 
 Changes since **v3.1.0** (2026-11-11).
 
