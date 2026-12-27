@@ -2,7 +2,9 @@
 
 All notable changes to this project are documented in this file.
 
-## [3.2.0] - Unreleased
+## [3.2.0]
+
+Release date and downloads: [v3.2.0 on GitHub](https://github.com/MyoHub/myosuite/releases/tag/v3.2.0).
 
 Changes since **v3.1.0** (2026-11-11).
 
@@ -128,6 +130,10 @@ Changes since **v3.1.0** (2026-11-11).
 
 ### Fixed
 
+* `PerturbationWrapper.add_perturbation` raises `KeyError` for a body that the model does not have. Such a perturbation
+  was skipped without a message ([#1121]).
+* `scripts/eval_mjlab_policy.py` and `find_checkpoint` warn when a local checkpoint was trained on another body than the
+  env has, for example a scaled subject. Before, only baselines from Hugging Face were compared ([#1126]).
 * Landmark maps raise `ValueError` if their calibration or a posture prior gives a ball or free joint a single value.
   A calibrated ball joint silently kept its rest orientation, and a prior of 0 turned it by 180 degrees ([#1034]).
 * **`myoMimic-v0`: `reset(seed=...)` fully determines the episode again.** The env adapts its start
@@ -632,6 +638,8 @@ Changes since **v3.1.0** (2026-11-11).
 [#1099]: https://github.com/MyoHub/myosuite/pull/1099
 [#1107]: https://github.com/MyoHub/myosuite/pull/1107
 [#1108]: https://github.com/MyoHub/myosuite/pull/1108
+[#1121]: https://github.com/MyoHub/myosuite/pull/1121
+[#1126]: https://github.com/MyoHub/myosuite/pull/1126
 
 ## [3.1.0] - 2026-11-11
 

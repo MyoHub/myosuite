@@ -2,7 +2,7 @@
 
 ## Compatibility notes for 3.2.0
 
-MyoSuite 3.2 development builds retain all 228 CPU IDs from 3.1.0 with `myo-sim==0.2.5`. The registry contains 78 base IDs and 150 muscle condition variants. All 35 published default policies loaded on both revisions. For 30 policies, the episode lengths, returns and final success flags matched on all three tested seeds. The five differences occurred in walking tasks.
+MyoSuite 3.2 retains all 228 CPU IDs from 3.1.0. The registry contains 78 base IDs and 150 muscle condition variants. All 35 published default policies loaded on both revisions. For 30 policies, the episode lengths, returns and final success flags matched on all three tested seeds. The five differences occurred in walking tasks.
 
 **`myo-sim` 0.3.0.** MyoSuite now pins `myo-sim==0.3.0`; the results in this section were measured with 0.2.5. Body masses and muscle parameters are the same in both. In a CPU comparison with MuJoCo 3.11.0, 227 of the 228 registered envs gave the same observations over six seeded steps, up to rounding (at most 1.3e-7). `myoMimic-v0` could not run on either version because its clips were not installed. The version change alone needs no retraining. mjlab was not part of this comparison.
 

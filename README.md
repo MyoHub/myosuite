@@ -22,7 +22,7 @@
 
 ## Run your first simulation
 
-Install MyoSuite with Python 3.11 or newer (3.10 to 3.14 are supported). This example needs no GPU or display. Until 3.2.0 is released, [install from source](#install-from-source).
+Install MyoSuite with Python 3.11 or newer (3.10 to 3.14 are supported). This example needs no GPU or display.
 
 ```bash
 python -m pip install "myosuite>=3.2.0"
