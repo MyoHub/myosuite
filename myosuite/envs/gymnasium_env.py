@@ -886,7 +886,7 @@ class MyoGymnasiumEnv(gym.Env):
         paths,
         logger=None,
         successful_steps: int = 5,
-    ) -> float:
+    ) -> float | None:
         """Evaluate rollout success using the legacy helper.
 
         This compatibility shim preserves the API expected by

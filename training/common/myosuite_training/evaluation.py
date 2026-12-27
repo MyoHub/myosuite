@@ -55,7 +55,8 @@ def evaluate_policy_cpu(
     Returns:
         ``mean_return``, ``final_solved_rate``, ``any_step_solved_rate`` and
         ``mean_episode_length``, plus ``mimic_eval`` when clips were evaluated (without
-        the episode time limit, so every clip runs to its end).
+        the episode time limit, so every clip runs to its end). With ``episodes > 0``,
+        the rates are ``None`` for an env without a ``solved`` flag.
     """
     from myosuite.envs.myo.tasks.mimic.tracking.metrics import (
         evaluate as evaluate_mimic,

@@ -900,11 +900,7 @@ def train_sac(cfg: SACConfig) -> dict[str, Any]:
             if "mimic_eval" in ev_final:
                 summary["mimic_eval"] = ev_final["mimic_eval"]
 
-        success_pct = (
-            None
-            if eval_solved is None or cfg.env_id == "myoMimic-v0"
-            else round(100.0 * eval_solved, 2)
-        )
+        success_pct = None if eval_solved is None else round(100.0 * eval_solved, 2)
         manifest_path = write_run_manifests(
             run_dir,
             cfg.env_id,
