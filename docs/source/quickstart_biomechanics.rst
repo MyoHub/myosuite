@@ -386,8 +386,9 @@ rollout. Copy the muscle states after each step:
    saturation = muscle_saturation(np.array(actions), bounds)  # share of saturated commands
 
 A command is saturated if its excitation is within 0.05 of 0 or 1, or if the env clips the action. This env clips actions
-to [-1, 1] and maps them to excitations with a sigmoid, as envs with ``env.unwrapped.normalize_act`` do for their muscles.
-Without ``bounds``, ``muscle_saturation`` reads its input as excitations between 0 and 1.
+to [-1, 1] and maps them to excitations with a sigmoid. Without ``bounds``, ``muscle_saturation`` reads its input as
+excitations between 0 and 1. Use it that way for the leg walks such as ``myoLegWalk-v0``, whose actions are the
+excitations.
 
 MyoSuite has no metabolic rate model. `Discussion 1032 <https://github.com/MyoHub/myosuite/discussions/1032>`__ lists the
 muscle states that such a model needs.
