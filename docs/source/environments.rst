@@ -573,6 +573,11 @@ Full body and MuscleMimic
      - Chase-tag, full body, two agents (1v1)
      - no
 
+``myoFullBodyDirectional-v0`` and ``myoChallengeChaseTagFBVs-v0`` download walking clips from the gated dataset
+`amathislab/musclemimic-retargeted <https://huggingface.co/datasets/amathislab/musclemimic-retargeted>`_. Accept its
+terms on Hugging Face, then run ``hf auth login`` once or set ``HF_TOKEN``. Without access, both stop with a
+``GatedRepoError``: the first in ``make_env``, the second at its first ``step``.
+
 The MuscleMimic and mjlab columns are explained under "GPU (mjlab) coverage" above.
 
 mjlab (GPU)
