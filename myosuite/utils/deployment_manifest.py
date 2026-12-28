@@ -366,7 +366,7 @@ def validate_deployment_manifest(
                 message += f" (recorded with {_build(manifest)}, now {_build(current)})"
             message += (
                 ". A reset or an edit can change the model, so record and load policies with "
-                "a new env. 'Deployment Manifests' in the docs lists the other causes"
+                "a new env"
             )
         if not allow_mismatch:
             raise ValueError(

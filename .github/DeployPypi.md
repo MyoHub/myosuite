@@ -10,7 +10,7 @@ Finish the entry in the [changelog](../CHANGELOG.md). In place of a date, link t
 python .github/release_utils.py --release-type minor --update-version
 ```
 
-Use `patch` or `major` for the corresponding increment. If `major.minor` or the `myo-sim` version changed, the published policies that record their compiled model need new manifests. Write them after the version change (see **Manifests and releases** in [baseline_checkpoints.md](../docs/baseline_checkpoints.md)). Merge the reviewed changes into `dev`, then promote `dev` to `main` through the release pull request.
+Use `patch` or `major` for the corresponding increment. Merge the reviewed changes into `dev`, then promote `dev` to `main` through the release pull request.
 
 ## Check the release commit
 
