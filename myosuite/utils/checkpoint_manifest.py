@@ -162,6 +162,24 @@ def _env_digest(
         env.close()
 
 
+def is_model_of(env_id: str, model: Mapping[str, Any]) -> bool:
+    """Whether a new env of MyoSuite's *env_id* compiles to exactly *model* here.
+
+    A wrapper, a task argument, a reset or an edit can give an env another model. *model* is
+    a :func:`~myosuite.utils.deployment_manifest.model_identity`.
+    """
+    if env_id not in myosuite.myosuite_env_suite:
+        return False
+    try:
+        digest = _env_digest(env_id)["model_digest"]
+    except Exception as err:  # A file or an optional package is missing.
+        warnings.warn(
+            f"Cannot build {env_id} to compare its model: {err}", stacklevel=2
+        )
+        return False
+    return digest == model.get("physical_sha256")
+
+
 def _nan_to_none(value: Any) -> Any:
     """Missing measured points as ``null``: NaN is not valid JSON."""
     if isinstance(value, dict):
@@ -227,14 +245,16 @@ def write_manifest(
         total_mass: The ``total_mass`` the env was built with, if any.
         action_map: Manifest of the action map the policy acts through, if any.
         deployment: Explicit deployment provenance (actual model/I/O/reference data).
-        env: Actual CPU env, including configured physical edits. Its own subject is recorded;
-            other ``scales`` or ``total_mass`` raise ``ValueError``. For the nominal body,
-            passing a contract alone builds no env and records metadata only.
+        env: Actual CPU env before its first reset, including configured physical edits. Its own
+            subject is recorded; other ``scales`` or ``total_mass`` raise ``ValueError``.
+            For the nominal body, passing a contract alone builds no env and records metadata only.
 
     Returns:
         Path of the written manifest. For envs whose body is built from ``musclemimic_models``
         it also records that release (``musclemimic_models_version``): its physics differ between
         releases while the contract does not, and loaders build the recorded one.
+        With a deployment, ``model_from_env_id`` records :func:`is_model_of` for its model. It is
+        false for a scaled body.
     """
     checkpoint_dir = Path(checkpoint_dir)
     if env is not None:
@@ -296,6 +316,9 @@ def write_manifest(
         manifest[ACTION_MAP_FIELD] = action_map
     if deployment is not None:
         manifest["deployment"] = deployment
+        manifest["model_from_env_id"] = subject is None and is_model_of(
+            env_id, deployment.get("model") or {}
+        )
     from myosuite.integrations.musclemimic.model_versions import (
         MANIFEST_FIELD,
         env_models_version,
@@ -310,6 +333,14 @@ def write_manifest(
         manifest["subject"] = subject
     path = checkpoint_dir / MANIFEST_NAME
     path.write_text(json.dumps(manifest, indent=2) + "\n")
+    if subject is None and not manifest.get("model_from_env_id", True):
+        warnings.warn(
+            f"A new {env_id} from MyoSuite does not have the recorded model here, so at most "
+            "the recorded MuJoCo version and platform accept this policy. This is expected for "
+            "an edited env. If the env was reset or another installation recorded the model, "
+            "write the manifest from a new env.",
+            stacklevel=2,
+        )
     return path
 
 

@@ -544,6 +544,12 @@ Changes since **v3.1.0** (2026-11-11).
   MyoSuite's MuJoCo first, because Newton 1.9 needs MuJoCo 4 ([#1108]).
 * **`myoFullBodyWaypoint-v0` varies the start pose again on MuJoCo 3.12 and newer.** The reset recognised no hinge or
   slide joint there, so it added no joint noise and ignored the joint limits. MuJoCo 3.11 was not affected ([#1150]).
+* **`load_policy` accepts the published 3.2 walking policies on Windows and with MuJoCo 3.17.** The manifests of the
+  flat, rough, hilly, forward and random-direction walks record an exact hash of the compiled model from Linux with
+  MuJoCo 3.11.0. Another operating system or MuJoCo version gives another hash, so development versions of 3.2.0
+  refused these policies there. In the release of the recording, `load_policy` now compares the env with a new env of
+  the recorded id and warns. Tutorial 1.2 and the Blender renderer load the policy before the first reset, because a
+  reset can change the model and its hash. For the same reason, write a manifest from a new env ([#1151]).
 
 ### Dependencies
 
@@ -643,6 +649,7 @@ Changes since **v3.1.0** (2026-11-11).
 [#1121]: https://github.com/MyoHub/myosuite/pull/1121
 [#1126]: https://github.com/MyoHub/myosuite/pull/1126
 [#1150]: https://github.com/MyoHub/myosuite/pull/1150
+[#1151]: https://github.com/MyoHub/myosuite/pull/1151
 
 ## [3.1.0] - 2026-11-11
 
