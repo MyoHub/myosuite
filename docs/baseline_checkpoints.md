@@ -151,9 +151,18 @@ these places:
 
 - **Muscle paths.** MuJoCo 4 chooses the side of a tendon wrap by a new rule. `myo-sim` 0.3 moves three side sites, so
   `LAT2` and `SUP` keep their MuJoCo 3 path in all sampled postures and `TMAJ` at the default pose. `BIClong`, `DELT1`, `LAT3` and
-  `TMAJ` still differ in up to 5 % of random postures, where their paths already jump on MuJoCo 3. All leg muscle paths
-  are identical on 3.11 and 4.2 in 3,000 random postures of `myoLegWalk-v0` that respect the coupled joints. Setting the
-  knee without its coupled kneecap joints, as in the raw `qpos0`, shifts `recfem_r` and `recfem_l` by 171 mm.
+  `TMAJ` still differ in up to 5 % of random postures, where their paths already jump on MuJoCo 3. Nine CPU envs do not
+  get these side sites, because their bodies do not come from `myo-sim`. `myoChallengeBimanual-v0` and its `myoSarc` and
+  `myoFati` variants use the arm bundled with MyoSuite. If `musclemimic_models` is installed,
+  `myoFullBodyDirectional-v0`, `myoFullBodyWaypoint-v0`, `myoMimicFullbody-v0`, `myoMuscleMimicFullbody-v0`,
+  `myoMimicBimanual-v0` and `myoMuscleMimicBimanual-v0` use its bodies, and so do their mjlab tasks, the SAR tasks and
+  the MJX versions. Without that package, these six envs use the bodies of `myo-sim`, where the three muscles keep their
+  paths as described above. With the other bodies, `TMAJ` is at least 14.8 mm and `LAT2` 12.8 mm shorter on MuJoCo 4.2
+  than on 3.11 in all 300 sampled postures, and `SUP` is up to 34.5 mm shorter in 11 to 13 % of them. In the bundled
+  arm, `BIClong` also has another length in 20 % of these postures (up to 100 mm shorter), `INFSP` in 6 % (up to 99 mm)
+  and `BICshort` in 4 % (up to 27 mm) (#905). All leg muscle paths are identical on 3.11 and 4.2 in 3,000 random
+  postures of `myoLegWalk-v0` that respect the coupled joints. Setting the knee without its coupled kneecap joints, as
+  in the raw `qpos0`, shifts `recfem_r` and `recfem_l` by 171 mm.
 - **Contacts.** Capsule-heightfield contacts are computed differently. For a foot capsule on the rough terrain,
   rebuilt standalone at one state, the contact distance is -1.486 mm on 3.11 and +0.006 mm on 4.0.1; the vertical
   clearance of the capsule above MuJoCo's triangulation of the same terrain, an upper bound on the true distance, is
@@ -188,7 +197,7 @@ All published baselines were trained and are validated on MuJoCo 3.x. Only the o
 | Baseline | On MuJoCo 4 | Cause |
 | --- | --- | --- |
 | `myoLegRoughTerrainWalk-v0` `model_4176.pt` | 42.5% -> 37.5% success (3.11.0 v 4.2.0, 200 seeds, `myo-sim` 0.3.0, p = 0.34: no clear difference) | Most likely the more accurate capsule-heightfield contacts of MuJoCo 4; not isolated |
-| `onnx/chasetag_fbvs_baseline.onnx` | no longer tags an idle player within 600 steps | Most likely the moved muscle paths (side-site rule) of the full body; not isolated |
+| `onnx/chasetag_fbvs_baseline.onnx` | no longer tags an idle player within 600 steps (with action noise 0.02: 1 of 12 episodes on 4.2.0, 12 of 12 on 3.11.0) | The side-site rule moves the path of `recfem_r` and `recfem_l` at the start pose, where the kneecaps are 5.2 cm off their joint coupling. There each of the two muscles pulls with 555 N on 3.11.0 and is slack on 4.2.0. Continued from the 3.11.0 state after the first control step, 4.2.0 tags in 12 of 12 episodes. With the kneecaps on the coupling, the policy tags in 0 of 12 on both versions (#818) |
 | `myoArmReachRandom-v0` `model_4999.pt` | unchanged (74% both, 100 seeds; also on 4.2.0 with `myo-sim` 0.3.0) | |
 | `myoElbowPose1D6MRandom-v0`, `myoFingerReachRandom-v0`, `myoHandReachRandom-v0`, `myoHandPose3Fixed-v0`, `myoLegWalk-v0` | unchanged (20 seeds) | |
 
