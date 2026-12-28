@@ -46,7 +46,6 @@ from pathlib import Path
 from typing import NoReturn
 
 from myosuite.core.subprocess_orchestration import run_command
-from myosuite.utils.video_io import write_video
 
 logger = logging.getLogger(__name__)
 
@@ -319,207 +318,6 @@ def _minimal_mjx_main(argv: list[str]) -> int:
     return 0
 
 
-def _mjlab_onnx_main(
-    onnx_path: str,
-    motion_path: str | None,
-    path_ref: str | None,
-    record: bool = False,
-    record_path: str = "fullbody_onnx_mjlab.mp4",
-    n_steps: int = 1000,
-) -> int:
-    """Run ONNX policy with CPU MuJoCo simulation and optional viewer/record.
-
-    Uses pure CPU physics (no warp/GPU) to avoid platform-specific crashes.
-    The ONNX policy runs on CPU via onnxruntime; obs are built by
-    ``FullbodyObsAdapter`` from the CPU ``MjData`` each step.
-
-    On macOS, ``mujoco.viewer.launch_passive`` requires ``mjpython``.  When
-    the viewer cannot be opened (e.g. missing ``mjpython``), pass ``--record``
-    to save an MP4 instead.
-
-    Args:
-        onnx_path: Path to the exported ``.onnx`` policy file.
-        motion_path: MuscleMimic motion key (e.g. ``KIT/314/walking_medium09_poses``).
-        path_ref: Checkpoint reference (``hf://…`` or local) for goal_params.
-        record: Save MP4 instead of opening viewer.
-        record_path: Output MP4 path (used when ``record=True``).
-        n_steps: Maximum number of steps to run.
-
-    Returns:
-        Exit code (0 on success).
-    """
-    from pathlib import Path as _Path
-
-    import mujoco
-    import numpy as np
-
-    from myosuite.integrations.musclemimic.fullbody_checkpoint_io import (
-        resolve_checkpoint_ref,
-    )
-    from myosuite.integrations.musclemimic.fullbody_local_policy import (
-        FullbodyObsAdapter,
-        OnnxPolicyRunner,
-        fullbody_history_settings_from_metadata,
-        fullbody_obs_adapter_params_from_metadata,
-        read_checkpoint_config_metadata,
-    )
-    from myosuite.integrations.musclemimic.fullbody_model import (
-        compile_mimic_fullbody_mjmodel,
-        default_mimic_fullbody_config,
-    )
-    from myosuite.integrations.musclemimic.model_versions import (
-        checkpoint_models_version,
-    )
-    from myosuite.core.trajectory_io import (
-        expand_motion_clip_to_model,
-        load_motion_clip,
-        resolve_motion_path,
-    )
-
-    onnx_path_obj = _Path(onnx_path)
-    if not onnx_path_obj.exists():
-        logger.error("--onnx file not found: %s", onnx_path_obj)
-        return 2
-    if not motion_path:
-        logger.error(
-            "--motion_path is required with --onnx. "
-            "Example: --motion_path KIT/314/walking_medium09_poses"
-        )
-        return 2
-
-    # --- Build CPU model (the physics the checkpoint was trained on) ---
-    cfg = default_mimic_fullbody_config()
-    cfg.model_version = checkpoint_models_version(path_ref)
-    model, _, _ = compile_mimic_fullbody_mjmodel(cfg)
-
-    # --- Load motion clip ---
-    try:
-        motion_file = resolve_motion_path(motion_path)
-        clip = load_motion_clip(motion_file, expected_nq=model.nq, expected_nv=model.nv)
-        # Map the clip's columns by joint name before indexing it as model qpos/qvel.
-        clip = expand_motion_clip_to_model(clip, model)
-    except FileNotFoundError as err:
-        logger.error("Could not resolve --motion_path %r: %s", motion_path, err)
-        return 2
-
-    # --- Load goal_params from checkpoint metadata ---
-    goal_params: dict = {}
-    history_settings: dict = {}
-    if path_ref:
-        try:
-            ckpt_ref = resolve_checkpoint_ref(path_ref)
-            cfg_meta = read_checkpoint_config_metadata(ckpt_ref.local_path)
-            goal_params = fullbody_obs_adapter_params_from_metadata(cfg_meta)
-            history_settings = fullbody_history_settings_from_metadata(cfg_meta)
-        except Exception as err:
-            logger.warning(
-                "Could not load goal_params from --path (%s); using defaults.", err
-            )
-
-    # --- Build obs adapter + ONNX runner ---
-    try:
-        obs_adapter = FullbodyObsAdapter(
-            model=model, clip=clip, goal_params=goal_params
-        )
-    except ValueError as err:
-        logger.error("FullbodyObsAdapter init failed: %s", err)
-        return 2
-
-    try:
-        import onnx as _onnx
-
-        _m = _onnx.load(str(onnx_path_obj), load_external_data=False)
-        obs_dim = int(_m.graph.input[0].type.tensor_type.shape.dim[1].dim_value)
-    except Exception as err:
-        logger.error("Could not read obs_dim from ONNX graph: %s", err)
-        return 2
-
-    runner = OnnxPolicyRunner(
-        onnx_path=onnx_path_obj,
-        obs_dim=obs_dim,
-        action_dim=model.nu,
-        obs_adapter=obs_adapter,
-        **history_settings,
-    )
-    logger.info(
-        "ONNX policy loaded: %s  obs_dim=%d  action_dim=%d",
-        onnx_path_obj.name,
-        obs_dim,
-        model.nu,
-    )
-
-    # --- Run ---
-    data = mujoco.MjData(model)
-    data.qpos[:] = clip.qpos[0]
-    if clip.qvel is not None and clip.qvel.shape[0] > 0:
-        data.qvel[:] = clip.qvel[0]
-    mujoco.mj_forward(model, data)
-
-    n_frames = int(clip.qpos.shape[0])
-    steps = min(max(1, n_steps), n_frames)
-
-    if record:
-        # Offscreen MP4 record — works on all platforms.
-        offwidth = int(
-            getattr(getattr(model, "vis", None) and model.vis.global_, "offwidth", 0)
-            or 0
-        )
-        offheight = int(
-            getattr(getattr(model, "vis", None) and model.vis.global_, "offheight", 0)
-            or 0
-        )
-        width = min(1280, offwidth) if offwidth > 0 else 640
-        height = min(720, offheight) if offheight > 0 else 480
-        from myosuite.integrations.musclemimic.fullbody_native_playback import (
-            side_tracking_camera,
-        )
-
-        renderer = mujoco.Renderer(model, height=height, width=width)
-        camera = side_tracking_camera(model, clip)
-        frames: list[np.ndarray] = []
-        try:
-            for i in range(steps):
-                action = runner.action_for(data, clip, i)
-                runner.step(model, data, action)
-                renderer.update_scene(data, camera=camera)
-                frames.append(np.asarray(renderer.render(), dtype=np.uint8))
-        finally:
-            renderer.close()
-        out = _Path(record_path).expanduser().resolve()
-        out.parent.mkdir(parents=True, exist_ok=True)
-        # One frame per control step of frame_skip physics steps.
-        fps = max(1, int(round(1.0 / (float(model.opt.timestep) * runner.frame_skip))))
-        write_video(str(out), np.asarray(frames), outputdict={"-r": str(fps)})
-        print(f"Saved {len(frames)}-frame policy rollout to {out}")
-        return 0
-
-    # Interactive viewer.
-    import mujoco.viewer as _mjviewer  # noqa: F401 — ensure submodule loaded
-
-    try:
-        with mujoco.viewer.launch_passive(model, data) as viewer:
-            i = 0
-            while viewer.is_running() and i < steps:
-                action = runner.action_for(data, clip, i)
-                runner.step(model, data, action)
-                viewer.sync()
-                i += 1
-        return 0
-    except RuntimeError as err:
-        if "mjpython" in str(err):
-            logger.error(
-                "mujoco.viewer requires mjpython on macOS but could not be loaded. "
-                "Use --record to save an MP4 instead:\n"
-                "  uv run myosuite-musclemimic-fullbody-eval "
-                "--backend mjlab --path %s --motion_path %s --onnx %s --record",
-                path_ref or "<path>",
-                motion_path,
-                onnx_path,
-            )
-            return 1
-        raise
-
-
 def _mjlab_play_main(argv: list[str]) -> int:
     """Delegate to mjlab's ``play`` CLI for interactive GPU→CPU visualization.
 
@@ -572,7 +370,6 @@ def _mjlab_play_main(argv: list[str]) -> int:
     parser.add_argument("--backend", type=str, default="mjlab")
     parser.add_argument("-q", "--quiet", action="store_true")
     parser.add_argument("--motion_path", type=str, default=None)
-    parser.add_argument("--onnx", type=str, default=None)
     # Consume CPU-only value flags so they don't leak to mjlab play.
     for _f in _CPU_ONLY_VALUE_FLAGS:
         parser.add_argument(_f, type=str, default=None)
@@ -599,25 +396,6 @@ def _mjlab_play_main(argv: list[str]) -> int:
         logger.info("Registered trajectory mode with clip: %s", _known.motion_path)
     else:
         register_mjlab_tasks()
-
-    # If --onnx is provided, run the CPU policy loop directly (no warp/GPU).
-    # mjlab's NativeMujocoViewer requires ManagerBasedRlEnv.reset() which can
-    # crash with warp JIT issues on some platforms; the CPU path is portable.
-    if _known.onnx:
-        record_flag = getattr(_known, "record", False)
-        record_path_val = (
-            getattr(_known, "record_path", "fullbody_onnx_mjlab.mp4")
-            or "fullbody_onnx_mjlab.mp4"
-        )
-        n_steps_val = int(getattr(_known, "n_steps", None) or 1000)
-        return _mjlab_onnx_main(
-            onnx_path=_known.onnx,
-            motion_path=_known.motion_path,
-            path_ref=None,
-            record=bool(record_flag),
-            record_path=str(record_path_val),
-            n_steps=n_steps_val,
-        )
 
     # mjlab play reads sys.argv directly, so we patch it before calling.
     task_argv = ["play", "myoMimicFullbody-v0"] + extra_argv
