@@ -543,7 +543,7 @@ Changes since **v3.1.0** (2026-11-11).
 * The Newton compatibility probe works with Newton 1.9 and Newton main. The workflow and the documented setup remove
   MyoSuite's MuJoCo first, because Newton 1.9 needs MuJoCo 4 ([#1108]).
 * **`myoFullBodyWaypoint-v0` varies the start pose again on MuJoCo 3.12 and newer.** The reset recognised no hinge or
-  slide joint there, so it added no joint noise and ignored the joint limits. MuJoCo 3.11 was not affected.
+  slide joint there, so it added no joint noise and ignored the joint limits. MuJoCo 3.11 was not affected ([#1150]).
 
 ### Dependencies
 
@@ -642,6 +642,7 @@ Changes since **v3.1.0** (2026-11-11).
 [#1108]: https://github.com/MyoHub/myosuite/pull/1108
 [#1121]: https://github.com/MyoHub/myosuite/pull/1121
 [#1126]: https://github.com/MyoHub/myosuite/pull/1126
+[#1150]: https://github.com/MyoHub/myosuite/pull/1150
 
 ## [3.1.0] - 2026-11-11
 
