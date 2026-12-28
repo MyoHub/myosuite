@@ -3,11 +3,6 @@
 # - https://github.com/facebookresearch/fairscale/blob/main/.github/workflows/release.yml
 name: MyoSuite PyPI Release
 
-# on: [push]
-# on:
-#  push:
-#    tags:
-#     - '*'
 on:
   workflow_dispatch:
 
@@ -20,9 +15,6 @@ permissions:
 concurrency:
   group: pypi-release
   cancel-in-progress: false
-# # Upon running the following instructions
-# # > git tag 0.0.1 # or whatever version you want
-# # > git push origin --tags
 # Release contract:
 # 1. Version changes happen before this workflow through the normal dev -> main
 #    PR/CI flow. This workflow never changes main or dev.

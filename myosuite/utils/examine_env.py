@@ -35,7 +35,6 @@ class RandPolicy:
         self.env.action_space.seed(seed)  # requires explicit seeding
 
     def get_action(self, obs):
-        # return self.env.np_random.uniform(high=self.env.action_space.high, low=self.env.action_space.low)
         return self.env.action_space.sample(), {
             "mode": "random samples",
             "evaluation": self.env.action_space.sample(),
