@@ -408,13 +408,20 @@ def validate_policy_manifest(
         manifest = (folder_manifest or {}).get("deployment")
     if manifest is None:
         return []
+    needed = [checkpoint]
+    if checkpoint.suffix == ".zip":  # load_policy also reads the statistics of SB3.
+        from myosuite.utils.checkpoint_utils import find_vec_normalize
+
+        needed += filter(None, [find_vec_normalize(checkpoint)])
     missing = []
-    if checkpoint.name not in manifest.get("artifacts", {}):
-        message = f"Deployment provenance has no artifact hash for {checkpoint.name}"
+    for path in needed:
+        if path.name in manifest.get("artifacts", {}):
+            continue
+        message = f"Deployment provenance has no artifact hash for {path.name}"
         if not allow_mismatch:
             raise ValueError(message)
         warnings.warn(message + " (explicit override)", stacklevel=2)
-        missing.append(f"missing artifact {checkpoint.name}")
+        missing.append(f"missing artifact {path.name}")
     if current is None:
         current = env_deployment_manifest(
             env, normalization=manifest.get("normalization")
