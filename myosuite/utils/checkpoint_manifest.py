@@ -217,7 +217,8 @@ def write_manifest(
 
     Args:
         checkpoint_dir: Folder holding the policies: ``model_*.pt`` or Stable-Baselines3
-            ``.zip`` files. All of them are recorded, with their ``VecNormalize`` statistics.
+            ``.zip`` files. The deployment section hashes them and their ``VecNormalize``
+            statistics.
         env_id: Registered env id the policy was trained on.
         contract: Contract to record; defaults to the current ``env_contract(env_id)``.
         success: Deterministic success rate in percent, if measured.
@@ -240,7 +241,7 @@ def write_manifest(
     from myosuite.utils.checkpoint_utils import find_vec_normalize
 
     checkpoint_dir = Path(checkpoint_dir)
-    sb3_policies = list(checkpoint_dir.glob("*.zip"))
+    sb3_policies = [p for p in checkpoint_dir.glob("*.zip") if p.is_file()]
     policies = [*checkpoint_dir.glob("model_*.pt"), *sb3_policies]
     if env is not None:
         built = getattr(env.unwrapped, "subject", None) or {}

@@ -74,8 +74,13 @@ def test_manifest_records_sb3_policies_and_their_statistics(tmp_path: Path) -> N
     def validate(name: str) -> list[str]:
         return validate_policy_manifest(tmp_path / name, env)
 
-    write(*policies, *statistics, "policy_replay_buffer_100_steps.pkl")
+    (tmp_path / "folder.zip").mkdir()
+    write("policy.zip")
     with make_env(env_id) as env:
+        cm.write_manifest(tmp_path, env_id, env=env)
+        assert validate("policy.zip") == []  # A policy without statistics.
+
+        write(*policies, *statistics, "policy_replay_buffer_100_steps.pkl")
         cm.write_manifest(tmp_path, env_id, env=env)
         assert validate("policy.zip") == validate("policy_100_steps.zip") == []
         manifest = cm.read_manifest(tmp_path)
@@ -88,19 +93,21 @@ def test_manifest_records_sb3_policies_and_their_statistics(tmp_path: Path) -> N
             validate("new.zip")
         with pytest.raises(ValueError, match="hash for policy_vecnormalize.pkl"):
             validate("policy.zip")
+        with pytest.warns(UserWarning, match="explicit override"):
+            assert validate_policy_manifest(
+                tmp_path / "policy.zip", env, allow_mismatch=True
+            ) == ["missing artifact policy_vecnormalize.pkl"]
         assert validate("policy_100_steps.zip") == []
 
-        # An ONNX export holds the statistics itself.
         write("policy.onnx")
         artifacts = {"policy.onnx": tmp_path / "policy.onnx"}
         write_deployment_manifest(
             tmp_path / "policy.onnx", env_deployment_manifest(env, artifacts=artifacts)
         )
-        assert validate("policy.onnx") == []
-
-        (tmp_path / "vecnormalize.pkl").write_bytes(b"changed")
-        with pytest.raises(ValueError, match="mismatch: artifact vecnormalize.pkl"):
+        (tmp_path / statistics[1]).write_bytes(b"changed")
+        with pytest.raises(ValueError, match=f"mismatch: artifact {statistics[1]}"):
             validate("policy_100_steps.zip")
+        assert validate("policy.onnx") == []  # It holds the statistics itself.
 
 
 def test_check_contract_warns_on_mismatch(
