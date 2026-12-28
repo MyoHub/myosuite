@@ -7,14 +7,16 @@ All notable changes to this project are documented in this file.
 ### Fixed
 
 * **Feet no longer touch the rough terrain above its surface.** `myoLegRoughTerrainWalk-v0`,
-  `myoChallengeChaseTagP2-v0`, `myoChallengeChaseTagP2eval-v0` and their `myoSarc`/`myoFati` variants draw heights down
-  to -0.02 m, but the base plane of their height field was at -0.001 m. MuJoCo fills the space between the base plane
-  and the surface, so slopes next to a height below the base plane were too high. A flat patch was only 1 mm thick, and
-  MuJoCo pushed a deep foot out at the bottom. The base plane is now at -0.1 m. Some foot contacts change. The published
-  rough-terrain policy solves 80.8 % of 1,000 CPU episodes (81.8 % before). The hilly, stairs and directional walks load
-  the same field and keep their contacts on the CPU. In the rough and hilly twins, about 1 % and 0.1 % of the contacts
-  change. Observations, actions and rewards are defined as before. The parity baseline of `myoLegRoughTerrainWalk-v0` is
-  regenerated.
+  `myoChallengeChaseTagP2-v0`, `myoChallengeChaseTagP2eval-v0` and their `myoSarc`/`myoFati` variants draw heights
+  down to -0.02 m, but the base plane of their height field was at -0.001 m. MuJoCo fills the space between the base
+  plane and the surface, so slopes next to a height below the base plane were too high. A flat patch was only 1 mm
+  thick, and MuJoCo pushed a deep foot out at the bottom. The base plane is now at -0.1 m. Some foot contacts change.
+  The published rough-terrain policy solves 80.8 % of 1,000 CPU episodes (81.8 % before). The hilly, stairs and
+  directional walks load the same field and keep their contacts on the CPU. In the rough and hilly twins, about 1 %
+  and 0.1 % of the contacts change. Observations, actions and rewards are defined as before. The parity baseline of
+  `myoLegRoughTerrainWalk-v0` is regenerated. `load_policy` refuses the default 3.2 policies of `myoLegWalk-v0` and of
+  the rough, hilly, forward and random-direction walks, because their manifests record the old model
+  (`docs/baseline_checkpoints.md`).
 
 ## [3.2.0]
 
