@@ -134,6 +134,9 @@ Changes since **v3.1.0** (2026-11-11).
   was skipped without a message ([#1121]).
 * `scripts/eval_mjlab_policy.py` and `find_checkpoint` warn when a local checkpoint was trained on another body than the
   env has, for example a scaled subject. Before, only baselines from Hugging Face were compared ([#1126]).
+* `write_manifest` records Stable-Baselines3 policies (`.zip`) and their `VecNormalize` statistics. Development versions
+  of 3.2.0 left them out, so `load_policy` refused these policies. Write such a manifest again. `load_policy` also
+  refuses a policy if it finds statistics that the `deployment` section of its manifest does not record ([#1152]).
 * Landmark maps raise `ValueError` if their calibration or a posture prior gives a ball or free joint a single value.
   A calibrated ball joint silently kept its rest orientation, and a prior of 0 turned it by 180 degrees ([#1034]).
 * **`myoMimic-v0`: `reset(seed=...)` fully determines the episode again.** The env adapts its start
@@ -455,6 +458,9 @@ Changes since **v3.1.0** (2026-11-11).
 * Tutorial 3.3 (inverse dynamics) fixes the swapped `cmc_abduction` / `cmc_flexion` header labels in
   `tutorials/files/3.3/trajectory.csv` (left over from the older MyoHand joint naming) and selects trajectory
   columns by joint name.
+* Tutorial 5.6 prints what ended a ChaseTag bout: a tag, a pursuer fall, the time limit, or `void` if the simulation
+  diverged. Before, it printed a fall for a bout that reached the time limit while the runner lay on the ground
+  ([#1139]).
 * DynSyn grouping (`training/dynsyn`, `python -m myosuite_dynsyn.groups`) puts the dependents of joint equalities on
   their couplings after every random velocity draw. They had their own random velocities, so on `myoLegWalk-v0`
   the knee translations left their range by up to 121 ranges and every knee-crossing muscle changed length
@@ -544,6 +550,14 @@ Changes since **v3.1.0** (2026-11-11).
   MyoSuite's MuJoCo first, because Newton 1.9 needs MuJoCo 4 ([#1108]).
 * **`myoFullBodyWaypoint-v0` varies the start pose again on MuJoCo 3.12 and newer.** The reset recognised no hinge or
   slide joint there, so it added no joint noise and ignored the joint limits. MuJoCo 3.11 was not affected ([#1150]).
+* **`load_policy` accepts the published 3.2 walking policies on Windows and with MuJoCo 3.17.** The manifests of the
+  flat, rough, hilly, forward and random-direction walks record an exact hash of the compiled model from Linux with
+  MuJoCo 3.11.0. On Windows or with another MuJoCo version, the same model has another hash, so development versions of
+  3.2.0 refused these policies there. `load_policy` now compares the env with a new env of the recorded id. It warns if
+  the two models agree, and it raises an error if they differ. The MyoSuite release (`major.minor`) and the `myo_sim`
+  version must be those of the recording. Load a policy into a new env, before its first reset, because a reset can
+  change the model. Tutorial 1.2 and the Blender renderer do so now. For the same reason, write a manifest from a new
+  env ([#1151]).
 
 ### Dependencies
 
@@ -642,7 +656,10 @@ Changes since **v3.1.0** (2026-11-11).
 [#1108]: https://github.com/MyoHub/myosuite/pull/1108
 [#1121]: https://github.com/MyoHub/myosuite/pull/1121
 [#1126]: https://github.com/MyoHub/myosuite/pull/1126
+[#1139]: https://github.com/MyoHub/myosuite/pull/1139
 [#1150]: https://github.com/MyoHub/myosuite/pull/1150
+[#1151]: https://github.com/MyoHub/myosuite/pull/1151
+[#1152]: https://github.com/MyoHub/myosuite/pull/1152
 
 ## [3.1.0] - 2026-11-11
 

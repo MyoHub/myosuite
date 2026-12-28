@@ -144,10 +144,10 @@ MyoSuite installs MuJoCo 3. Its CPU backend also runs on MuJoCo 4.0 to 4.2 (Pyth
 install, with `myo-sim` 0.3. Released mjlab versions and MJX need MuJoCo 3; mjlab on MuJoCo 4.2 needs a pinned
 development commit (see the install guide). Every checkpoint above was trained and measured on
 MuJoCo 3. Observation and action shapes and registration are unchanged. Checkpoints load as before, except those with a
-deployment manifest written on MuJoCo 3: `load_policy` refuses them unless you pass `allow_provenance_mismatch=True`. In all 224
-registered CPU envs (compared on 4.0.1 with `myo-sim` 0.2.5) the compiled models have the same sizes, options and geom contact settings (contype, conaffinity,
-condim, friction, solref, solmix, margin); the TableTennis envs' total mass differs by 0.2 g. The dynamics differ in
-these places:
+deployment manifest written on MuJoCo 3: on MuJoCo 4.1 and newer, `load_policy` refuses them unless you pass
+`allow_provenance_mismatch=True`. In all 224 registered CPU envs (compared on 4.0.1 with `myo-sim` 0.2.5) the compiled
+models have the same sizes, options and geom contact settings (contype, conaffinity, condim, friction, solref, solmix,
+margin); the TableTennis envs' total mass differs by 0.2 g. The dynamics differ in these places:
 
 - **Muscle paths.** MuJoCo 4 chooses the side of a tendon wrap by a new rule. `myo-sim` 0.3 moves three side sites, so
   `LAT2` and `SUP` keep their MuJoCo 3 path in all sampled postures and `TMAJ` at the default pose. `BIClong`, `DELT1`, `LAT3` and
@@ -421,7 +421,11 @@ It was fine-tuned with self-play on `myofullbody` (4,000 iterations, 2048 envs) 
 
 With tutorial 5.4's protocol (8 headings x 10 seeds from standing) the walker survives 78 % of the 2 s rollouts (alignment +0.86) and 69 % over 10 s (alignment +0.92) on MyoSuite 3.2. On 3.1.0 it survived 91 % and 85 %: since then the start pose puts the coupled joints on their couplings, and the walker was not retrained for it.
 
-**Manifests and releases.** Every `checkpoints/<env_id>/` folder on the Hugging Face repo has a `manifest.json` with the env id, a hash of the env contract (observation and action shapes, control step), the MyoSuite version and commit, and the success rate above. When a downloaded checkpoint is used, MyoSuite compares that hash with the current env and warns if they differ, because the policy may then not work. The repo is tagged per release (`v3.0`, `v3.1.0`, ...), and per patch release where baselines changed (`v3.0.1`); `download_baseline_checkpoint` (one env) and `download_baseline_file` (a single file, such as the MuscleMimic policy) take the tag of your installed version, the patch tag first (`v3.1.0`, then `v3.1`; `MYOSUITE_BASELINES_REVISION` or the `revision` argument override it), and fall back to `main` when no tag exists or the tag does not hold the file; they print the revision they used. Write the manifests of a baselines checkout with `python scripts/write_checkpoint_manifests.py <dir>`.
+**Manifests and releases.** Every `checkpoints/<env_id>/` folder on the Hugging Face repo has a `manifest.json` with the env id, a hash of the env contract (observation and action shapes, control step), the MyoSuite version and commit, and the success rate above. When a downloaded checkpoint is used, MyoSuite compares that hash with the current env and warns if they differ, because the policy may then not work. The repo is tagged per release (`v3.0`, `v3.1.0`, ...), and per patch release where baselines changed (`v3.0.1`); `download_baseline_checkpoint` (one env) and `download_baseline_file` (a single file, such as the MuscleMimic policy) take the tag of your installed version, the patch tag first (`v3.1.0`, then `v3.1`; `MYOSUITE_BASELINES_REVISION` or the `revision` argument override it), and fall back to `main` when no tag exists or the tag does not hold the file; they print the revision they used.
+
+The manifests of `myoLegWalk-v0`, `myoLegRoughTerrainWalk-v0`, `myoLegHillyTerrainWalk-v0`, `myoLegDirectionalForward-v0` and `myoLegDirectionalRandom-v0` at `v3.2.0` also record the compiled model (`deployment`). `load_policy` compares it with your env (see [Deployment manifests](source/developer/deployment-manifests.md)). Load these policies into a new env, before its first reset. They were recorded on Linux with MuJoCo 3.11.0. On another platform or MuJoCo version, `load_policy` needs the MyoSuite release (`major.minor`) and the `myo_sim` version of the recording, and it warns. The `myoSarc*` variants of the first three envs have another model, so pass `allow_provenance_mismatch=True` there.
+
+Write these manifests again if a new MyoSuite version changes `major.minor`, the `myo_sim` version or the model of one of these envs. Set the MyoSuite version and install the new `myo_sim` first. Evaluate the policies again. Then call `write_manifest("<dir>/checkpoints/<env_id>", "<env_id>", success=..., steps=..., note=...)` for each of them, upload the files and tag the commit. `python scripts/write_checkpoint_manifests.py <dir>` is for a checkout without manifests. It writes a manifest into each folder with `model_*.pt`. It replaces an existing manifest, whose `steps` and `note` are then lost. The new manifest of a registered env also records the compiled model.
 
 **Repository layout (planned for 3.2).** Every published file follows the structure the repo started with: a policy or
 model lives in `checkpoints/<id>/` with its `manifest.json`, and its evaluation video in `evals/eval_<id>.mp4`.
