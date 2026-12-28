@@ -180,20 +180,23 @@ def test_obs_dict_keeps_unobserved_heightmap(env_id: str) -> None:
         "myoLegHillyTerrainWalk-v0",
         "myoLegStairTerrainWalk-v0",
         "myoChallengeChaseTagP2-v0",
+        "myoChallengeChaseTagP2eval-v0",
+        "myoChallengeChaseTagFBP2-v0",
     ],
 )
-def test_terrain_is_thicker_than_a_foot(env_id: str) -> None:
+def test_base_plane_is_far_below_the_terrain(env_id: str) -> None:
     """MuJoCo fills the space between the surface and the base plane.
 
     A height below the base plane raises the slopes. A foot is pushed down once its axis
-    is below the middle of the field, so the field has to be thicker than a foot (40 mm).
+    is below the middle of the field. With 50 mm of terrain, the contacts are the same as
+    with 1 m.
     """
     env = make_env(env_id)
     try:
-        model = env.unwrapped.model
-        _, _, top, base = model.hfield_size[model.geom_dataid[model.geom("terrain").id]]
+        field = env.unwrapped.model.hfield("terrain")
+        _, _, top, base = field.size
         for seed in range(8):
             env.reset(seed=seed)
-            assert model.hfield_data.min() * top + base > 0.05
+            assert field.data.min() * top + base > 0.05
     finally:
         env.close()

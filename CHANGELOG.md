@@ -11,8 +11,10 @@ All notable changes to this project are documented in this file.
   to -0.02 m, but the base plane of their height field was at -0.001 m. MuJoCo fills the space between the base plane
   and the surface, so slopes next to a height below the base plane were too high. A flat patch was only 1 mm thick, and
   MuJoCo pushed a deep foot out at the bottom. The base plane is now at -0.1 m. Some foot contacts change. The published
-  rough-terrain policy solves 80.8 % of 1,000 CPU episodes (81.8 % before). Observations, actions and rewards are
-  defined as before. The parity baseline of `myoLegRoughTerrainWalk-v0` is regenerated.
+  rough-terrain policy solves 80.8 % of 1,000 CPU episodes (81.8 % before). The hilly, stairs and directional walks load
+  the same field and keep their contacts on the CPU. In the rough and hilly twins, about 1 % and 0.1 % of the contacts
+  change. Observations, actions and rewards are defined as before. The parity baseline of `myoLegRoughTerrainWalk-v0` is
+  regenerated.
 
 ## [3.2.0]
 
