@@ -8,7 +8,7 @@ import numpy as np
 import pytest
 from gymnasium.utils.env_checker import check_env
 
-from myosuite.envs.waypoint import WaypointEnv, WaypointTaskCfg
+from myosuite.envs.waypoint import RootLayout, WaypointEnv, WaypointTaskCfg
 from myosuite.terms.waypoint import (
     WaypointRouteCfg,
     sample_route,
@@ -73,6 +73,15 @@ def test_controlled_route_solves_and_resets(model: mujoco.MjModel) -> None:
     again, _ = env.reset(seed=12)
     np.testing.assert_array_equal(first, again)
     assert env.next_waypoint == 0 and np.all(env.data.qvel == 0)
+
+
+def test_reset_noise_reaches_every_hinge_and_slide(model: mujoco.MjModel) -> None:
+    """MuJoCo's newer enums do not compare equal to numpy integers from the left."""
+    adr = [
+        int(a) for a, t in zip(model.jnt_qposadr, model.jnt_type) if int(t) in (2, 3)
+    ]
+    assert adr
+    assert np.flatnonzero(RootLayout.from_model(model).noise_mask).tolist() == adr
 
 
 def test_failing_never_beats_progress(model: mujoco.MjModel) -> None:
