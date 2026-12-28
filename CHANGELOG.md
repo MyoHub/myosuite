@@ -134,6 +134,9 @@ Changes since **v3.1.0** (2026-11-11).
   was skipped without a message ([#1121]).
 * `scripts/eval_mjlab_policy.py` and `find_checkpoint` warn when a local checkpoint was trained on another body than the
   env has, for example a scaled subject. Before, only baselines from Hugging Face were compared ([#1126]).
+* `write_manifest` records Stable-Baselines3 policies (`.zip`) and their `VecNormalize` statistics. Before, `load_policy`
+  refused such a policy if its folder had a manifest with the compiled model. It now also refuses statistics that the
+  manifest does not record ([#1152]).
 * Landmark maps raise `ValueError` if their calibration or a posture prior gives a ball or free joint a single value.
   A calibrated ball joint silently kept its rest orientation, and a prior of 0 turned it by 180 degrees ([#1034]).
 * **`myoMimic-v0`: `reset(seed=...)` fully determines the episode again.** The env adapts its start
@@ -643,6 +646,7 @@ Changes since **v3.1.0** (2026-11-11).
 [#1121]: https://github.com/MyoHub/myosuite/pull/1121
 [#1126]: https://github.com/MyoHub/myosuite/pull/1126
 [#1150]: https://github.com/MyoHub/myosuite/pull/1150
+[#1152]: https://github.com/MyoHub/myosuite/pull/1152
 
 ## [3.1.0] - 2026-11-11
 

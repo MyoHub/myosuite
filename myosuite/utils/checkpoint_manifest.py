@@ -216,7 +216,8 @@ def write_manifest(
     """Write ``manifest.json`` into a checkpoint folder.
 
     Args:
-        checkpoint_dir: Folder holding the ``model_*.pt`` files.
+        checkpoint_dir: Folder holding the policies: ``model_*.pt`` or Stable-Baselines3
+            ``.zip`` files. All of them are recorded, with their ``VecNormalize`` statistics.
         env_id: Registered env id the policy was trained on.
         contract: Contract to record; defaults to the current ``env_contract(env_id)``.
         success: Deterministic success rate in percent, if measured.
@@ -236,7 +237,11 @@ def write_manifest(
         it also records that release (``musclemimic_models_version``): its physics differ between
         releases while the contract does not, and loaders build the recorded one.
     """
+    from myosuite.utils.checkpoint_utils import find_vec_normalize
+
     checkpoint_dir = Path(checkpoint_dir)
+    sb3_policies = list(checkpoint_dir.glob("*.zip"))
+    policies = [*checkpoint_dir.glob("model_*.pt"), *sb3_policies]
     if env is not None:
         built = getattr(env.unwrapped, "subject", None) or {}
         for name, value in (subject_record(scales, total_mass) or {}).items():
@@ -269,7 +274,8 @@ def write_manifest(
                 artifacts={
                     p.relative_to(checkpoint_dir).as_posix(): p
                     for p in (
-                        *checkpoint_dir.glob("model_*.pt"),
+                        *policies,
+                        *filter(None, map(find_vec_normalize, sb3_policies)),
                         *(checkpoint_dir / "params").rglob("*.yaml"),
                     )
                 },
@@ -289,7 +295,7 @@ def write_manifest(
         "created": datetime.now(timezone.utc).date().isoformat(),
         "success_percent": success,
         "train_steps": steps,
-        "files": sorted(p.name for p in checkpoint_dir.glob("model_*.pt")),
+        "files": sorted(p.name for p in policies),
         "note": note,
     }
     if action_map is not None:
