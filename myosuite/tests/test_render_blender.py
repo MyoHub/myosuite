@@ -476,6 +476,27 @@ def test_checkpoint_symlink_keeps_format_and_rejects_mismatch(
     assert not (tmp_path / "output" / "render.json").exists()
 
 
+def test_checkpoint_is_loaded_before_the_reset(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A reset can change the model that load_policy compares with the recorded one."""
+    pytest.importorskip("pxr")
+    from myosuite.utils import checkpoint_utils
+
+    env, calls = _Env(), []
+    reset = env.reset
+    monkeypatch.setattr(
+        env, "reset", lambda **kwargs: calls.append("reset") or reset(**kwargs)
+    )
+    monkeypatch.setattr(
+        checkpoint_utils,
+        "load_policy",
+        lambda *args, **kwargs: calls.append("load") or (lambda obs: np.zeros(1)),
+    )
+    blender_render.export_rollout(_config(tmp_path, tmp_path / "model_1.pt"), env=env)
+    assert calls == ["load", "reset"]
+
+
 def test_muscle_mesh_option_checks_env_and_downloads_on_use(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
