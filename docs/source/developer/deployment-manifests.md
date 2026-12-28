@@ -37,9 +37,10 @@ The deployment section contains:
 
 The physical hash algorithm is versioned and tied to the recorded MuJoCo version and platform. Native versions may
 produce different compiled representations for equivalent XML. The Windows and Linux builds of one version also
-differ, in the last digits of some values and in the order of mesh polygons. In some hand envs (for example
-`myoHandReachFixed-v0`), the last digits also depend on the CPU, because numpy rounds products differently with
-AVX-512. Those of scaled bodies can depend on the CPU too. Recheck physics/parity before overriding a difference.
+differ, in the last digits of some values and in the order of mesh polygons. In some hand envs, the last digits also
+depend on the CPU, because numpy rounds products differently with AVX-512 (for example in `myoHandReachFixed-v0`) or
+without AVX2 (in `myoChallengeBimanual-v0`). Those of scaled bodies can depend on the CPU too. Recheck physics/parity
+before overriding a difference.
 The hash includes nominal model values; it does not describe a domain-randomization distribution, arbitrary Python
 code or mutable episode state. Record wrapper/command/randomization configuration in the explicit interface
 metadata.
@@ -106,10 +107,10 @@ optional dependency differences are recorded but are not themselves incompatibil
 Override only reviewed differences with `allow_provenance_mismatch=True` (`verify --allow-provenance-mismatch`); every
 difference produces a warning.
 
-If a policy was recorded with another MuJoCo version or platform, `load_policy` builds a new env of the recorded
-`env_id` and compares the exact hash of your env with it. It raises an error if they differ. If they agree, it
-compares the other recorded fields and loads the policy with a warning. MuJoCo 4 has other physics options, so it
-refuses policies recorded with MuJoCo 3.
+If the exact hash of your env is not the recorded one and the policy was recorded with another MuJoCo version or
+platform, `load_policy` builds a new env of the recorded `env_id` and compares the hash of your env with it. It raises
+an error if they differ. If they agree, it compares the other recorded fields and loads the policy with a warning.
+MuJoCo 4 has other physics options, so it refuses policies recorded with MuJoCo 3.
 
 With the MuJoCo version and platform of the recording, `load_policy` compares the recorded hash directly and builds no
 new env. It can therefore also refuse a policy for a hand or a scaled body that was recorded on another type of CPU.
@@ -121,10 +122,11 @@ name another model:
 - The MyoSuite release (`major.minor`), the `myo_sim` version or the `musclemimic_models` release is not the recorded
   one.
 - `manifest.json` has `model_from_env_id: false`. When it was written, a new env of that id did not have the recorded
-  model, because of a reset, a wrapper, a task argument, a scaled body, an edit, your own task or a terrain that the
-  env draws when it is built (`myoChallengeChaseTagP2-v0`). The field is also `false` if `write_manifest` got a
-  `deployment` that another installation recorded. In this case and after a reset, write the manifest again from a new
-  env. A manifest without this field counts as `true` if it has no `subject` (the record of a scaled body).
+  model, because of a reset, a wrapper, a task argument, an edit, your own task or a terrain that the env draws when it
+  is built (`myoChallengeChaseTagP2-v0`), or because `write_manifest` got a `deployment` that another installation
+  recorded. `write_manifest` warns in these cases. After a reset or with a `deployment` of another installation, write
+  the manifest again from a new env. For a scaled body, the field is always `false`, without a comparison or a warning.
+  A manifest without this field counts as `true` if it has no `subject` (the record of a scaled body).
 - The policy has a sidecar (`<policy>.manifest.json`, as the ONNX export writes it), which names no env id.
 
 `load_policy` also refuses a policy in an env with another model than the recorded env, for example a policy of
