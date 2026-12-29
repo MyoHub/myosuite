@@ -6,10 +6,6 @@ All notable changes to this project are documented in this file.
 
 MyoSuite 3.2 turns recorded motion into muscle activity, runs trained policies in the browser, and makes task scores more reliable.
 
-```bash
-pip install -U myosuite
-```
-
 > [!IMPORTANT]
 > Some fixes change what a policy observes or how it is scored. Read *Breaking changes* before you reuse a policy or compare scores with 3.1.
 
