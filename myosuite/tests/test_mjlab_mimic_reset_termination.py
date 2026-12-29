@@ -15,6 +15,7 @@ from __future__ import annotations
 import copy
 import functools
 from collections.abc import Callable, Iterator
+from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 
@@ -714,6 +715,90 @@ def test_reward_mode_reaches_the_env_cfg_builder() -> None:
             clip=clip,
             reward_mode="env",
         )
+
+
+# ---------------------------------------------------------------------------
+# Registration: errors raise, a second registration replaces the first
+# ---------------------------------------------------------------------------
+
+
+@pytest.fixture
+def task_registry(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
+    """The live mjlab task registry; the test's changes are undone afterwards."""
+    import mjlab.tasks.registry as registry
+
+    monkeypatch.setattr(registry, "_REGISTRY", dict(registry._REGISTRY))
+    return registry._REGISTRY
+
+
+def _clip_file(path: Path, n_frames: int, *, with_sites: bool = True) -> Path:
+    """Write a synthetic full-body clip as ``.npz``."""
+    clip = _synthetic_clip("fullbody", n_frames=n_frames)
+    sites = {"site_xpos": clip.site_xpos, "site_names": np.asarray(clip.site_names)}
+    np.savez(
+        path,
+        qpos=clip.qpos,
+        qvel=clip.qvel,
+        frequency=clip.frequency_hz,
+        **(sites if with_sites else {}),
+    )
+    return path
+
+
+def test_bootstrap_with_another_clip_replaces_the_mimic_tasks(
+    task_registry: dict[str, Any], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The second call raised "already registered" and kept the first clip."""
+    from myosuite.envs.myo.backends.mjlab import mimic_mjlab_env as mimic
+    from myosuite.envs.myo.backends.mjlab.register_mjlab_tasks import (
+        bootstrap_myosuite_mjlab_registry,
+    )
+
+    # The number of clip frames stands in for the env cfg.
+    monkeypatch.setattr(
+        mimic, "_make_mimic_env_cfg", lambda **kw: kw["clip"].qpos.shape[0]
+    )
+    ids = ("myoMimicFullbody-v0", "myoMimicBimanual-v0")
+    for n_frames in (10, 20):
+        clip = _clip_file(tmp_path / f"{n_frames}.npz", n_frames)
+        bootstrap_myosuite_mjlab_registry(clip_path=clip)
+        assert [task_registry[env_id].env_cfg for env_id in ids] == [n_frames] * 2
+
+
+def test_bootstrap_raises_for_an_unusable_clip_in_the_environment(
+    task_registry: dict[str, Any], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """``MIMIC_CLIP`` without site positions only logged a warning."""
+    from myosuite.envs.myo.backends.mjlab.register_mjlab_tasks import (
+        bootstrap_myosuite_mjlab_registry,
+    )
+
+    clip = _clip_file(tmp_path / "no_sites.npz", 10, with_sites=False)
+    monkeypatch.delenv("MYOSUITE_MIMIC_CLIP", raising=False)
+    monkeypatch.setenv("MIMIC_CLIP", str(clip))
+    with pytest.raises(ValueError, match="site_xpos"):
+        bootstrap_myosuite_mjlab_registry()
+
+
+def test_a_broken_bimanual_model_stops_the_registration(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """An error of the bimanual part and a model without muscles reach the caller."""
+    from myosuite.envs.myo.backends.mjlab import mimic_mjlab_env as mimic
+    from myosuite.integrations.musclemimic import bimanual_model
+
+    def broken(*_args: Any, **_kwargs: Any) -> None:
+        raise RuntimeError("broken bimanual model")
+
+    def empty(*_args: Any, **_kwargs: Any) -> tuple[mujoco.MjSpec, str]:
+        return mujoco.MjSpec(), "empty"
+
+    for build, message in ((broken, "broken bimanual"), (empty, "No muscle actuators")):
+        monkeypatch.setattr(bimanual_model, "build_mimic_bimanual_spec", build)
+        with pytest.raises(RuntimeError, match=message):
+            mimic.register_mimic_mjlab_tasks(
+                register_mjlab_task=lambda **_: None, rl_cfg_fn=lambda: None
+            )
 
 
 # ---------------------------------------------------------------------------

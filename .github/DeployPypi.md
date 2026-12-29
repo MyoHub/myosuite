@@ -10,24 +10,23 @@ Finish the entry in the [changelog](../CHANGELOG.md). In place of a date, link t
 python .github/release_utils.py --release-type minor --update-version
 ```
 
-Use `patch` or `major` for the corresponding increment. Merge the reviewed changes into `dev`, then promote `dev` to `main` through the release pull request.
+Use `patch` or `major` for the corresponding increment. The published policies that record their compiled model need new manifests if `major.minor`, the `myo-sim` version or one of their models changed. Write them after the version change, and upload and tag them before the release (see **Manifests and releases** in [baseline_checkpoints.md](../docs/baseline_checkpoints.md)). Merge the reviewed changes into `dev`, then promote `dev` to `main` through the release pull request.
 
 ## Check the release commit
 
 From a clean checkout of the release commit, run these commands at the repository root.
 
 ```bash
-git fetch origin main dev
+git fetch origin main
 git rev-parse HEAD origin/main
-git diff --exit-code origin/main origin/dev
 python .github/release_utils.py --release-type current
 ```
 
-The two commit IDs must match. The diff must be empty. Confirm that the last command prints the intended version and tag. Keep the file trees of `main` and `dev` identical through tagging.
+The two commit IDs must match. Confirm that the last command prints the intended version and tag. `dev` may already contain newer changes; they are not part of the release.
 
 ## Publish and verify
 
-In GitHub Actions, select **MyoSuite PyPI Release**, choose **Run workflow** and select `main`. The workflow takes no version input. It builds the distributions, checks the wheel and rechecks the branches. It creates the tag on the release commit or reuses a tag pointing to that commit. A tag pointing elsewhere stops the release.
+In GitHub Actions, select **MyoSuite PyPI Release**, choose **Run workflow** and select `main`. The workflow takes no version input. It builds the distributions, checks the wheel and rechecks that `main` has not moved. It creates the tag on the release commit or reuses a tag pointing to that commit. A tag pointing elsewhere stops the release.
 
 The workflow creates the GitHub Release before publishing to PyPI. Check the publish job and the installation tests for the exact version on Linux, macOS and Windows before announcing the release.
 

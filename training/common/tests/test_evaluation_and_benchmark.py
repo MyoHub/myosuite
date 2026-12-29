@@ -343,6 +343,19 @@ def _use_synthetic_clip(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None
 
 
 @pytest.mark.tier2
+def test_mimic_task_has_no_success_rate(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """``myoMimic-v0`` has no success criterion for a step, so 0 % would be wrong."""
+    _use_synthetic_clip(tmp_path, monkeypatch)
+    out = evaluate_policy_cpu(
+        "myoMimic-v0", lambda _obs: np.zeros(354, np.float32), episodes=1, seed=1
+    )
+    assert out["final_solved_rate"] is out["any_step_solved_rate"] is None
+    assert out["mean_episode_length"] > 0
+
+
+@pytest.mark.tier2
 def test_mimic_eval_starts_do_not_depend_on_the_policy(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

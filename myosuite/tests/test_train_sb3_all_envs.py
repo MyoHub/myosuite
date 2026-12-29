@@ -14,6 +14,7 @@ import pytest
 from myosuite.utils.sb3_sweep import (
     WinnerPpoConfig,
     budget_for,
+    has_solved_flag,
     improved,
     improvement_threshold,
     is_excluded_env_id,
@@ -85,6 +86,12 @@ def test_winner_ppo_config_divides_rollout() -> None:
     cfg4 = WinnerPpoConfig.for_n_envs(4)
     assert cfg4.n_steps == 1024
     assert (4 * cfg4.n_steps) % cfg4.batch_size == 0
+
+
+def test_has_solved_flag() -> None:
+    assert has_solved_flag({"solved": False})
+    assert has_solved_flag({"rwd_dict": {"solved": 0.0}})
+    assert not has_solved_flag({"solved": None, "rwd_dict": None})
 
 
 def test_solved_from_info() -> None:

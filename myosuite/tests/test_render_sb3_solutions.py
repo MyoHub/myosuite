@@ -99,3 +99,19 @@ def test_rollouts_count_as_solved_only_on_their_last_step() -> None:
     best = _best_rollout(env, policy, seed=0, candidates=5, max_steps=10)
     assert best["solved_count"] == 1
     assert best["seed"] == 2  # median return, not the solved seed 4
+
+
+def test_env_without_a_solved_flag_has_no_solved_count(tmp_path: Path) -> None:
+    from scripts.render_sb3_solutions import _best_rollout, _write_index
+
+    class _NoFlagEnv(_PassThroughEnv):
+        def step(self, action):  # noqa: ANN001, ANN202
+            return *super().step(action)[:4], {}
+
+    best = _best_rollout(
+        _NoFlagEnv(), lambda obs: np.zeros(1), seed=0, candidates=3, max_steps=10
+    )
+    assert best["solved"] is best["solved_count"] is None
+    row = {"env_id": "myoMimic-v0", "status": "ok", "candidates": 3, **best}
+    text = _write_index(tmp_path, [row]).read_text(encoding="utf-8")
+    assert "| `myoMimic-v0` | n/a |" in text and "over 0 envs" in text

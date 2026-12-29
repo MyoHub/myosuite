@@ -22,4 +22,6 @@ Publications
 
 * Ankit Bhattarai, Hannah Selder, Florian Fischer, Arthur Fleig, Per Ola Kristensson, `MyoInteract: A Framework for Fast Prototyping of Biomechanical HCI Tasks using Reinforcement Learning <https://arxiv.org/abs/2602.15245>`_, *ACM Designing Interactive Systems Conference (DIS)*, 2026 `doi <https://doi.org/10.1145/3800645.3812899>`__
 
+* Cheryl Wang et al., `MyoChallenge 2025: A New Benchmark for Human Athletic Intelligence <https://arxiv.org/abs/2605.15650>`_, *arXiv:2605.15650*, 2026 `evaluation template <https://github.com/MyoHub/myochallenge_2025eval>`__
+
 See :doc:`references` for the sources behind the models, the muscle conditions, the controllers and the motion data.

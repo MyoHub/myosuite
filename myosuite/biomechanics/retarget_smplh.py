@@ -665,11 +665,11 @@ class SMPLHSource:
         mujoco.mj_kinematics(m, d)
         Rp = np.empty(9)
         mujoco.mju_quat2Mat(Rp, quat[k])
-        R_root = Rp.reshape(3, 3) @ d.xmat[m.body("pelvis").id].reshape(3, 3).T
-        qr = np.empty(4)
-        mujoco.mju_mat2Quat(qr, R_root.ravel())
-        q[3:7] = qr
-        q[:3] = pos[0] - R_root @ (c.model_pos[0] - q[:3])
+        R_turn = Rp.reshape(3, 3) @ d.xmat[m.body("pelvis").id].reshape(3, 3).T
+        turn = np.empty(4)
+        mujoco.mju_mat2Quat(turn, R_turn.ravel())
+        mujoco.mju_mulQuat(q[3:7], turn, c.qpos[3:7])
+        q[:3] = pos[0] - R_turn @ (c.model_pos[0] - q[:3])
         return q
 
     def finish(
