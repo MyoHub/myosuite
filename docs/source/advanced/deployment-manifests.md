@@ -129,12 +129,16 @@ resolution through an unpinned default. Directory checkpoints get a sorted per-f
 
 ## Load a policy
 
-`load_policy` and ONNX CPU verification validate new manifests before deserializing/inferencing. Missing legacy
-manifests retain their previous behavior. Automatic validation authenticates frozen normalization through the bytes of
-the policy and of the SB3 statistics file; custom references/I/O require `current_deployment` built from the real
-configuration. Runtime backend and optional dependency differences are recorded but are not themselves
-incompatibilities: CPU, GPU and browser differ. Override only reviewed differences with
+`load_policy` and ONNX CPU verification validate new manifests before deserializing/inferencing. Automatic validation
+authenticates frozen normalization through the bytes of the policy and of the SB3 statistics file; custom references/I/O
+require `current_deployment` built from the real configuration. Runtime backend and optional dependency differences are
+recorded but are not themselves incompatibilities: CPU, GPU and browser differ. Override only reviewed differences with
 `allow_provenance_mismatch=True` (`verify --allow-provenance-mismatch`); every difference produces a warning.
+
+Without a recorded `deployment`, there is nothing to validate, with one exception: `load_policy` compares the body of a
+scaled env with the `subject` in `manifest.json`. A policy without this record counts as trained on the nominal body. If
+the bodies differ or cannot be compared, `load_policy` warns, and with `strict=True` it raises an error.
+`allow_provenance_mismatch=True` turns this error into a warning.
 
 ### Model check
 

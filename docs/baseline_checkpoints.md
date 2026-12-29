@@ -50,10 +50,11 @@ run with `python scripts/train_mjlab.py <env_id> --agent.resume True --agent.loa
 A body scaled to a subject (`make_env(env_id, scales=..., total_mass=...)`) changes the
 dynamics even though the observation and action shapes stay the same. The published
 checkpoints are trained on the nominal body. A policy trained on a subject should record it
-with `write_manifest(..., scales=..., total_mass=...)` and be checked with
-`check_contract(..., scales=..., total_mass=..., strict=True)` before loading. A different
-or unrecorded body is then rejected. Nominal checkpoints are checked as before. See the
-body-scaling guide.
+with `write_manifest(..., scales=..., total_mass=...)`. `load_policy` then rejects an env with
+another body. With `strict=True`, it also rejects a scaled env if the checkpoint records no
+body. `check_contract(..., scales=..., total_mass=..., strict=True)` compares the bodies
+without loading the policy. Nominal checkpoints are checked as before. See the body-scaling
+guide.
 
 | Env                          | Checkpoint         | Deterministic success         |
 | ---------------------------- | ------------------ | ----------------------------- |
