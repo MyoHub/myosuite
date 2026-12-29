@@ -4,6 +4,18 @@ All notable changes to this project are documented in this file.
 
 ## [3.3.0] - Unreleased
 
+### Added
+
+* **Offsets for OpenSim motions.** `opensim_motion_to_qpos` has a new option `offsets`, which adds a constant to a
+  coordinate. Motions of Rajagopal-family models (OpenCap, AddBiomechanics) need `signs={}` and
+  `offsets=RAJAGOPAL2016_OFFSETS` on MyoFullBody. These models count `pro_sup_r` and `pro_sup_l` from full supination,
+  MyoFullBody counts them from neutral. Without the offsets both forearms are pronated by 90 degrees too much, and no
+  warning appears. The default adds nothing, so convert such motions again with the option ([#1125]).
+* **The mjlab twin of `myoMimic-v0` draws its reference motion.** mjlab's viewers and the videos of
+  `scripts/train_mjlab.py` show the bones of the reference body and a sphere at the reference position of each tracked
+  body. To hide it, clear *Enabled* under *Debug Viz* in the browser viewer, or press R in the native viewer.
+  `debug_vis=False` in `MotionCommandCfg` turns it off. Observations, rewards and resets are unchanged ([#1120]).
+
 ### Changed
 
 * **`make_env` rejects options that the env does not have.** `make_env("myoLegWalk-v0", scale=0.9)` built the nominal body
@@ -11,7 +23,47 @@ All notable changes to this project are documented in this file.
   backends and lists the options of the env. An env class of your own has to declare its options in `__init__`; an option
   that it only reads from `**kwargs` is rejected. A pickled env that was built with an unknown option no longer loads.
   `make_env(env_id, seed=...)` now seeds every single-agent env. The `ModularTaskEnv` ids, `myoMimicFullbody-v0`,
-  `myoMimicBimanual-v0` and `myoFullBodyDirectional-v0` ignored the seed until a reset passed one.
+  `myoMimicBimanual-v0` and `myoFullBodyDirectional-v0` ignored the seed until a reset passed one ([#1133]).
+* **A motion clip in `MYOSUITE_MIMIC_CLIP` or `MIMIC_CLIP` that cannot be registered raises an error.** When the
+  registration failed, 3.2.0 only logged a warning, and `make_env("myoMimicFullbody-v0", backend="mjlab")` then reported
+  that the env has no mjlab twin. Now `make_env(..., backend="mjlab")` and `scripts/train_mjlab.py` stop for every env
+  id, and the error names the file and the cause. This includes a valid clip when `musclemimic_models` is not installed.
+  Correct the clip, install the extra `myosuite[musclemimic]` or unset the variable. Errors in the registration of
+  `myoMimicBimanual-v0` are raised too ([#1136]). A path without a file is still ignored.
+* **`apply_mimic_bimanual_spec_edits` compares whole joint and muscle names.** `finger_joint_tokens` and
+  `finger_muscle_tokens` also accepted parts of names before. A part of a joint name now removes no joint, and no error
+  appears. A part of a muscle name still removes the tendons but keeps the muscles, so the model does not compile. Pass
+  whole names, for example `mcp2_flexion_r` and `mcp2_flexion_l`. The models that MyoSuite builds are unchanged ([#1144]).
+* **The experimental MJX backend uses the fatigue class of `myo_sim`.** `CumulativeFatigue` in
+  `myosuite.envs.myo.backends.mjx.fatigue_jax` is now the class of `myo_sim.physics.fatigue_jax`, which keeps its state
+  on the object. Code that calls the class directly has to follow the new signatures: `compute_act(act)` returns `(MA,
+  MR, MF)`, `get_effort()` takes no arguments, and `reset` takes the random key as `key=`. The config and the
+  observations of `FatigueWrapper` are unchanged ([#1143]).
+
+### Fixed
+
+* **A second motion clip replaces the first one on mjlab again.** In 3.2.0, a second call of
+  `bootstrap_myosuite_mjlab_registry(clip_path=...)` in the same process raised `Task 'myoMimicFullbody-v0' is already
+  registered`, and the envs kept the first clip. This worked in 3.1.0. With 3.2.0, start a new process for each clip
+  ([#1136]).
+* **`myoMimic-v0` no longer reports a success rate of 0 % for every policy.** The CPU env has no success criterion for a
+  step, but it set `solved = False` on every step. `info` has no `solved` entry now, so read it with
+  `info.get("solved")`. For such an env, `score_policy` gives `None` for both success rates, `env.evaluate_success`
+  returns `None`, and `scripts/train_sb3.py`, `scripts/render_sb3_solutions.py` and `examine_env` print `n/a`. Use the
+  tracking metrics instead, for example `tracked_to_end`. Observations, rewards and terminations are unchanged
+  ([#1137]).
+* **SMPL-H fits start on the pelvis of the first frame.** In 3.1.0 and 3.2.0, `SMPLHSource` left out the root rotation
+  of the calibration pose, so on MyoFullBody each fit started with the pelvis turned by 90 degrees. The solver corrected
+  this on a synthetic walk, where the fitted `qpos` changes by less than 1e-5 ([#1140]).
+
+[#1120]: https://github.com/MyoHub/myosuite/pull/1120
+[#1125]: https://github.com/MyoHub/myosuite/pull/1125
+[#1133]: https://github.com/MyoHub/myosuite/pull/1133
+[#1136]: https://github.com/MyoHub/myosuite/pull/1136
+[#1137]: https://github.com/MyoHub/myosuite/pull/1137
+[#1140]: https://github.com/MyoHub/myosuite/pull/1140
+[#1143]: https://github.com/MyoHub/myosuite/pull/1143
+[#1144]: https://github.com/MyoHub/myosuite/pull/1144
 
 ## [3.2.0]
 
