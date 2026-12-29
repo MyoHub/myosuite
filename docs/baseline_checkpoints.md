@@ -289,7 +289,7 @@ On the CPU, the hilly, stairs and directional walks load the same field and keep
 reach of the feet. The run track (`myoChallengeOslRunFixed-v0`, `myoChallengeOslRunRandom-v0`) keeps the old base plane
 and the error of the thin field.
 
-`load_policy` refuses the published 3.2 policies of `myoLegWalk-v0` (`model_2056.pt`), `myoLegHillyTerrainWalk-v0`
+In 3.3.0, `load_policy` refuses the published 3.2 policies of `myoLegWalk-v0` (`model_2056.pt`), `myoLegHillyTerrainWalk-v0`
 (`model_3326.pt`), `myoLegRoughTerrainWalk-v0` (`model_3203.pt`), `myoLegDirectionalForward-v0` (`model_555.pt`) and
 `myoLegDirectionalRandom-v0` (`model_4087.pt`), because their `manifest.json` records the model with the old base
 plane (`allow_provenance_mismatch=True` overrides this). `find_checkpoint` and `scripts/eval_mjlab_policy.py` give no
