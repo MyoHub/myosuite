@@ -95,6 +95,7 @@ Choose your path
 
    suite
    blender_rendering
+   distribution-matching-reward
 
 .. toctree::
    :maxdepth: 1
@@ -113,7 +114,6 @@ Choose your path
    developer/deployment-manifests
    developer/training-guidelines
    developer/agent-workflow
-   developer/distribution-matching-reward
    developer/log
 
 .. toctree::
