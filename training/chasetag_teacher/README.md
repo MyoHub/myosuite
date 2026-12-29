@@ -73,13 +73,15 @@ files of earlier versions are no longer read and can be deleted.
 ## Install
 
 ```bash
-pip install "myosuite[mjlab]"
-pip install "git+https://github.com/MyoHub/myosuite.git@v3.1.0#subdirectory=training/supermimic"
-pip install "git+https://github.com/MyoHub/myosuite.git@v3.1.0#subdirectory=training/chasetag_teacher"
+pip install "myosuite[mjlab]==3.2.0"
+pip install "git+https://github.com/MyoHub/myosuite.git@v3.2.0#subdirectory=training/supermimic"
+pip install "git+https://github.com/MyoHub/myosuite.git@v3.2.0#subdirectory=training/chasetag_teacher"
 # or, from a checkout: pip install -e ".[mjlab]" -e training/supermimic -e training/chasetag_teacher
 ```
 
-Install all three from the same branch.
+The project needs MyoSuite 3.2 or newer. Install all three from the same release or from the same checkout.
+`myosuite-supermimic` is not on PyPI, so pip needs `training/supermimic` installed first. In a checkout, uv takes it
+from `training/supermimic`.
 
 ## Evaluate the published directional walker
 

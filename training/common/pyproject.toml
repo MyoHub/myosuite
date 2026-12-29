@@ -10,17 +10,17 @@ readme = "README.md"
 requires-python = ">=3.10"
 license = { file = "LICENSE" }
 # Uses myosuite.utils.{policy_utils,sb3_sweep,export_onnx,onnx_checkpoint,checkpoint_manifest,deployment_manifest};
-# install MyoSuite from the same checkout (or dev) first.
+# 3.2.0 is the first release that has them. A checkout needs MyoSuite from the same commit (see README).
 dependencies = [
-    "myosuite",
+    "myosuite>=3.2",
     "numpy",
 ]
 
 [project.optional-dependencies]
 torch = ["torch"]
-onnx = ["myosuite[onnx]", "onnx", "torch"]
-rl = ["myosuite[rl]"]
-mjlab = ["myosuite[mjlab]", "mjlab>=1.6", "tensorboard"]
+onnx = ["myosuite[onnx]>=3.2", "onnx", "torch"]
+rl = ["myosuite[rl]>=3.2"]
+mjlab = ["myosuite[mjlab]>=3.2", "mjlab>=1.6", "tensorboard"]
 test = [
     "pytest",
     "torch",

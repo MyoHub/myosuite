@@ -84,7 +84,8 @@ REQUIRED_MYOSUITE_APIS: dict[str, tuple[str, ...]] = {
         "write_deployment_manifest",
     ),
     "myosuite.utils.policy_utils": ("score_policy",),
-    "myosuite.utils.sb3_sweep": ("solved_from_info",),
+    # Added with the None that score_policy returns for envs without a success flag (#1137).
+    "myosuite.utils.sb3_sweep": ("has_solved_flag", "solved_from_info"),
     "myosuite.utils.onnxruntime_utils": ("require_onnxruntime",),
     "myosuite.envs.myo.tasks.mimic.tracking.metrics": ("evaluate",),
 }
