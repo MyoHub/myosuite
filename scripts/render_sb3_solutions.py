@@ -222,19 +222,20 @@ def _rollout_score(
     """Evaluate one deterministic rollout without rendering.
 
     ``solved`` is the flag of the last step, as in ``train_sb3.py``'s evaluation:
-    reaching a target on the way through it is not a success.
+    reaching a target on the way through it is not a success. It is ``None`` when the
+    env reports no ``solved`` flag.
     """
-    from myosuite.utils.sb3_sweep import solved_from_info
+    from myosuite.utils.sb3_sweep import has_solved_flag, solved_from_info
 
     obs, _ = env.reset(seed=seed)
     episode_return = 0.0
-    solved = False
+    solved = None
     steps = 0
     for steps in range(1, max_steps + 1):
         action = policy(obs)
         obs, reward, terminated, truncated, info = env.step(action)
         episode_return += float(np.asarray(reward).sum())
-        solved = solved_from_info(info)
+        solved = solved_from_info(info) if has_solved_flag(info) else None
         if terminated or truncated:
             break
     return {
@@ -268,7 +269,8 @@ def _best_rollout(
         for offset in range(candidates)
     ]
     median = sorted(rows, key=lambda row: float(row["return"]))[len(rows) // 2]
-    return {**median, "solved_count": sum(bool(row["solved"]) for row in rows)}
+    flags = [row["solved"] for row in rows]
+    return {**median, "solved_count": None if None in flags else sum(flags)}
 
 
 def render_one(
@@ -323,14 +325,19 @@ def render_one(
 
         frames: list[np.ndarray] = []
         ep_r = 0.0
-        solved = False
+        solved = None
         from myosuite.utils.sb3_sweep import solved_from_info
 
+        rate = (
+            "n/a"
+            if best["solved_count"] is None
+            else f"{best['solved_count']}/{candidates}"
+        )
         for step in range(max_steps):
             action = policy(obs)
             obs, reward, terminated, truncated, info = env.step(action)
             ep_r += float(np.asarray(reward).sum())
-            solved = solved_from_info(info)
+            solved = None if best["solved"] is None else solved_from_info(info)
             frames.append(
                 _capture_frame(
                     renderer,
@@ -341,10 +348,7 @@ def render_one(
                     actor_body_ids=actor_body_ids,
                     overlay_lines=[
                         env_id,
-                        (
-                            f"median of {candidates}  seed={best['seed']}  "
-                            f"solved {best['solved_count']}/{candidates}"
-                        ),
+                        (f"median of {candidates}  seed={best['seed']}  solved {rate}"),
                         f"step={step + 1}  R={ep_r:.2f}",
                     ],
                 )
@@ -362,8 +366,8 @@ def render_one(
             "frames": len(frames),
             "return": ep_r,
             "solved": solved,
-            "candidate_solved": bool(best["solved"]),
-            "solved_count": int(best["solved_count"]),
+            "candidate_solved": best["solved"],
+            "solved_count": best["solved_count"],
             "candidate_seed": int(best["seed"]),
             "candidates": candidates,
             "vec_normalize": str(vec_normalize_path) if vec_normalize_path else None,
@@ -375,7 +379,7 @@ def render_one(
 
 def _write_index(out_dir: Path, rows: list[dict[str, Any]]) -> Path:
     """Write a markdown gallery of rendered videos."""
-    rated = [row for row in rows if "solved_count" in row]
+    rated = [row for row in rows if row.get("solved_count") is not None]
     solved = sum(row["solved_count"] for row in rated)
     episodes = sum(row["candidates"] for row in rated)
     lines = [
@@ -398,11 +402,10 @@ def _write_index(out_dir: Path, rows: list[dict[str, Any]]) -> Path:
     for row in rows:
         eid = row.get("env_id", "?")
         status = row.get("status", "?")
-        rollout = (
-            f"{row['solved_count']}/{row['candidates']}"
-            if "solved_count" in row
-            else status
-        )
+        rollout = status
+        if "solved_count" in row:
+            count = row["solved_count"]
+            rollout = "n/a" if count is None else f"{count}/{row['candidates']}"
         frames = row.get("frames", "")
         ret = row.get("return", "")
         ret_s = f"{ret:.2f}" if isinstance(ret, float) else ret

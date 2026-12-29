@@ -19,7 +19,6 @@ Finger joint/muscle name lists are shared with
 from __future__ import annotations
 
 import tempfile
-import warnings
 import xml.etree.ElementTree as ET
 from collections.abc import Callable
 from pathlib import Path
@@ -29,29 +28,16 @@ from ml_collections import config_dict
 
 from myosuite.core.model_builder import cached_spec
 from myosuite.integrations.musclemimic.bimanual_model import (
-    FINGER_JOINT_TOKENS,
-    FINGER_MUSCLE_TOKENS,
-    _finger_tokens_to_remove,
+    MimicVariant,
     _resolve_musclemimic_xml,
+    apply_mimic_bimanual_spec_edits,
+    build_mimic_spec,
+    build_native_mimic_spec,
+    default_mimic_config,
 )
-from myosuite.integrations.musclemimic.model_versions import (
-    apply_models_version,
-    resolve_models_version,
-)
-from myosuite.terms.mimic_reward import MimicTrackingConfig
 
 NATIVE_FULLBODY_MODEL = "myofullbody"
 """The myo_sim model the native full body is built from (``model_name`` overrides it)."""
-
-NATIVE_FULLBODY_FALLBACK_WARNING = (
-    "musclemimic_models is not installed; using myo_sim's own myofullbody "
-    "composition with the same mimic sites/finger removal/ctrlrange edits "
-    "applied instead. This is NOT bit-exact parity with the external "
-    "MuscleMimic codebase's model (github.com/amathislab/musclemimic) - "
-    "checkpoints trained against the real musclemimic_models MJCF are not "
-    "guaranteed to transfer. Install 'musclemimic_models==1.0.6' or "
-    "'myosuite[musclemimic]' for exact parity."
-)
 
 # Body → mimic site names (``MyoFullBody.body2sites_for_mimic``).
 FULLBODY_BODY2SITES_FOR_MIMIC = {
@@ -290,62 +276,6 @@ def _load_spec_with_floor_only_upstream_scene(xml_path: str) -> mujoco.MjSpec:
             scene_temp_path.unlink()
 
 
-def _apply_mimic_fullbody_spec_changes(
-    spec: mujoco.MjSpec,
-    disable_fingers: bool,
-    finger_joint_tokens: tuple[str, ...],
-    finger_muscle_tokens: tuple[str, ...],
-) -> mujoco.MjSpec:
-    """Apply the shared Mimic full-body edits (finger removal, sites, ctrlrange).
-
-    Args:
-        spec: Loaded, uncompiled full-body MjSpec.
-        disable_fingers: Remove the finger joints, muscles and tendons
-            (``config.disable_fingers``, see :func:`default_mimic_fullbody_config`).
-        finger_joint_tokens: Finger joint names to remove when
-            *disable_fingers*, in the naming convention of *spec*.
-        finger_muscle_tokens: Finger muscle/tendon name substrings to remove,
-            in the naming convention of *spec*.
-
-    Returns:
-        The same spec, edited in place.
-    """
-    if disable_fingers:
-        joints_to_remove = [j for j in spec.joints if j.name in finger_joint_tokens]
-        for joint in joints_to_remove:
-            spec.delete(joint)
-
-        actuators_to_remove = [
-            a for a in spec.actuators if a.name in finger_muscle_tokens
-        ]
-        for actuator in actuators_to_remove:
-            spec.delete(actuator)
-
-        tendons_to_remove = [
-            t for t in spec.tendons if any(m in t.name for m in finger_muscle_tokens)
-        ]
-        for tendon in tendons_to_remove:
-            spec.delete(tendon)
-
-    for body_name, site_name in FULLBODY_BODY2SITES_FOR_MIMIC.items():
-        body = spec.body(body_name)
-        body.add_site(
-            name=site_name,
-            group=4,
-            type=mujoco.mjtGeom.mjGEOM_BOX,
-            size=[0.075, 0.05, 0.025],
-            rgba=[1.0, 0.0, 0.0, 0.5],
-            pos=[0.0, 0.0, 0.0],
-        )
-
-    for actuator in spec.actuators:
-        if actuator.dyntype == mujoco.mjtDyn.mjDYN_MUSCLE:
-            actuator.ctrlrange = [-1.0, 1.0]
-            actuator.ctrllimited = True
-
-    return spec
-
-
 # Kept from the first load: the edited full body is small (~6 MiB) and an mjlab
 # env construction loads it several times.
 @cached_spec(min_uses=1)
@@ -354,9 +284,13 @@ def _mimic_fullbody_spec(xml_path: str, disable_fingers: bool) -> mujoco.MjSpec:
     # Keep only ground from the upstream MuscleMimic scene, preserving floor
     # physics/height from that source scene.
     spec = _load_spec_with_floor_only_upstream_scene(xml_path)
-    return _apply_mimic_fullbody_spec_changes(
-        spec, disable_fingers, FINGER_JOINT_TOKENS, FINGER_MUSCLE_TOKENS
+    apply_mimic_bimanual_spec_edits(
+        spec,
+        config_dict.create(disable_fingers=disable_fingers),
+        body2sites=FULLBODY.body2sites,
+        muscle_ctrlrange=FULLBODY.muscle_ctrlrange,
     )
+    return spec
 
 
 def build_mimic_fullbody_spec(
@@ -381,20 +315,14 @@ def build_mimic_fullbody_spec(
         Tuple of ``MjSpec`` after edits and resolved source XML path string
         (or ``"myo_sim:myofullbody"`` when using the native fallback).
     """
-    mp = getattr(config, "model_path", None)
-    if mp is None:
-        try:
-            import musclemimic_models  # noqa: F401
-        except ImportError:
-            warnings.warn(NATIVE_FULLBODY_FALLBACK_WARNING, UserWarning, stacklevel=2)
-            return build_native_mimic_fullbody_spec(config), "myo_sim:myofullbody"
+    return build_mimic_spec(FULLBODY, config, stacklevel=3)
 
+
+def _load_fullbody(config: config_dict.ConfigDict) -> tuple[mujoco.MjSpec, str]:
     xml_path = resolve_mimic_fullbody_xml(config)
     spec = _mimic_fullbody_spec(
         Path(xml_path).absolute().as_posix(), bool(config.disable_fingers)
     )
-    if mp is None:
-        apply_models_version(spec, resolve_models_version(config))
     return spec, xml_path
 
 
@@ -403,15 +331,13 @@ def _native_fullbody_spec(
     disable_fingers: bool, model_name: str = NATIVE_FULLBODY_MODEL
 ) -> mujoco.MjSpec:
     """Native full-body spec, built once per ``disable_fingers`` and myo_sim model."""
-    return _build_native_mimic_fullbody_spec(
-        config_dict.create(disable_fingers=disable_fingers, model_name=model_name)
-    )
+    return build_native_mimic_spec(FULLBODY, disable_fingers, model_name)
 
 
 def build_native_mimic_fullbody_spec(config: config_dict.ConfigDict) -> mujoco.MjSpec:
     """Build a myo_sim-native Mimic-compatible full-body MjSpec.
 
-    See :func:`_build_native_mimic_fullbody_spec`. The spec is built once per
+    See :func:`build_native_mimic_spec`. The spec is built once per
     ``disable_fingers`` and model in a process; every call returns a private copy
     once it is kept (see :func:`~myosuite.core.model_builder.cached_spec`).
 
@@ -429,38 +355,19 @@ def build_native_mimic_fullbody_spec(config: config_dict.ConfigDict) -> mujoco.M
     )
 
 
-def _build_native_mimic_fullbody_spec(
-    config: config_dict.ConfigDict,
-) -> mujoco.MjSpec:
-    """Build a myo_sim-native Mimic-compatible full-body MjSpec.
-
-    Applies the same edits as :func:`build_mimic_fullbody_spec` (mimic
-    tracking sites, optional finger removal, muscle ctrlrange) to myo_sim's
-    own composed ``myofullbody`` model instead of the external
-    ``musclemimic_models`` MJCF. Every body :data:`FULLBODY_BODY2SITES_FOR_MIMIC`
-    needs (pelvis, lumbar1, head, and the 7 limb-segment pairs) already
-    exists in myo_sim's ``myofullbody`` under the same names.
-
-    This is NOT bit-exact parity with the external MuscleMimic codebase's
-    model (different muscle/mesh calibration) — checkpoints trained against
-    the real ``musclemimic_models`` MJCF are not guaranteed to transfer.
-    It exists so Mimic full-body envs remain usable without the optional
-    ``musclemimic_models`` dependency installed.
-
-    Args:
-        config: At least ``disable_fingers`` (see
-            :func:`default_mimic_fullbody_config`).
-
-    Returns:
-        Edited, uncompiled MjSpec.
-    """
-    import myo_sim
-
-    spec = myo_sim.load_spec(str(config.get("model_name", NATIVE_FULLBODY_MODEL)))
-    joint_tokens, muscle_tokens = _finger_tokens_to_remove(spec, config.disable_fingers)
-    return _apply_mimic_fullbody_spec_changes(
-        spec, bool(config.disable_fingers), joint_tokens, muscle_tokens
-    )
+FULLBODY = MimicVariant(
+    load_packaged=_load_fullbody,
+    load_native=build_native_mimic_fullbody_spec,
+    native_model=NATIVE_FULLBODY_MODEL,
+    native_parts="myofullbody composition",
+    body2sites=FULLBODY_BODY2SITES_FOR_MIMIC,
+    muscle_ctrlrange=(-1.0, 1.0),
+    config={
+        "arena_memory": MIMIC_FULLBODY_ARENA_BYTES,
+        "nconmax": 4096,
+        "target_site_range": {"low": (-0.50, -0.50, 0.20), "high": (0.50, 0.50, 1.90)},
+    },
+)
 
 
 def compile_mimic_fullbody_mjmodel(
@@ -507,38 +414,7 @@ def default_mimic_fullbody_config() -> config_dict.ConfigDict:
     selects the ``musclemimic_models`` release the model is built as (``None``:
     see :func:`~myosuite.integrations.musclemimic.model_versions.resolve_models_version`).
     """
-    tracking = MimicTrackingConfig()
-
-    return config_dict.create(
-        ctrl_dt=0.01,
-        sim_dt=0.002,
-        num_envs=1,
-        mjx_impl=None,
-        norm_actions=False,
-        max_episode_steps=1000,
-        model_iterations=4,
-        model_ls_iterations=8,
-        model_disableflags=int(mujoco.mjtDisableBit.mjDSBL_EULERDAMP),
-        model_path=None,
-        model_version=None,
-        disable_fingers=True,
-        arena_memory=MIMIC_FULLBODY_ARENA_BYTES,
-        nconmax=4096,
-        enable_joint_pos_observations=True,
-        enable_joint_vel_observations=True,
-        enable_muscle_length_observations=False,
-        enable_muscle_velocity_observations=False,
-        enable_muscle_force_observations=False,
-        enable_muscle_excitation_observations=False,
-        enable_muscle_activation_observations=False,
-        mimic_site_names=tuple(FULLBODY_BODY2SITES_FOR_MIMIC.values()),
-        target_site_range=config_dict.create(
-            low=(-0.50, -0.50, 0.20),
-            high=(0.50, 0.50, 1.90),
-        ),
-        tracking_reward_scale=tracking.reward_scale,
-        tracking_success_threshold=tracking.success_threshold,
-    )
+    return default_mimic_config(FULLBODY)
 
 
 # Backward-compatible aliases.

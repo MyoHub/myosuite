@@ -2943,7 +2943,6 @@ def default_mimic_clip_on_policy_runner_cfg(**kwargs) -> Any:
         actor=actor,
         critic=critic,
         algorithm=algorithm,
-        # upload_model=False,
         **kwargs,
     )
 

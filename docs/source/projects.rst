@@ -7,6 +7,7 @@ Projects with Myosuite
     * :ref:`myo_challenge_22`
     * :ref:`myo_challenge_23`
     * :ref:`myo_challenge_24`
+    * :ref:`myo_challenge_25`
 * :ref:`pub_with_myosuite`
     * :ref:`ref_myodex`
     * :ref:`ref_deprl`
@@ -71,6 +72,16 @@ users to compensate for their lost limbs and regain motor abilities. The adaptab
 that current artificial intelligence agents have yet to achieve.
 
 The MyoChallenge 2024 will push the boundaries on how symbiotic human-robotic interaction needs to be coordinated to produce agile and dexterous behaviors.
+
+.. _myo_challenge_25:
+
+MyoChallenge 2025: Towards Human Athletic Intelligence
+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+
+`MyoChallenge 2025 <https://sites.google.com/view/myosuite/myochallenge/myochallenge-2025>`__: Towards Human Athletic Intelligence
+
+The challenge had two tracks. In the table tennis rally, a model of the arm and the torso returns a ball. In the soccer shootout, a model of the legs and the torso shoots at a goal with a goalkeeper.
+The `MyoChallenge 2025 paper <https://arxiv.org/abs/2605.15650>`__ describes the tasks and the results, and the :doc:`challenge page <challenge-doc2025>` documents the environments.
 
 .. _pub_with_myosuite:
 
