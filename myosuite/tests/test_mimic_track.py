@@ -218,6 +218,7 @@ def test_cpu_env_contract(clip: str) -> None:
     np.testing.assert_array_equal(obs, obs2)
     out = env.step(np.full(354, 0.1))
     assert len(out) == 5 and {f"r_{k}" for k in KERNELS} <= set(out[4])
+    assert "solved" not in out[4]  # no success criterion for a step
     assert 0 < out[1] <= u.max_step_reward
 
 

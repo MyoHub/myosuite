@@ -166,6 +166,15 @@ class TestMjlab:
         finally:
             env.close()
 
+    def test_unknown_option_is_rejected(self) -> None:
+        with pytest.raises(TypeError, match="mjlab backend has no option scale;"):
+            make_env(_ID, backend="mjlab", num_envs=1, device="cpu", scale=0.9)
+
+    def test_unknown_task_option_is_rejected(self) -> None:
+        cfg = EnvConfig("myoFullBodyWaypoint-v0", num_envs=1, task_kwargs={"tsk": 1})
+        with pytest.raises(TypeError, match=r"WaypointEnv\(\) has no option tsk;"):
+            make_env(cfg, backend="mjlab", device="cpu")
+
     def test_no_features_leaves_the_registration_untouched(self) -> None:
         env = make_env(EnvConfig(_ID, num_envs=1), backend="mjlab", device="cpu")
         try:

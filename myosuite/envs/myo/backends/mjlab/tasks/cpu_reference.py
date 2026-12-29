@@ -34,6 +34,11 @@ from myosuite.biomechanics.retarget import file_sha256
 from myosuite.core.body_scaling import _plain_scales, scale_spec
 from myosuite.core.model_builder import ModelBuilder, build_from_recipe
 from myosuite.core.muscle_conditions import apply_sarcopenia_to_spec
+from myosuite.envs.muscle_stages import (
+    constructor_options,
+    reject_removed_kwargs,
+    reject_unknown_options,
+)
 from myosuite.envs.myo.backends.mjlab.tasks.mdp.actions import MyoActionCfg
 from myosuite.physics.joint_coupling import JointCouplings
 from myosuite.terms.base_action import MotorNoiseCfg
@@ -235,6 +240,10 @@ def cpu_task_spec(env_id: str) -> CpuTaskSpec:
             f"{env_id} ({env_cls.__name__}) does not build its model for a "
             "subject; it takes no scales or total_mass."
         )
+    reject_removed_kwargs(env_cls, _KWARGS.get())
+    reject_unknown_options(
+        f"{env_cls.__name__}()", _KWARGS.get(), constructor_options(env_cls)
+    )
     return task
 
 

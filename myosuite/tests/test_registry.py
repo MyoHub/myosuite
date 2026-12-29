@@ -10,13 +10,17 @@ Cheap ``reset()``/``step()`` smoke checks across every ID in
 
 from __future__ import annotations
 
+import inspect
 import re
 
 import mujoco
 import numpy as np
 import pytest
+from gymnasium.envs.registration import load_env_creator
 
-from myosuite.envs.gymnasium_env import CpuEnvAccessor
+from myosuite import make_env
+from myosuite.envs.gymnasium_env import CpuEnvAccessor, MyoGymnasiumEnv
+from myosuite.envs.muscle_stages import constructor_options
 from myosuite.utils import gym
 from myosuite.tests.support.optional_deps import skip_if_hf_gated
 
@@ -290,3 +294,47 @@ def test_condition_variants_inherit_the_base_model_series() -> None:
             gym.envs.registry.pop(env_id, None)
             registry._ENV_REGISTRY.pop(env_id, None)
             registry._REGISTERED_BY.pop(env_id, None)
+
+
+@pytest.mark.parametrize(
+    ("env_id", "option"),
+    [
+        ("myoLegWalk-v0", "scale"),  # the option is scales
+        ("myoElbowPose1D6MRandom-v0", "strength"),
+        ("myoChallengeTableTennisP2-v0", "ball_range"),
+        ("myoLegDirectionalForward-v0", "target_speed"),  # a ModularTaskEnv
+    ],
+)
+def test_unknown_option_is_rejected(env_id: str, option: str) -> None:
+    """A misspelled option raises instead of building the default env."""
+    with pytest.raises(TypeError, match=f"has no option {option}; its options are"):
+        make_env(env_id, **{option: 1.0})
+
+
+@pytest.mark.parametrize(
+    "env_id", ["myoElbowPoseTaskFixed-v0", "myoMimicBimanual-v0", "myoLegWalk-v0"]
+)
+def test_constructor_seed_sets_the_generator(env_id: str) -> None:
+    """Two builds with the same ``seed`` draw the same numbers before any seeded reset."""
+    draws = []
+    for _ in range(2):
+        env = make_env(env_id, seed=1234)
+        draws.append(env.unwrapped.np_random.random(4))
+        env.close()
+    np.testing.assert_array_equal(*draws)
+
+
+def test_every_option_an_env_reads_is_declared() -> None:
+    """An option that a class only reads from ``**kwargs`` would be rejected."""
+    classes = {
+        cls
+        for spec in gym.envs.registry.values()
+        if spec.id in _ALL_ENV_IDS
+        for cls in load_env_creator(spec.entry_point).__mro__
+        if issubclass(cls, MyoGymnasiumEnv) and "__init__" in vars(cls)
+    }
+    assert len(classes) > 20
+    for cls in classes:
+        source = inspect.getsource(cls.__init__)
+        read = re.findall(r"kwargs(?:\.(?:get|pop)\(|\[)\s*[\"'](\w+)", source)
+        assert set(read) <= constructor_options(cls), cls.__name__

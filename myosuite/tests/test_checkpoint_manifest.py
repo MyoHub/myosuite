@@ -12,7 +12,13 @@ from pathlib import Path
 
 import pytest
 
+from myosuite import make_env
 from myosuite.utils import checkpoint_manifest as cm
+from myosuite.utils.deployment_manifest import (
+    env_deployment_manifest,
+    validate_policy_manifest,
+    write_deployment_manifest,
+)
 
 pytestmark = pytest.mark.tier1
 
@@ -53,6 +59,55 @@ def test_manifest_roundtrip(tmp_path: Path) -> None:
     assert manifest["success_percent"] == 100.0
     assert json.loads(path.read_text())["env_id"] == "myoElbowPose1D6MRandom-v0"
     assert cm.read_manifest(tmp_path / "missing") is None
+
+
+def test_manifest_records_sb3_policies_and_their_statistics(tmp_path: Path) -> None:
+    """SB3 policies are accepted with the recorded statistics and refused with others."""
+    env_id = "myoElbowPose1D6MFixed-v0"
+    policies = ["policy.zip", "policy_100_steps.zip"]
+    statistics = ["vecnormalize.pkl", "policy_vecnormalize_100_steps.pkl"]
+
+    def write(*names: str) -> None:
+        for name in names:
+            (tmp_path / name).write_bytes(name.encode())
+
+    def validate(name: str) -> list[str]:
+        return validate_policy_manifest(tmp_path / name, env)
+
+    (tmp_path / "folder.zip").mkdir()
+    write("policy.zip")
+    with make_env(env_id) as env:
+        cm.write_manifest(tmp_path, env_id, env=env)
+        assert validate("policy.zip") == []  # A policy without statistics.
+
+        write(*policies, *statistics, "policy_replay_buffer_100_steps.pkl")
+        cm.write_manifest(tmp_path, env_id, env=env)
+        assert validate("policy.zip") == validate("policy_100_steps.zip") == []
+        manifest = cm.read_manifest(tmp_path)
+        assert manifest["files"] == policies
+        assert set(manifest["deployment"]["artifacts"]) == {*policies, *statistics}
+
+        # load_policy would use the new statistics for policy.zip.
+        write("new.zip", "policy_vecnormalize.pkl")
+        with pytest.raises(ValueError, match="no artifact hash for new.zip"):
+            validate("new.zip")
+        with pytest.raises(ValueError, match="hash for policy_vecnormalize.pkl"):
+            validate("policy.zip")
+        with pytest.warns(UserWarning, match="explicit override"):
+            assert validate_policy_manifest(
+                tmp_path / "policy.zip", env, allow_mismatch=True
+            ) == ["missing artifact policy_vecnormalize.pkl"]
+        assert validate("policy_100_steps.zip") == []
+
+        write("policy.onnx")
+        artifacts = {"policy.onnx": tmp_path / "policy.onnx"}
+        write_deployment_manifest(
+            tmp_path / "policy.onnx", env_deployment_manifest(env, artifacts=artifacts)
+        )
+        (tmp_path / statistics[1]).write_bytes(b"changed")
+        with pytest.raises(ValueError, match=f"mismatch: artifact {statistics[1]}"):
+            validate("policy_100_steps.zip")
+        assert validate("policy.onnx") == []  # It holds the statistics itself.
 
 
 def test_check_contract_warns_on_mismatch(

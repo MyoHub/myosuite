@@ -16,7 +16,6 @@ for a single idempotent entry point (optional clip via ``MYOSUITE_MIMIC_CLIP`` /
 from __future__ import annotations
 
 import functools
-import logging
 import math
 import os
 from collections.abc import Callable
@@ -813,8 +812,9 @@ def bootstrap_myosuite_mjlab_registry(
 
     Raises:
         FileNotFoundError: When *clip_path* is given explicitly but does not exist.
-        ValueError: From :func:`register_mimic_mjlab_tasks_with_clip` if the
-            clip lacks ``site_xpos``.
+        ValueError: If *clip_path* does not fit the model or lacks ``site_xpos``, or
+            if the clip in the environment variable cannot be registered.
+        ImportError: If *clip_path* is given and ``musclemimic_models`` is missing.
     """
     register_mjlab_tasks()
 
@@ -838,8 +838,8 @@ def bootstrap_myosuite_mjlab_registry(
     )
 
     cfg_fn = rl_cfg_fn or default_mimic_clip_on_policy_runner_cfg
-    clip = load_motion_clip(p, expected_nq=89, expected_nv=88)
     try:
+        clip = load_motion_clip(p, expected_nq=89, expected_nv=88)
         register_mimic_mjlab_tasks_with_clip(
             register_mjlab_task=register_myosuite_mjlab_task,
             rl_cfg_fn=cfg_fn,
@@ -849,6 +849,7 @@ def bootstrap_myosuite_mjlab_registry(
     except Exception as exc:
         if explicit_clip:
             raise
-        logging.getLogger(__name__).warning(
-            "Skipping MYOSUITE_MIMIC_CLIP / MIMIC_CLIP bootstrap: %s", exc
-        )
+        raise ValueError(
+            f"The clip in MYOSUITE_MIMIC_CLIP / MIMIC_CLIP ({p}) cannot be "
+            f"registered: {exc}"
+        ) from exc

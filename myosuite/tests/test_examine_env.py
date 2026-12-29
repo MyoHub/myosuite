@@ -40,3 +40,25 @@ def test_save_and_plot_paths_together(tmp_path: Path) -> None:
     assert result.exit_code == 0, f"{result.output}\n{result.exception!r}"
     assert len(list(tmp_path.glob("random_policy*Trial0.pdf"))) == 1
     assert len(list(tmp_path.glob("random_policy*_trace.h5"))) == 1
+
+
+def test_env_without_a_solved_flag_prints_no_rate(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The rollouts of such an env (myoMimic-v0) have no success rate."""
+    from click.testing import CliRunner
+
+    from myosuite.envs.myo.tasks.basic.arm.pose import PoseEnvV0
+    from myosuite.utils.examine_env import main
+
+    reward_dict = PoseEnvV0.get_reward_dict
+
+    def without_flag(env: PoseEnvV0, obs_dict: dict) -> dict:
+        rewards = reward_dict(env, obs_dict)
+        return {key: value for key, value in rewards.items() if key != "solved"}
+
+    monkeypatch.setattr(PoseEnvV0, "get_reward_dict", without_flag)
+    args = ["-e", "myoElbowPose1D6MRandom-v0", "-n", "1", "-r", "none"]
+    result = CliRunner().invoke(main, [*args, "-o", str(tmp_path)])
+    assert result.exit_code == 0, f"{result.output}\n{result.exception!r}"
+    assert "success over rollouts: n/a" in result.output

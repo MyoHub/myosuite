@@ -62,7 +62,7 @@ import numpy as np
 import tyro
 from myosuite import make_env
 from myosuite.core.config import EnvConfig
-from myosuite.utils.checkpoint_utils import snapshot_step
+from myosuite.utils.checkpoint_utils import check_checkpoint, snapshot_step
 from myosuite.utils.feature_cli import parse_feature_args
 from myosuite.utils.policy_mixture import PolicyMixture, select_snapshots
 
@@ -1154,6 +1154,8 @@ def main() -> None:
     from myosuite.utils.action_map import trained_action_map  # noqa: PLC0415
 
     snapshots = _snapshots(cfg, checkpoint)  # refuses SB3 files before they are read
+    if cfg.checkpoint is not None:  # else find_checkpoint has checked it
+        check_checkpoint(cfg.env_id, checkpoint)
     trained = trained_action_map(checkpoint)
     if trained is not None:
         print(

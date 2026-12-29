@@ -165,10 +165,13 @@ def test_manifest_records_the_subject_and_a_strict_check_rejects_another(
     tmp_path: Path,
 ) -> None:
     action_map = {"manifest": {"kind": "dynsyn"}, "env_steps": 123}
-    write_manifest(
-        tmp_path, ENV_ID, scales=SCALES, total_mass=70.0, action_map=action_map
-    )
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        write_manifest(
+            tmp_path, ENV_ID, scales=SCALES, total_mass=70.0, action_map=action_map
+        )
     manifest = read_manifest(tmp_path)
+    assert not manifest["model_from_env_id"]
     subject = manifest["subject"]
     assert subject["scales"] == SCALES and subject["total_mass"] == 70.0
     assert len(subject["model_digest"]) == 64

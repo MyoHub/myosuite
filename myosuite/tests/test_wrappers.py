@@ -77,6 +77,13 @@ def test_perturbations_on_one_body_add_up() -> None:
     np.testing.assert_allclose(applied[:, base.model.body("b").id, 2], [0, 2, 2, 2, 2])
 
 
+def test_unknown_body_is_rejected() -> None:
+    """A misspelled body name used to leave the run unperturbed without a message."""
+    env = PerturbationWrapper(_TwoBodyEnv())
+    with pytest.raises(KeyError, match="Invalid name 'c'"):
+        env.add_perturbation({"body": "c", "force": [0, 5, 0], "start": 0})
+
+
 def test_cleared_perturbations_stop_being_applied() -> None:
     env = PerturbationWrapper(_TwoBodyEnv())
     env.add_perturbation({"body": "a", "force": [0, 5, 0], "start": 0})

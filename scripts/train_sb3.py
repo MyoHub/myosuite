@@ -154,8 +154,11 @@ def build_model(
 
 def evaluate(
     model, env_id: str, episodes: int, seed: int, vecnorm=None
-) -> tuple[float, float]:
-    """Mean return and share of episodes solved on the last step (deterministic policy)."""
+) -> tuple[float, float | None]:
+    """Mean return and share of episodes solved on the last step (deterministic policy).
+
+    The share is ``None`` when the env reports no ``solved`` flag.
+    """
     env = make_env(env_id)
 
     def act(obs: np.ndarray) -> np.ndarray:
@@ -221,9 +224,10 @@ def main(argv: list[str] | None = None) -> Path:
                 args.seed,
                 env if args.normalize else None,
             )
+            solved = "n/a" if success is None else f"{100 * success:.1f}%"
             print(
                 f"deterministic policy over {args.eval_episodes} episodes: return {ret:.2f}, "
-                f"solved on the final step {100 * success:.1f}%"
+                f"solved on the final step {solved}"
             )
         failed = False
         return Path(f"{out}.zip")

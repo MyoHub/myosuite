@@ -260,6 +260,10 @@ def export_rollout(
     supplied_policy = policy is not None
     env = make_env(config.env) if owns_env else env
     try:
+        if policy is None and config.checkpoint:
+            # Before the reset, which can change the model that load_policy compares.
+            # Strict: an unusable checkpoint raises instead of rendering random motion.
+            policy = load_policy(env, config.checkpoint.absolute(), strict=True)
         obs, _ = env.reset(seed=config.seed)
         env.action_space.seed(config.seed)
         model, data = env.unwrapped.model, env.unwrapped.data
@@ -282,13 +286,9 @@ def export_rollout(
             data.qpos[:] = clip.qpos[0]
             data.qvel[:] = 0
         if policy is None:
-            if config.checkpoint:
-                # Strict: an unusable checkpoint raises instead of rendering random motion.
-                policy = load_policy(env, config.checkpoint.absolute(), strict=True)
-            else:
 
-                def policy(observation: np.ndarray) -> np.ndarray:
-                    return env.action_space.sample()
+            def policy(observation: np.ndarray) -> np.ndarray:
+                return env.action_space.sample()
 
         skin = (
             SkinPose.bind(load_skin(config.skin, model), model, config.skin_inflate)

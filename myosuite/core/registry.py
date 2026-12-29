@@ -31,6 +31,7 @@ from gymnasium.envs.registration import (
 
 from myosuite.core.config import EnvConfig, TaskConfig, check_control_step
 from myosuite.core.multi_agent_config import MultiAgentTaskConfig
+from myosuite.envs.muscle_stages import constructor_options, reject_unknown_options
 from myosuite.envs.wrappers import normalize_features
 
 if TYPE_CHECKING:
@@ -617,7 +618,8 @@ def _import_mjx(module: str) -> Any:
 
 def _make_mjlab(config: EnvConfig, overrides: dict[str, Any]) -> Any:
     try:
-        import mjlab.envs
+        from mjlab.envs import ManagerBasedRlEnv
+        from mjlab.tasks.registry import list_tasks, load_env_cfg
     except ImportError as e:
         raise ImportError(
             "mjlab backend requires mjlab. Install with: pip install myosuite[mjlab]"
@@ -654,31 +656,6 @@ def _make_mjlab(config: EnvConfig, overrides: dict[str, Any]) -> Any:
     env_id = config.env_id
     seed = options.pop("seed", None)
 
-    if (
-        hasattr(mjlab.envs, "make")
-        and seed is None
-        and not (
-            config.features
-            or config.task_kwargs
-            or config.max_episode_steps is not None
-            or config.ctrl_dt is not None
-            or subject
-        )
-    ):
-        return mjlab.envs.make(env_id, **options)
-
-    # mjlab 1.x has no envs.make: build the cfg from tasks.registry.
-    try:
-        import mjlab.tasks  # noqa: F401 — ensure task packages loaded
-        from mjlab.envs import ManagerBasedRlEnv
-        from mjlab.tasks.registry import list_tasks, load_env_cfg
-    except ImportError as e:
-        raise ImportError(
-            "mjlab 1.x fallback requires mjlab.tasks.registry; "
-            "install a mjlab build that provides mjlab.envs.make or "
-            "ensure MyoSuite tasks are registered with mjlab.tasks.registry"
-        ) from e
-
     if env_id not in list_tasks():
         raise ValueError(
             f"env_id {env_id!r} not in mjlab task registry (list_tasks()): "
@@ -687,9 +664,12 @@ def _make_mjlab(config: EnvConfig, overrides: dict[str, Any]) -> Any:
     # The registered cfg is built once at import; features and ctrl_dt rebuild it from
     # the CPU registration (extra wrappers, ``frame_skip``).
     cfg = load_env_cfg(env_id)
+    env_cls = getattr(cfg, "env_cls", ManagerBasedRlEnv)
+    # The seed and the subject are popped above; the message names them too.
+    known = {*constructor_options(env_cls), "num_envs", "seed", *_SUBJECT_KWARGS}
+    reject_unknown_options("The mjlab backend", options, known - {"cfg"})
     task_kwargs: dict[str, Any] = {**other_kwargs, **subject}
-    # The twin-rebuild modules are imported only when needed: a plain call works with
-    # any mjlab build that provides tasks.registry.
+    # The twin-rebuild modules are imported only when needed.
     if config.features or task_kwargs or config.ctrl_dt is not None:
         from myosuite.envs.myo.backends.mjlab.tasks.registration import (  # noqa: PLC0415
             rebuild_twin_cfg,
@@ -724,5 +704,4 @@ def _make_mjlab(config: EnvConfig, overrides: dict[str, Any]) -> Any:
             device = "cpu"
     if seed is not None:
         cfg.seed = int(seed)
-    env_cls = getattr(cfg, "env_cls", ManagerBasedRlEnv)
     return env_cls(cfg, device=device, **options)

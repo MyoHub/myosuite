@@ -2,7 +2,7 @@
 
 ## Compatibility notes for 3.2.0
 
-MyoSuite 3.2 development builds retain all 228 CPU IDs from 3.1.0 with `myo-sim==0.2.5`. The registry contains 78 base IDs and 150 muscle condition variants. All 35 published default policies loaded on both revisions. For 30 policies, the episode lengths, returns and final success flags matched on all three tested seeds. The five differences occurred in walking tasks.
+MyoSuite 3.2 retains all 228 CPU IDs from 3.1.0. The registry contains 78 base IDs and 150 muscle condition variants. All 35 published default policies loaded on both revisions. For 30 policies, the episode lengths, returns and final success flags matched on all three tested seeds. The five differences occurred in walking tasks.
 
 **`myo-sim` 0.3.0.** MyoSuite now pins `myo-sim==0.3.0`; the results in this section were measured with 0.2.5. Body masses and muscle parameters are the same in both. In a CPU comparison with MuJoCo 3.11.0, 227 of the 228 registered envs gave the same observations over six seeded steps, up to rounding (at most 1.3e-7). `myoMimic-v0` could not run on either version because its clips were not installed. The version change alone needs no retraining. mjlab was not part of this comparison.
 
@@ -144,16 +144,25 @@ MyoSuite installs MuJoCo 3. Its CPU backend also runs on MuJoCo 4.0 to 4.2 (Pyth
 install, with `myo-sim` 0.3. Released mjlab versions and MJX need MuJoCo 3; mjlab on MuJoCo 4.2 needs a pinned
 development commit (see the install guide). Every checkpoint above was trained and measured on
 MuJoCo 3. Observation and action shapes and registration are unchanged. Checkpoints load as before, except those with a
-deployment manifest written on MuJoCo 3: `load_policy` refuses them unless you pass `allow_provenance_mismatch=True`. In all 224
-registered CPU envs (compared on 4.0.1 with `myo-sim` 0.2.5) the compiled models have the same sizes, options and geom contact settings (contype, conaffinity,
-condim, friction, solref, solmix, margin); the TableTennis envs' total mass differs by 0.2 g. The dynamics differ in
-these places:
+deployment manifest written on MuJoCo 3: on MuJoCo 4.1 and newer, `load_policy` refuses them unless you pass
+`allow_provenance_mismatch=True`. In all 224 registered CPU envs (compared on 4.0.1 with `myo-sim` 0.2.5) the compiled
+models have the same sizes, options and geom contact settings (contype, conaffinity, condim, friction, solref, solmix,
+margin); the TableTennis envs' total mass differs by 0.2 g. The dynamics differ in these places:
 
 - **Muscle paths.** MuJoCo 4 chooses the side of a tendon wrap by a new rule. `myo-sim` 0.3 moves three side sites, so
   `LAT2` and `SUP` keep their MuJoCo 3 path in all sampled postures and `TMAJ` at the default pose. `BIClong`, `DELT1`, `LAT3` and
-  `TMAJ` still differ in up to 5 % of random postures, where their paths already jump on MuJoCo 3. All leg muscle paths
-  are identical on 3.11 and 4.2 in 3,000 random postures of `myoLegWalk-v0` that respect the coupled joints. Setting the
-  knee without its coupled kneecap joints, as in the raw `qpos0`, shifts `recfem_r` and `recfem_l` by 171 mm.
+  `TMAJ` still differ in up to 5 % of random postures, where their paths already jump on MuJoCo 3. Nine CPU envs do not
+  get these side sites, because their bodies do not come from `myo-sim`. `myoChallengeBimanual-v0` and its `myoSarc` and
+  `myoFati` variants use the arm bundled with MyoSuite. If `musclemimic_models` is installed,
+  `myoFullBodyDirectional-v0`, `myoFullBodyWaypoint-v0`, `myoMimicFullbody-v0`, `myoMuscleMimicFullbody-v0`,
+  `myoMimicBimanual-v0` and `myoMuscleMimicBimanual-v0` use its bodies, and so do their mjlab tasks, the SAR tasks and
+  the MJX versions. Without that package, these six envs use the bodies of `myo-sim`, where the three muscles keep their
+  paths as described above. With the other bodies, `TMAJ` is at least 14.8 mm and `LAT2` 12.8 mm shorter on MuJoCo 4.2
+  than on 3.11 in all 300 sampled postures, and `SUP` is up to 34.5 mm shorter in 11 to 13 % of them. In the bundled
+  arm, `BIClong` also has another length in 20 % of these postures (up to 100 mm shorter), `INFSP` in 6 % (up to 99 mm)
+  and `BICshort` in 4 % (up to 27 mm) (#905). All leg muscle paths are identical on 3.11 and 4.2 in 3,000 random
+  postures of `myoLegWalk-v0` that respect the coupled joints. Setting the knee without its coupled kneecap joints, as
+  in the raw `qpos0`, shifts `recfem_r` and `recfem_l` by 171 mm.
 - **Contacts.** Capsule-heightfield contacts are computed differently. For a foot capsule on the rough terrain,
   rebuilt standalone at one state, the contact distance is -1.486 mm on 3.11 and +0.006 mm on 4.0.1; the vertical
   clearance of the capsule above MuJoCo's triangulation of the same terrain, an upper bound on the true distance, is
@@ -188,7 +197,7 @@ All published baselines were trained and are validated on MuJoCo 3.x. Only the o
 | Baseline | On MuJoCo 4 | Cause |
 | --- | --- | --- |
 | `myoLegRoughTerrainWalk-v0` `model_4176.pt` | 42.5% -> 37.5% success (3.11.0 v 4.2.0, 200 seeds, `myo-sim` 0.3.0, p = 0.34: no clear difference) | Most likely the more accurate capsule-heightfield contacts of MuJoCo 4; not isolated |
-| `onnx/chasetag_fbvs_baseline.onnx` | no longer tags an idle player within 600 steps | Most likely the moved muscle paths (side-site rule) of the full body; not isolated |
+| `onnx/chasetag_fbvs_baseline.onnx` | no longer tags an idle player within 600 steps (with action noise 0.02: 1 of 12 episodes on 4.2.0, 12 of 12 on 3.11.0) | The side-site rule moves the path of `recfem_r` and `recfem_l` at the start pose, where the kneecaps are 5.2 cm off their joint coupling. There each of the two muscles pulls with 555 N on 3.11.0 and is slack on 4.2.0. Continued from the 3.11.0 state after the first control step, 4.2.0 tags in 12 of 12 episodes. With the kneecaps on the coupling, the policy tags in 0 of 12 on both versions (#818) |
 | `myoArmReachRandom-v0` `model_4999.pt` | unchanged (74% both, 100 seeds; also on 4.2.0 with `myo-sim` 0.3.0) | |
 | `myoElbowPose1D6MRandom-v0`, `myoFingerReachRandom-v0`, `myoHandReachRandom-v0`, `myoHandPose3Fixed-v0`, `myoLegWalk-v0` | unchanged (20 seeds) | |
 
@@ -410,9 +419,13 @@ It was fine-tuned with self-play on `myofullbody` (4,000 iterations, 2048 envs) 
 | `onnx/chasetag_supermimic_student.onnx` | the DAgger student of the teacher (546 -> 354, yaw-canonicalised) | 98 % | 61 % |
 | `onnx/chasetag_supermimic_selfplay.onnx` | a self-play refinement of that student (tutorial 5.6's stronger start) | 100 % | 76 % |
 
-With tutorial 5.4's protocol (8 headings x 10 seeds from standing) the walker survives 91 % of the 2 s rollouts (alignment +0.85) and 85 % over 10 s (alignment +0.93).
+With tutorial 5.4's protocol (8 headings x 10 seeds from standing) the walker survives 78 % of the 2 s rollouts (alignment +0.86) and 69 % over 10 s (alignment +0.92) on MyoSuite 3.2. On 3.1.0 it survived 91 % and 85 %: since then the start pose puts the coupled joints on their couplings, and the walker was not retrained for it.
 
-**Manifests and releases.** Every `checkpoints/<env_id>/` folder on the Hugging Face repo has a `manifest.json` with the env id, a hash of the env contract (observation and action shapes, control step), the MyoSuite version and commit, and the success rate above. When a downloaded checkpoint is used, MyoSuite compares that hash with the current env and warns if they differ, because the policy may then not work. The repo is tagged per release (`v3.0`, `v3.1.0`, ...), and per patch release where baselines changed (`v3.0.1`); `download_baseline_checkpoint` (one env) and `download_baseline_file` (a single file, such as the MuscleMimic policy) take the tag of your installed version, the patch tag first (`v3.1.0`, then `v3.1`; `MYOSUITE_BASELINES_REVISION` or the `revision` argument override it), and fall back to `main` when no tag exists or the tag does not hold the file; they print the revision they used. Write the manifests of a baselines checkout with `python scripts/write_checkpoint_manifests.py <dir>`.
+**Manifests and releases.** Every `checkpoints/<env_id>/` folder on the Hugging Face repo has a `manifest.json` with the env id, a hash of the env contract (observation and action shapes, control step), the MyoSuite version and commit, and the success rate above. When a downloaded checkpoint is used, MyoSuite compares that hash with the current env and warns if they differ, because the policy may then not work. The repo is tagged per release (`v3.0`, `v3.1.0`, ...), and per patch release where baselines changed (`v3.0.1`); `download_baseline_checkpoint` (one env) and `download_baseline_file` (a single file, such as the MuscleMimic policy) take the tag of your installed version, the patch tag first (`v3.1.0`, then `v3.1`; `MYOSUITE_BASELINES_REVISION` or the `revision` argument override it), and fall back to `main` when no tag exists or the tag does not hold the file; they print the revision they used.
+
+The manifests of `myoLegWalk-v0`, `myoLegRoughTerrainWalk-v0`, `myoLegHillyTerrainWalk-v0`, `myoLegDirectionalForward-v0` and `myoLegDirectionalRandom-v0` at `v3.2.0` also record the compiled model (`deployment`). `load_policy` compares it with your env (see [Deployment manifests](source/advanced/deployment-manifests.md)). Load these policies into a new env, before its first reset. They were recorded on Linux with MuJoCo 3.11.0. On another platform or MuJoCo version, `load_policy` needs the MyoSuite release (`major.minor`) and the `myo_sim` version of the recording, and it warns. The `myoSarc*` variants of the first three envs have another model, so pass `allow_provenance_mismatch=True` there.
+
+Write these manifests again if a new MyoSuite version changes `major.minor`, the `myo_sim` version or the model of one of these envs. Set the MyoSuite version and install the new `myo_sim` first. Evaluate the policies again. Then call `write_manifest("<dir>/checkpoints/<env_id>", "<env_id>", success=..., steps=..., note=...)` for each of them, upload the files and tag the commit. `python scripts/write_checkpoint_manifests.py <dir>` is for a checkout without manifests. It writes a manifest into each folder with `model_*.pt`. It replaces an existing manifest, whose `steps` and `note` are then lost. The new manifest of a registered env also records the compiled model.
 
 **Repository layout (planned for 3.2).** Every published file follows the structure the repo started with: a policy or
 model lives in `checkpoints/<id>/` with its `manifest.json`, and its evaluation video in `evals/eval_<id>.mp4`.
