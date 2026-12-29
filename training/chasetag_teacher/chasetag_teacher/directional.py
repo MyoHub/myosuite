@@ -39,6 +39,7 @@ import torch
 from torch import nn
 
 from myosuite.envs.myo.tasks.mimic.policy import ActorCritic
+from myosuite.utils.export_onnx import export_policy
 
 from ._directional_names import ACTUATOR_NAMES, JOINT_NAMES
 
@@ -252,11 +253,10 @@ def export_chasetag_onnx(walker: str | Path, path: str | Path) -> Path:
     Returns:
         ``path``.
     """
-    net = nn.Sequential(ChaseTagHeadingAdapter(), load_walker(walker)).eval()
-    torch.onnx.export(net, torch.zeros(1, FBVS_OBS_DIM), str(path), input_names=["obs"], output_names=["action"],
-                      dynamic_axes={"obs": {0: "batch"}, "action": {0: "batch"}}, opset_version=17,
-                      do_constant_folding=True, dynamo=False)  # fmt: skip
-    return Path(path)
+    path = Path(path)
+    net = nn.Sequential(ChaseTagHeadingAdapter(), load_walker(walker))
+    export_policy(net, FBVS_OBS_DIM, path, opset=17)
+    return path
 
 
 # ---------------------------------------------------------------- scene

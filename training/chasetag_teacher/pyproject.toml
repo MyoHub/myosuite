@@ -12,7 +12,7 @@ license = "Apache-2.0"
 # Plays MyoSuite's myoChallengeChaseTagFBVs-v0 and reuses the myoSuperMimic tracker (training/supermimic);
 # install MyoSuite and myosuite-supermimic from the same checkout or branch first.
 dependencies = [
-    "myosuite[mjlab]",
+    "myosuite[mjlab]>=3.2",
     "myosuite-supermimic",
     "torch>=2.13",
     "numpy",

@@ -27,6 +27,7 @@ import numpy as np
 import torch
 
 from myosuite.envs.myo.tasks.mimic.policy import ActorCritic
+from myosuite.utils.export_onnx import export_policy
 
 OBS_DIM, ACT_DIM = 546, 354
 
@@ -328,9 +329,7 @@ def export_canon_onnx(state: dict, path: str | Path) -> None:
     """ONNX ``obs [batch, 546] -> action [batch, 354]`` of a student trained on canonicalised observations."""
     net = ActorCritic(OBS_DIM, ACT_DIM)
     net.load_state_dict(state)
-    torch.onnx.export(CanonPlayerNet(net).eval(), torch.zeros(1, OBS_DIM), str(path), input_names=["obs"],
-                      output_names=["action"], dynamic_axes={"obs": {0: "batch"}, "action": {0: "batch"}},
-                      opset_version=17, do_constant_folding=True, dynamo=False)  # fmt: skip
+    export_policy(CanonPlayerNet(net), OBS_DIM, Path(path), opset=17)
 
 
 def canonicalise_inplace(obs: np.ndarray, chunk: int = 262144) -> np.ndarray:
