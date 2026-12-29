@@ -4,22 +4,75 @@ All notable changes to this project are documented in this file.
 
 ## [3.2.0]
 
-Release date and downloads: [v3.2.0 on GitHub](https://github.com/MyoHub/myosuite/releases/tag/v3.2.0).
+MyoSuite 3.2 turns recorded motion into muscle activity, runs trained policies in the browser, and makes task scores more reliable.
 
-Changes since **v3.1.0** (2026-11-11).
+```bash
+pip install -U myosuite
+```
+
+> [!IMPORTANT]
+> Some fixes change what a policy observes or how it is scored. Read *Breaking changes* before you reuse a policy or compare scores with 3.1.
 
 ### Highlights
 
-* **New biomechanics tools:** computed muscle control finds the muscle excitations behind a recorded motion, and inverse
-  kinematics and marker retargeting turn target positions or motion capture markers into model poses.
-* **Trained policies in the browser:** tutorial 1.3 exports a walking policy and runs it on a static web page.
-* **Safer policy export:** ONNX exports are checked against the PyTorch policy, and checkpoints record the model they
-  were trained on.
-* **Mixtures of policy snapshots** can be saved, selected and evaluated.
-* **More reliable tasks and scores:** many fixes to resets, observations, rewards and success rates, so results are
-  comparable between runs and backends. Some of them change scores; see *Breaking changes*.
+#### From recorded motion to muscle activity
+- **Marker retargeting:** `retarget` turns motion capture markers (`.trc`, `.c3d`) into a motion of the model ([tutorial 3.7](https://github.com/MyoHub/myosuite/blob/v3.2.0/tutorials/3.7_Marker_Retargeting.ipynb)).
+- **Inverse kinematics:** `solve_ik` finds the pose that brings chosen points of the body to their targets, within the limits of the joints ([tutorial 3.2](https://github.com/MyoHub/myosuite/blob/v3.2.0/tutorials/3.2_Inverse_Kinematics.ipynb)).
+- **Computed muscle control:** finds the muscle excitations that reproduce a motion in simulation ([tutorial 3.4](https://github.com/MyoHub/myosuite/blob/v3.2.0/tutorials/3.4_Computed_Muscle_Control.ipynb)).
+- **About ten times faster static optimization:** on a recorded walk, a frame of the full body (354 muscles) takes 5.5 ms instead of 57 ms, thanks to the PIQP solver.
+
+#### Trained policies in the browser
+[Tutorial 1.3](https://github.com/MyoHub/myosuite/blob/v3.2.0/tutorials/1.3_Browser_Policy_mjswan.ipynb) exports a walking policy and runs it on a static web page, with no server and no installation for the visitor. It uses [mjswan](https://github.com/ttktjmt/mjswan).
+
+#### One walking task, many bodies
+`make_env("myoLegWalk-v0", scales=..., total_mass=...)` builds the task for a person's own segment sizes and mass, on the CPU and the GPU. It reads OpenSim scale files. Scaling the whole body by one factor is supported; different factors per segment are experimental ([guide](https://github.com/MyoHub/myosuite/blob/v3.2.0/docs/source/body_scaling.rst)).
+
+#### Policies you can trust and share
+- Checkpoints can record the model they were trained on. `load_policy` then refuses to run the policy on another body ([guide](https://github.com/MyoHub/myosuite/blob/v3.2.0/docs/source/advanced/deployment-manifests.md)).
+- ONNX exports are checked against the original policy. GRU and LSTM policies can be exported too.
+- A new Soft Actor-Critic trainer joins PPO ([`training/sac`](https://github.com/MyoHub/myosuite/tree/v3.2.0/training/sac), used from a source checkout).
+- New default policies are published for flat, rough, hilly and directional walking ([results](https://github.com/MyoHub/myosuite/blob/v3.2.0/docs/baseline_checkpoints.md)).
+
+#### More reliable tasks and scores
+- Walking counts as solved only after one second of continuous walking on target.
+- `reset(seed=...)` gives the same episode again in tasks where it did not.
+- MyoChallenge episodes start with coupled joints, such as the knee, in a consistent position.
+- Several MyoChallenge tasks take 5 to 25 % less time per step on the CPU, with identical results.
 
 ### Breaking changes
+
+**Installation.** MuJoCo 3.11 or newer is required, GPU training needs mjlab 1.6, and Intel Macs are no longer supported.
+*Migration:* update your environment, or stay on 3.1 on an Intel Mac.
+
+**Walking, ChaseTag and SAR policies trained with 3.1 have to be retrained.** This concerns `myoLegWalk-v0` with its rough, hilly and stairs variants, ChaseTag P2 and FBP2, and the three SAR tasks. Their observations, rewards or actions were wrong and are corrected.
+*Migration:* use the new default policies for flat, rough and hilly walking, and train the others again.
+
+**Scores are not comparable with 3.1** for all walks, Die Reorient, Relocate, ChaseTag, Soccer, Bimanual, OslRun, Table Tennis, the MuscleMimic tasks with random targets, and all sarcopenia (`myoSarc*`) tasks.
+*Migration:* evaluate your policies again, and compare only runs of the same version.
+
+**Time limits.** Soccer and Bimanual report a time-out as `truncated` instead of `terminated`.
+*Migration:* check both flags in your training loop.
+
+**Errors are raised instead of ignored,** for example if the registration of a task fails.
+*Migration:* fix the reported cause; the task was missing before.
+
+The details of the changelog list every affected environment and all removed arguments.
+
+### Experimental
+- The CPU backend runs on MuJoCo 4.0 to 4.2. MuJoCo 3 stays the default.
+- A reward for reproducing the variability of human movement ([what has been tested](https://github.com/MyoHub/myosuite/blob/v3.2.0/docs/source/experimental/distribution-matching-reward.md)).
+
+### Thank you
+@M-Colley, @fl0fischer, @Vittorio-Caggiano, @ttktjmt, and @justkk4, who contributed for the first time.
+
+**All changes:** [changelog](https://github.com/MyoHub/myosuite/blob/v3.2.0/CHANGELOG.md#320) · [every commit since 3.1.0](https://github.com/MyoHub/myosuite/compare/v3.1.0...v3.2.0)
+
+### Details
+
+Release date and downloads: [v3.2.0 on GitHub](https://github.com/MyoHub/myosuite/releases/tag/v3.2.0).
+Changes since **v3.1.0** (2026-11-11).
+
+#### Affected environments
 
 > [!WARNING]
 > Some fixes change what a policy sees or how it is scored. Compare scores only between runs of the same MyoSuite version.
@@ -55,7 +108,7 @@ Changes since **v3.1.0** (2026-11-11).
 > * Errors that used to be skipped or ignored are now raised: failed task registration ([#897]), and `normalize_actions=True`
 >   or an unsupported `scene` in `ModularTaskEnv`.
 
-### Added
+#### Added
 
 * **Shared off-policy training infrastructure (`training/common`):** the `myosuite-training` package holds the vector-environment adapter (CPU and `mjlab`, pre-reset terminal observations, time-outs, action bounds), n-step replay buffer and observation normalizer, seeded CPU evaluation (through `myosuite.utils.policy_utils.score_policy`, which `scripts/train_sb3.py` now shares; final-step and any-step success, `myoMimic-v0` clip tracking with policy-independent start states), ONNX/manifest export (through `myosuite.utils.export_onnx.export_policy`, now public), run checkpoints for resuming, updates that run while the environments step, and the PPO reference arm and shared command line of the four-task benchmark, so off-policy methods under `training/` share one copy (#953). It lives outside the installable package.
 * **Standalone distributional Soft Actor-Critic trainer (`training/sac`):** the `myosuite-sac` package outside `myosuite/`, built on `training/common`, combines twin continuous Gaussian distributional Huber critics and Dimension-wise Entropy Modulation (adapted from FastDSAC, MIT) with hyperspherical bottleneck normalization and truncated-Zeta temporal action-noise persistence (adapted from FlashSAC, MIT). The vector env (CPU and `mjlab>=1.6`), `n`-step replay buffer, evaluation, ONNX checkpoint export and PPO reference arm come from the shared `training/common` package.
@@ -95,7 +148,7 @@ Changes since **v3.1.0** (2026-11-11).
   env uses it, and no results with a task reward or human data are recorded yet. See
   `docs/source/experimental/distribution-matching-reward.md`.
 
-### Changed
+#### Changed
 
 * **Static optimization solves each frame with PIQP instead of OSQP.** `piqp` (interior point, BSD-2-Clause) is a new
   core dependency. The optimization problem is unchanged. On a recorded walk a frame takes 5.5 ms instead of 57 ms on
@@ -129,29 +182,10 @@ Changes since **v3.1.0** (2026-11-11).
   random actions, one core). Iterating `data.contact` costs 0.1 ms however few contacts there are, because `mujoco`
   ends the loop with a C++ exception; the contact labels now read `data.contact.geom`.
 
-### Fixed
+#### Fixed
 
-* `PerturbationWrapper.add_perturbation` raises `KeyError` for a body that the model does not have. Such a perturbation
-  was skipped without a message ([#1121]).
-* `scripts/eval_mjlab_policy.py` and `find_checkpoint` warn when a local checkpoint was trained on another body than the
-  env has, for example a scaled subject. Before, only baselines from Hugging Face were compared ([#1126]).
-* `write_manifest` records Stable-Baselines3 policies (`.zip`) and their `VecNormalize` statistics. Development versions
-  of 3.2.0 left them out, so `load_policy` refused these policies. Write such a manifest again. `load_policy` also
-  refuses a policy if it finds statistics that the `deployment` section of its manifest does not record ([#1152]).
-* Landmark maps raise `ValueError` if their calibration or a posture prior gives a ball or free joint a single value.
-  A calibrated ball joint silently kept its rest orientation, and a prior of 0 turned it by 180 degrees ([#1034]).
-* **`myoMimic-v0`: `reset(seed=...)` fully determines the episode again.** The env adapts its start
-  distribution across episodes (return-based start bins, 30 % of the starts before recent failures), so a
-  used env's seeded reset started elsewhere than a fresh env's. A seeded reset now forgets those statistics
-  and starts like a fresh instance; unseeded resets keep adapting. Training loops that pass a seed only on
-  the first reset (Gymnasium and SB3 vector envs) are unchanged; evaluations that reuse one env with
-  `reset(seed=...)` now draw their starts as a fresh env would ([#1000]).
-* **Landmark IK and clip validation respect the limits of ball joints ([#1022]).** Rotations outside a ball joint's range
-  were accepted.
-* `LandmarkIK` has the exact gradient for orientation targets with an `axis_weight`. The rescaled axis turns with its
-  body, which the Jacobian ignored, so near the optimum the solver rejected step after step. With 1 to 3 cm of landmark
-  noise, full-body SMPL-H fits need about half the iterations; poses change by at most 1.3e-3 rad.
-* The ChaseTag teacher's clip check and SuperMimic's task-contract check no longer reject a myo_sim patch release with an unchanged body. Clips carrying a kinematic fingerprint load when it matches, and SuperMimic checkpoints store the physical digest of the compiled body and ignore `model_version` only when it matches; checkpoints saved before keep the exact-version check. Clips that carry a fingerprint now also fail when it differs from the installed body under the same version ([#974]). SuperMimic checkpoints from 3.1.0 have no such digest and were trained with myo_sim 0.2.5, so loading them now needs `accept_contract_mismatch`.
+##### Walking tasks
+
 * **The walk tasks observe and reward the velocity of the centre of mass.** `myoLegWalk-v0`, the rough, hilly and stairs
   walks and their `myoSarc`/`myoFati` variants computed `com_vel` as the mass-weighted mean of the linear part of
   `data.cvel` (inherited from 2.x). MuJoCo takes that part at the subtree centre of mass of the kinematic root, not at
@@ -184,6 +218,12 @@ Changes since **v3.1.0** (2026-11-11).
   (default 0: the per-step flag of the reward terms, unchanged for every other task). The per-step flag is `on_target`
   in `info`; the mjlab twins log `Episode_Metrics/on_target` next to the new `Episode_Metrics/success`. Rewards,
   observations and dynamics are unchanged. See `docs/baseline_checkpoints.md`.
+* `myoLegStandRandom-v0` (`LegReachEnvV0._generate_qpos`) perturbs and clips only `jnt_limited` coordinates instead of clamping the pelvis freejoint `qpos[0]` to `0.0` at reset.
+* **`myoFullBodyWaypoint-v0` varies the start pose again on MuJoCo 3.12 and newer.** The reset recognised no hinge or
+  slide joint there, so it added no joint noise and ignored the joint limits. MuJoCo 3.11 was not affected ([#1150]).
+
+##### MyoChallenge tasks
+
 * **ChaseTag EVADE episodes can be won again.** Since 3.1.0 `ChaseTagEnv` compared the summed `data.time` with
   `maxTime + 1e-9`. After the last step the time limit allows, that sum is 20.00000000000146 s (20 s envs) or
   10.000000000000009 s (10 s envs), so the win never fired: an evader that survived the whole episode ended with
@@ -306,15 +346,31 @@ Changes since **v3.1.0** (2026-11-11).
   (`TableTennisReset`, also after joint noise) now project like the other MyoChallenge envs. This changes the start
   state of these ids and of their `myoFati` / `myoSarc` variants; the observation, action and reward definitions are
   unchanged, and no parity baseline covers them.
-* **Sarcopenia scales the passive muscle force too.** `apply_sarcopenia_to_model` and `apply_sarcopenia_to_spec`
-  halved the active peak force `gainprm[2]` but left the passive peak force `biasprm[2]` at full strength (inherited
-  from 2.x), so every `myoSarc*` id kept the passive stiffness of a healthy muscle: at a stretched pose the passive
-  force ratio Sarc / base was 1.000 on every id, against 0.5 for the active part. MuJoCo's passive muscle force is
-  `biasprm[2]` times the passive force-length curve, and a smaller cross-section lowers both. Both helpers now scale
-  `biasprm[2]` of every muscle bias by the same factor, resolving automatic peak forces (`force="-1"`, the finger
-  model) first; position servos and other non-muscle biases are unchanged. This changes the dynamics of every
-  `myoSarc*` id on the CPU and of their mjlab twins (and of the `elbow_sarcopenia` recipe and MJX tasks with
-  sarcopenia). No parity baseline covers these ids. See `docs/baseline_checkpoints.md`.
+* **`info["obs_dict"]` keeps the values of its own step.** Die Reorient, Bimanual and TableTennis (21 ids with the
+  `myoSarc` / `myoFati` variants) put views of `MjData` into their observation dict (object, fingertip, ball and
+  paddle positions, `sensordata` slices). The arrays in a step's `info` changed at the next step, so a logged
+  rollout (`examine_policy`, code that keeps `info`) showed the final state at every step for these keys.
+  `MyoGymnasiumEnv._finalize_step` now stores copies of such views, for every env. Observations and rewards are
+  unchanged.
+* `myoChallengeTableTennis*` keep the legacy 1280x1080 offscreen buffer on the CPU backend. `MjSpec.attach` dropped
+  the body spec's `visual` settings, so rendering above 640x480 raised `Image width 1280 > framebuffer width 640`.
+  Physics is unchanged; the recipe's docstring now says which bodies the legacy compiler bounds reach (six scaffold
+  bodies, not the hand bones or the ball, whose 7.2e-7 kg m^2 hollow-sphere inertia differs from the legacy model's
+  1e-4 floor).
+* **Pure joint-limit terms, batched term shapes and ChaseTag-vs EVADE scoring ([#803]).** `joint_penalty` and `joint_limit_violation` now read `EnvAccessor.joint_limits()` (`jnt_range` on limited hinge/slide coordinates) instead of `actuator_ctrlrange`, which mismatched `qpos` whenever `nq != nu` or muscles had `[0, 1]` control ranges. `MuscleActionTerm` scopes fatigue muscle counts to the entity's indexed muscle actuators and writes through `write_ctrl_to_sim`; pure observation, reward and termination terms preserve leading batch dimensions and target devices; `reset_random_pose` requires an explicit seeded `rng`; and `ChaseTagVs` `compute_damage` / `get_score` route tag damage according to the active `CHASE`/`EVADE` role and clamp scores to `[0, 1]` (`docs/baseline_checkpoints.md`).
+* `HeightField.size` reads `hfield.data.size`, `ChaseTagField.flatten_agent_patch` passes `(y, x)` to `cart2map` matching `_compute_heightmap_obs`, and `ChaseTagEnv` seeds `self.np_random` before building terrain and opponents, clamps keyframe indices on single-keyframe models (`myoChallengeChaseTagFBP2-v0`), and handles exact-equilibrium repeller offsets and sub-unit probability sums.
+* `myoChallengeBimanual-v0` (and its `myoSarc` / `myoFati` variants) updates `touch_history`, `max_force` and `goal_touch` in `reset()` and `step()` rather than inside `_get_obs_dict` / `get_reward_dict`, and keeps `obs_dict["time"]` as a 1-element array on drop termination.
+* `myoChallengeTableTennisP{0,1,2}-v0` (and variants) updates `contact_trajectory` and multi-rally `relaunch_ball()` inside `reset()` / `step()` instead of `_get_obs_dict` / `get_reward_dict`, calls `mj_forward` and refreshes `obs_dict` after a ball relaunch, and samples `cal_ball_qvel` when `ball_qvel=True` even without `ball_xyz_range`.
+* `RunTrackEnv` (`myoChallengeOslRunFixed/Random-v0`) stores `ACTUATOR_PARAM` and `OSL_PARAM_LIST` per environment instance rather than mutating shared class-level containers, and seeds `self.np_random` before constructing `TrackField`.
+
+##### Motion imitation and SAR
+
+* **`myoMimic-v0`: `reset(seed=...)` fully determines the episode again.** The env adapts its start
+  distribution across episodes (return-based start bins, 30 % of the starts before recent failures), so a
+  used env's seeded reset started elsewhere than a fresh env's. A seeded reset now forgets those statistics
+  and starts like a fresh instance; unseeded resets keep adapting. Training loops that pass a seed only on
+  the first reset (Gymnasium and SB3 vector envs) are unchanged; evaluations that reuse one env with
+  `reset(seed=...)` now draw their starts as a fresh env would ([#1000]).
 * **SAR synergy actions span the fitted synergies.** `extract_synergies` scaled the synergy activations to `[0, 1]`,
   while the mjlab SAR action term (`SARTorchTransform`) takes policy actions in `[-1, 1]`, as the SAR paper's
   pipeline and tutorial 2.3 do (`MinMaxScaler((-1, 1))`). Action 0, the mean of an untrained policy, decoded to the
@@ -356,37 +412,6 @@ Changes since **v3.1.0** (2026-11-11).
   frame (`terms.mimic_obs.mimic_lookahead_obs` and the mjlab lookahead term), as MuscleMimic's own lookahead
   (`FullbodyObsAdapter`), `MimicEnv` and the episode itself do. Observation sizes, rewards and dynamics are
   unchanged; only lookahead values within 100 frames of a clip end change. See `docs/baseline_checkpoints.md`.
-* **Hugging Face downloads are pinned to tested commits.** The reference clips of `myoFullBodyDirectional-v0` and
-  `myoChallengeChaseTagFBVs-v0`, the MuscleMimic teacher `amathislab/mm-10m-2` (`hf://` checkpoint paths, the steered
-  teacher), the demo motions, the Blender muscle meshes, the tracking dataset of `myoMimic-v0` and the clips of
-  tutorials 5.2 and 5.3 were downloaded from each repo's moving `main` branch, so the tracking targets, rewards and
-  teacher policy of a fixed MyoSuite version could change with an upload. They now come from the commit in
-  `myosuite.core.hf_io.HF_REVISIONS` (one table, TERRA-4B's pin included). `resolve_hf_snapshot` and
-  `download_hf_dataset_file` take a `revision`, `hf://owner/repo@<revision>/...` selects another commit, and
-  `$MYOSUITE_MIMIC_DATASET` accepts `owner/name@<revision>`; repos outside the table keep their default branch. The
-  baselines keep following the release tags, but a revision passed to `download_baseline_file` is no longer replaced
-  by `main` when it is missing (pass `fallback_to_main=True` for that), and the release-tag fallback to `main` now
-  warns, naming the missing tag.
-* **Model statistics after a reset on MuJoCo 3.17.** `mj_setConst` no longer updates `model.stat` there; MyoSuite
-  recomputes the values a model leaves unset, on every MuJoCo version. Resets that change geometry are also faster, e.g.
-  4.5 to 3.6 ms for HandReorient8 ([#1039]).
-* `write_synthetic_clip` clears the cached file stamp, so a clip rewritten within the clock resolution is read again ([#1042]).
-* `scripts/train_sb3.py` without `--normalize` removes the `<out>_vecnormalize.pkl` of the run it overwrites. The
-  loader applied those statistics to the new policy.
-* **`info["obs_dict"]` keeps the values of its own step.** Die Reorient, Bimanual and TableTennis (21 ids with the
-  `myoSarc` / `myoFati` variants) put views of `MjData` into their observation dict (object, fingertip, ball and
-  paddle positions, `sensordata` slices). The arrays in a step's `info` changed at the next step, so a logged
-  rollout (`examine_policy`, code that keeps `info`) showed the final state at every step for these keys.
-  `MyoGymnasiumEnv._finalize_step` now stores copies of such views, for every env. Observations and rewards are
-  unchanged.
-* `Trace.close()` and `Trace.save()` keep the recorded dtypes. They cast signed integers to int8 and floats to
-  float16 by default, so a step counter above 127 wrapped, values above 65504 became `inf` and actions kept three
-  significant digits (`examine_logs --save_paths`, `Trace.save(path)`). Pass `i_res` / `f_res` to down-cast.
-* `myoChallengeTableTennis*` keep the legacy 1280x1080 offscreen buffer on the CPU backend. `MjSpec.attach` dropped
-  the body spec's `visual` settings, so rendering above 640x480 raised `Image width 1280 > framebuffer width 640`.
-  Physics is unchanged; the recipe's docstring now says which bodies the legacy compiler bounds reach (six scaffold
-  bodies, not the hand bones or the ball, whose 7.2e-7 kg m^2 hollow-sphere inertia differs from the legacy model's
-  1e-4 floor).
 * **`myosuite-musclemimic-fullbody-eval --path` no longer replays the clip in place of a failed policy.** When the
   checkpoint's policy could not be loaded (for example without `orbax-checkpoint`, which installs on Linux only) or the
   checkpoint had no policy, native playback logged a warning, played the reference motion, printed its tracking error
@@ -394,41 +419,9 @@ Changes since **v3.1.0** (2026-11-11).
   `MYOSUITE_MUSCLEMIMIC_DISABLE_LOCAL_POLICY=1`) plays the reference motion on request. The ONNX policy video of
   `--backend mjlab --onnx --record` is written at the control rate (100 fps for 5 physics steps of 2 ms per frame);
   it played 5x too fast.
-* `ActuatorGroupSpec.normalize_actions` defaulted to `True` and its docstring promised a sigmoid on the action, but
-  neither the CPU `ModularTaskEnv` nor the mjlab twin applies one: `myoElbowPoseTask*` and `myoLegDirectional*`
-  write actions in [0, 1] to `ctrl` as they are. The field now defaults to `False`, the two specs no longer set it,
-  and `ModularTaskEnv` raises for `True` instead of ignoring it. No env changes behaviour.
-* `ModularTaskEnv` raises `NotImplementedError` for a `TaskConfig.scene` it does not apply (a scene list or a named
-  scene other than `"flat_floor"`). Every entry of a scene list compiled to the same model, and the scene picked at
-  reset started its first episode from un-reset data; an unknown name was accepted and ignored. No registered id
-  sets either; callables that edit the spec work as before.
-* Uncertainty bands now reject failed/nonfinite nominal and sampled solves instead of
-  including them in quantiles. Solver statuses, iterations and residuals are retained;
-  accepting `solved inaccurate` requires `UncertaintyConfig(allow_inaccurate=True)`.
-* Uncertainty analysis no longer copies each private sampled model twice. Public
-  static-optimization calls continue to leave the caller's model unchanged.
-* **`myoArmReachFixed-v0` and `myoArmReachRandom-v0` are registered once.** Since 3.0 the basic suite also
-  registered them (and their `myoSarc` / `myoFati` variants) on a 63-muscle, 38-dof arm with a `forearm_tip`
-  target, before `myosuite.envs.myo.myoedits` replaced them with the documented 50-muscle, 18-dof index-fingertip
-  task. Only the myoedits registration remains. Normal imports already got it, so observations, actions and the
-  published checkpoints are unchanged. A process that reloaded the basic suite (as one registry test did) no longer
-  switches these ids to the 63-muscle arm, and `myosuite_myoedits_suite` now lists the six ids instead of being
-  empty. `register_env` now raises `ValueError` when a module re-registers an id that another module registered
-  with a different spec; the registering module itself may still replace it, as on `importlib.reload`.
-* **Volumetric muscles with pulleys follow their tendon path in Blender renders.** MuJoCo starts each branch of a
-  tendon path after a `<pulley>` with a `(0, 0, 0)` marker point (`wrap_obj = -2`), and `--muscles volumetric` drew
-  the whole path as one tube, so a muscle with pulleys ran to the world origin and back once per pulley. The finger
-  extensor (`extn`, two pulleys) of `myoFingerPose*` and `myoFingerReach*` and their `myoSarc` / `myoFati` variants
-  became a 1.63 m tube for its 0.19 m tendon, with its belly on the detour. Each branch is now a tube of its own
-  (`muscle_tubes.split_branches`), joined into one mesh per muscle: the belly lies on the first branch, from the
-  origin, and takes its shape from that branch's length; the branches after the pulleys are tendon. Muscles without
-  pulleys export exactly as before, and `--muscles paths` was already correct ([#810]).
-* Partial named motion clips preserve the model's reference pose for omitted joints when no keyframe exists, including nonzero joint references and free-root positions and quaternions. Models with keyframes still use keyframe zero.
-* Re-registering a model's spec recipe takes effect on the next build even after its previous spec has been cached; other recipes retain their caches.
 * Incomplete packaged KIT motion sets raise `MissingMotionData` with missing-file counts and setup guidance even when the cache's first clip exists. Explicit user clip lists retain their normal missing-file errors.
 * **Mimic resets always leave a reference transition.** CPU and mjlab `myoMimic-v0` sample only bins with a frame before the clip end. A one-second clip at a 10 ms control step previously created a bin containing only its final frame; resetting there made the first step index past the clip or enter the next clip. Terminal frames remain available for final-step scoring and failure statistics. Clips shorter than one control transition now fail with a clear error.
 * **CPU clip-following rewards and termination use the post-step pose.** `MuscleMimicClipEnvV0` refreshes derived MuJoCo state after its control-step integration, so tracked sites and muscle geometry agree with the returned qpos/qvel. Site-based rewards and early termination can differ from earlier evaluations; action/observation layouts and integration trajectories are preserved.
-* Motion NPZ loading rejects empty clips, inconsistent frame counts and malformed site-position arrays before playback.
 * **`myoMimic-v0` mjlab twin: the last step of an episode counts in the reset statistics.** With `reset.auto_reset`
   (the default) mjlab resets an ended env inside `step()`, before the motion command's update of that step, so the
   episode was folded into its start bin without its last reward and one frame early. A one-step time-out got return
@@ -456,17 +449,59 @@ Changes since **v3.1.0** (2026-11-11).
   rejected, and the first `warmup_steps` activations after the `act = 0` reset are left out.
   `max_steps_per_episode` is now the length of every episode (default: half the clip). Activation caches built
   before this change hold the biased selection: delete them.
-* Tutorial 3.3 (inverse dynamics) fixes the swapped `cmc_abduction` / `cmc_flexion` header labels in
-  `tutorials/files/3.3/trajectory.csv` (left over from the older MyoHand joint naming) and selects trajectory
-  columns by joint name.
-* Tutorial 5.6 prints what ended a ChaseTag bout: a tag, a pursuer fall, the time limit, or `void` if the simulation
-  diverged. Before, it printed a fall for a bout that reached the time limit while the runner lay on the ground
-  ([#1139]).
-* DynSyn grouping (`training/dynsyn`, `python -m myosuite_dynsyn.groups`) puts the dependents of joint equalities on
-  their couplings after every random velocity draw. They had their own random velocities, so on `myoLegWalk-v0`
-  the knee translations left their range by up to 121 ranges and every knee-crossing muscle changed length
-  together: `bfsh_r` was grouped with `bflh_r`, `semimem_r` and `grac_r`, `sart_r` with `tfl_r`. Groups of models
-  with joint couplings change; DynSyn checkpoints keep the groups they recorded.
+* **`myoMimic-v0` envs reuse the in-memory motion library without re-reading the clips.** Every env checked the
+  metadata of and hashed every clip file (and five source modules) before it could find the library already in
+  memory: 167 ms for 48 clips of 369 kB here, several seconds for a 972-clip list, paid again by each env of a vector
+  env. The content key is now memoised on each file's size, modification time and inode, so a repeated load reads no
+  clip (14 ms for the same 48 clips); an edited clip gets a new stamp and is checked and hashed again. The library
+  and the disk cache are unchanged.
+* `myoMimic-v0` clips from `$MYOSUITE_MIMIC_DATASET` fall back like the local cache: without a
+  `<model>/<myo_sim version>` folder, the dataset's first `<model>/*` folder whose clips carry the installed body's
+  kinematic fingerprint is downloaded (`download_retargeted_clips(..., fingerprint, probe)`), so a myo_sim release
+  that leaves the body's kinematics alone keeps the dataset's clips ([#923]).
+* **MuscleMimic integration:** `collect_activations` reuses a disk cache only with a caller-owned `policy_cache_key` and validates its shape, dtype and range (stale or corrupt caches are rebuilt and written atomically) ([#709]); `FullbodyObsAdapter.with_clip` keeps `exclude_non_actor_joints`, so switching clips no longer grows a policy's observation with a scene prop ([#713]); the checkpoint manifest of a native `myoMimic-v0` records `myo_sim` as provider instead of requiring `musclemimic_models` ([#702]).
+
+##### Other tasks and wrappers
+
+* `PerturbationWrapper.add_perturbation` raises `KeyError` for a body that the model does not have. Such a perturbation
+  was skipped without a message ([#1121]).
+* **Sarcopenia scales the passive muscle force too.** `apply_sarcopenia_to_model` and `apply_sarcopenia_to_spec`
+  halved the active peak force `gainprm[2]` but left the passive peak force `biasprm[2]` at full strength (inherited
+  from 2.x), so every `myoSarc*` id kept the passive stiffness of a healthy muscle: at a stretched pose the passive
+  force ratio Sarc / base was 1.000 on every id, against 0.5 for the active part. MuJoCo's passive muscle force is
+  `biasprm[2]` times the passive force-length curve, and a smaller cross-section lowers both. Both helpers now scale
+  `biasprm[2]` of every muscle bias by the same factor, resolving automatic peak forces (`force="-1"`, the finger
+  model) first; position servos and other non-muscle biases are unchanged. This changes the dynamics of every
+  `myoSarc*` id on the CPU and of their mjlab twins (and of the `elbow_sarcopenia` recipe and MJX tasks with
+  sarcopenia). No parity baseline covers these ids. See `docs/baseline_checkpoints.md`.
+* **`myoArmReachFixed-v0` and `myoArmReachRandom-v0` are registered once.** Since 3.0 the basic suite also
+  registered them (and their `myoSarc` / `myoFati` variants) on a 63-muscle, 38-dof arm with a `forearm_tip`
+  target, before `myosuite.envs.myo.myoedits` replaced them with the documented 50-muscle, 18-dof index-fingertip
+  task. Only the myoedits registration remains. Normal imports already got it, so observations, actions and the
+  published checkpoints are unchanged. A process that reloaded the basic suite (as one registry test did) no longer
+  switches these ids to the 63-muscle arm, and `myosuite_myoedits_suite` now lists the six ids instead of being
+  empty. `register_env` now raises `ValueError` when a module re-registers an id that another module registered
+  with a different spec; the registering module itself may still replace it, as on `importlib.reload`.
+* `DictObservationWrapper` and `PerturbationWrapper` forward public unwrapped environment attributes (`model`, `data`, `mj_render`), `DictObservationWrapper` accepts `obs_keys` / `filter_obs_keys=True` to expose only `env.unwrapped.obs_keys`, and `ModularMultiAgentSingleAgentWrapper` draws default random opponent actions from `env.unwrapped.np_random` instead of an unseeded `action_space.sample()` ([#805]).
+* **Reach targets respect joint couplings.** The reach-workspace sampler drew coupled joints independently and could return targets outside an active joint-equality mechanism; its cache key also ignored joint axes, anchors and equality state, so one model's workspace could be reused for another. Samples are projected through the joint couplings, scalar joints outside their limits are redrawn and the cache keys on the compiled model. The stock finger tables are bit-identical ([#703]).
+
+##### Biomechanics and motion data
+
+* Landmark maps raise `ValueError` if their calibration or a posture prior gives a ball or free joint a single value.
+  A calibrated ball joint silently kept its rest orientation, and a prior of 0 turned it by 180 degrees ([#1034]).
+* **Landmark IK and clip validation respect the limits of ball joints ([#1022]).** Rotations outside a ball joint's range
+  were accepted.
+* `LandmarkIK` has the exact gradient for orientation targets with an `axis_weight`. The rescaled axis turns with its
+  body, which the Jacobian ignored, so near the optimum the solver rejected step after step. With 1 to 3 cm of landmark
+  noise, full-body SMPL-H fits need about half the iterations; poses change by at most 1.3e-3 rad.
+* `write_synthetic_clip` clears the cached file stamp, so a clip rewritten within the clock resolution is read again ([#1042]).
+* Uncertainty bands now reject failed/nonfinite nominal and sampled solves instead of
+  including them in quantiles. Solver statuses, iterations and residuals are retained;
+  accepting `solved inaccurate` requires `UncertaintyConfig(allow_inaccurate=True)`.
+* Uncertainty analysis no longer copies each private sampled model twice. Public
+  static-optimization calls continue to leave the caller's model unchanged.
+* Partial named motion clips preserve the model's reference pose for omitted joints when no keyframe exists, including nonzero joint references and free-root positions and quaternions. Models with keyframes still use keyframe zero.
+* Motion NPZ loading rejects empty clips, inconsistent frame counts and malformed site-position arrays before playback.
 * **Static optimization flags unsolved frames.** `StaticOptimizer.solve` and `static_optimization`
   stored OSQP's status but returned frames that stopped at `max_iter` (or with any other status than `"solved"`) as
   ordinary results, without a warning: with `max_iter=1` every frame of a myoArm clip came back unconverged, with
@@ -474,6 +509,100 @@ Changes since **v3.1.0** (2026-11-11).
   keeps the solution and warns (`StaticOptimizationWarning`), once per clip with the number of failed frames and
   their statuses; `"raise"` raises `StaticOptimizationError` naming the frame; `"nan"` returns NaN activations and
   forces for those frames.
+* `myosuite.biomechanics.uncertainty.perturbed_model` scales the passive peak force only where the bias is a
+  muscle bias. For `gaintype="muscle"` with an affine bias it had replaced the velocity coefficient
+  (`biasprm="0 0 -10"` became 0), also with `strength_cv=0`, so every sample dropped that damping term.
+* `opensim_motion_to_qpos` warns when a mapped coordinate leaves its joint range by more than 5 % of the range,
+  naming the joints and the share of frames. Its default `signs` are gait2392's (knee flexion negative), so a
+  Rajagopal-family file (OpenCap, AddBiomechanics) mapped with the defaults had its knees mirrored into
+  hyperextension without a message; such files need `signs={}`.
+* `static_optimization_bands`: `joint_noise_deg` is the standard deviation of the joint-angle error that remains
+  after the analysis' low-pass filter. It was white per-frame noise, of which the filter keeps about
+  `sqrt(2 fc / fs)`, so the same motion gave narrower bands at a higher frame rate (torque band 0.52 N m at 100 Hz,
+  0.28 N m at 400 Hz for 0.5 deg at 6 Hz on the elbow). Bands for a given `joint_noise_deg` are now wider and do not
+  depend on the frame rate. New `joint_offset_deg` adds a constant error per sample and joint.
+* Motion caches checksum all JSON metadata, including curation flags, so accidental metadata corruption triggers a rebuild. The cache schema is updated; previous entries are rebuilt without changing source clips or the task contract.
+* **Motion and retargeting inputs:** `read_opensim_motion` follows the OpenSim storage defaults when `inDegrees` is absent (legacy `.sto` is in radians, `.mot` in degrees) ([#721]); `clip_kinematics` rejects degenerate free/ball quaternions with the frame and `qpos` address ([#708]); yaw augmentation handles `(T, sites, 3, 3)` site matrices and rotates site velocities ([#714]); `validate_refit` reports unavailable metrics as `null` instead of crashing on position-only landmark maps ([#707]); `qpos_from_site_pose` runs on native MuJoCo and retargeting handles antiparallel rotations and other edge cases ([#856]); `ReferenceMotion` accepts omitted robot, velocity and object channels in every mode, NumPy and JAX ([#700]); `ensure_compass_clips` keys its cache on source content ([#722]); dataset downloads are published atomically ([#696]).
+* **Static optimization reserves include the actuator bias.** `StaticOptimizer.peak_actuator_qfrc` scaled reserves from the gain alone, so a position servo with endpoint torques of -900/-800 N m counted as 200 N m; it uses the largest absolute native force at either endpoint. Muscles and unbiased motors are unchanged ([#719]).
+
+##### Policies, checkpoints and evaluation
+
+* `scripts/eval_mjlab_policy.py` and `find_checkpoint` warn when a local checkpoint was trained on another body than the
+  env has, for example a scaled subject. Before, only baselines from Hugging Face were compared ([#1126]).
+* `write_manifest` records Stable-Baselines3 policies (`.zip`) and their `VecNormalize` statistics. Development versions
+  of 3.2.0 left them out, so `load_policy` refused these policies. Write such a manifest again. `load_policy` also
+  refuses a policy if it finds statistics that the `deployment` section of its manifest does not record ([#1152]).
+* **Hugging Face downloads are pinned to tested commits.** The reference clips of `myoFullBodyDirectional-v0` and
+  `myoChallengeChaseTagFBVs-v0`, the MuscleMimic teacher `amathislab/mm-10m-2` (`hf://` checkpoint paths, the steered
+  teacher), the demo motions, the Blender muscle meshes, the tracking dataset of `myoMimic-v0` and the clips of
+  tutorials 5.2 and 5.3 were downloaded from each repo's moving `main` branch, so the tracking targets, rewards and
+  teacher policy of a fixed MyoSuite version could change with an upload. They now come from the commit in
+  `myosuite.core.hf_io.HF_REVISIONS` (one table, TERRA-4B's pin included). `resolve_hf_snapshot` and
+  `download_hf_dataset_file` take a `revision`, `hf://owner/repo@<revision>/...` selects another commit, and
+  `$MYOSUITE_MIMIC_DATASET` accepts `owner/name@<revision>`; repos outside the table keep their default branch. The
+  baselines keep following the release tags, but a revision passed to `download_baseline_file` is no longer replaced
+  by `main` when it is missing (pass `fallback_to_main=True` for that), and the release-tag fallback to `main` now
+  warns, naming the missing tag.
+* `scripts/train_sb3.py` without `--normalize` removes the `<out>_vecnormalize.pkl` of the run it overwrites. The
+  loader applied those statistics to the new policy.
+* `load_rslrl_policy` decides the action head from the checkpoint: with a learned std the actor must output one value
+  per action, without one one or two. A policy with twice the env's action count was taken for a mean-and-std head
+  and silently cut to its first half; other mismatches failed at the first step. It now raises at load.
+* `scripts/eval_mjlab_policy.py --stochastic` on the CPU backend draws the action noise from a generator seeded with
+  `--seed` (`RslRlPolicy.seed`), so the run is reproducible; torch's global RNG is left alone.
+* The velocity arrow in `scripts/eval_mjlab_policy.py` points in the walking direction ([#1089]).
+* `scripts/train_mjlab.py` warns when a PPO batch is smaller than the documented 1024 envs x 24 steps ([#1099]).
+* **`load_policy` accepts the published 3.2 walking policies on Windows and with MuJoCo 3.17.** The manifests of the
+  flat, rough, hilly, forward and random-direction walks record an exact hash of the compiled model from Linux with
+  MuJoCo 3.11.0. On Windows or with another MuJoCo version, the same model has another hash, so development versions of
+  3.2.0 refused these policies there. `load_policy` now compares the env with a new env of the recorded id. It warns if
+  the two models agree, and it raises an error if they differ. The MyoSuite release (`major.minor`) and the `myo_sim`
+  version must be those of the recording. Load a policy into a new env, before its first reset, because a reset can
+  change the model. Tutorial 1.2 and the Blender renderer do so now. For the same reason, write a manifest from a new
+  env ([#1151]).
+
+##### Model building, backends and tools
+
+* **Model statistics after a reset on MuJoCo 3.17.** `mj_setConst` no longer updates `model.stat` there; MyoSuite
+  recomputes the values a model leaves unset, on every MuJoCo version. Resets that change geometry are also faster, e.g.
+  4.5 to 3.6 ms for HandReorient8 ([#1039]).
+* `Trace.close()` and `Trace.save()` keep the recorded dtypes. They cast signed integers to int8 and floats to
+  float16 by default, so a step counter above 127 wrapped, values above 65504 became `inf` and actions kept three
+  significant digits (`examine_logs --save_paths`, `Trace.save(path)`). Pass `i_res` / `f_res` to down-cast.
+* `ActuatorGroupSpec.normalize_actions` defaulted to `True` and its docstring promised a sigmoid on the action, but
+  neither the CPU `ModularTaskEnv` nor the mjlab twin applies one: `myoElbowPoseTask*` and `myoLegDirectional*`
+  write actions in [0, 1] to `ctrl` as they are. The field now defaults to `False`, the two specs no longer set it,
+  and `ModularTaskEnv` raises for `True` instead of ignoring it. No env changes behaviour.
+* `ModularTaskEnv` raises `NotImplementedError` for a `TaskConfig.scene` it does not apply (a scene list or a named
+  scene other than `"flat_floor"`). Every entry of a scene list compiled to the same model, and the scene picked at
+  reset started its first episode from un-reset data; an unknown name was accepted and ignored. No registered id
+  sets either; callables that edit the spec work as before.
+* **Volumetric muscles with pulleys follow their tendon path in Blender renders.** MuJoCo starts each branch of a
+  tendon path after a `<pulley>` with a `(0, 0, 0)` marker point (`wrap_obj = -2`), and `--muscles volumetric` drew
+  the whole path as one tube, so a muscle with pulleys ran to the world origin and back once per pulley. The finger
+  extensor (`extn`, two pulleys) of `myoFingerPose*` and `myoFingerReach*` and their `myoSarc` / `myoFati` variants
+  became a 1.63 m tube for its 0.19 m tendon, with its belly on the detour. Each branch is now a tube of its own
+  (`muscle_tubes.split_branches`), joined into one mesh per muscle: the belly lies on the first branch, from the
+  origin, and takes its shape from that branch's length; the branches after the pulleys are tendon. Muscles without
+  pulleys export exactly as before, and `--muscles paths` was already correct ([#810]).
+* Re-registering a model's spec recipe takes effect on the next build even after its previous spec has been cached; other recipes retain their caches.
+* **Mjlab episode horizons and multi-env origins.** The mjlab twins computed the episode length as `max_episode_steps * ctrl_dt`, which rounding could stretch by one control step relative to the CPU `TimeLimit`; they now use `cpu_reference.episode_length_s`. The mimic and table-tennis twins subtract `env_origins` when forming env-local observations, rewards and terminations (parallel envs with `env_spacing > 0` match env 0), mimic state lives per env instead of in a module-level cache, and CPU-layout task resets write through the Entity API with the free-joint angular velocity rotated to the world frame ([#728], [#804]). Which twins change by a step has not been enumerated per id.
+* **mjlab and registry fixes:** `condition_variants` handles non-`myo` base task ids ([#836]), `cpu_task_spec` accepts registrations with `time_limit=False` ([#837]), and the mjlab/MJX backend root resolvers handle `MultiplexedPath` and a PEP 420 `myosuite/` directory in the working directory ([#981]).
+* **Model building:** `ModelBuilder` keeps fragment `nuserdata` across `MjSpec.attach` ([#944]), silences MuJoCo's expected empty-prefix attach warning ([#901]) and no longer compiles specs before element deletions ([#747]); `refresh_geom_derived_fields` refreshes `model.stat` on MuJoCo 3.15 and later ([#832]); the `hand_sar` recipe (the HandReorient ids) keeps the goal visual-only on MuJoCo 4 ([#742]); `scene_builder` emits compilable MJCF, expands `ObjectSpec.count`, and returns copies of the scene presets ([#857]).
+* **Packaging, pickling and core fixes ([#802]):** `myosuite.biomechanics` is part of the built wheels and the transient `.myosuite_resolved_*.xml` files are not; `MimicEnv` and `WaypointEnv` pickle (SB3 `SubprocVecEnv`, muscle-condition wrappers) and an unpickled `SarcopeniaWrapper` no longer scales the actuators twice; `tendon_transfer` raises for non-muscle actuators; `register_env` copies its kwargs; `.npz` clips with pickled metadata need `allow_pickle=True` and check `qpos`/`qvel` row counts. Also fixed in utilities, loggers, viz, scripts, training helpers and docs: hard-coded `/tmp` paths, envs closed on error, a Windows file lock, `RoboSetTrace.load`, frame ordering in Blender renders, and ONNX export of a CUDA actor mutating the live model ([#806], [#807]).
+* **Trace and rollout utilities:** `Trace.get(group, dataset)` returns the dataset instead of the whole group and enum trace types are preserved ([#706]); `truncate_paths` keeps the first terminal transition once and handles empty paths and nested MJRL `info` ([#705]); `quat2mat` no longer divides by zero for degenerate quaternions, so gradients of zero rows are finite in NumPy, Torch and JAX ([#704]).
+* **Scripts and training projects:** the SB3 render gallery scores a rollout by its last step, as `train_sb3.py` does, instead of any solved step ([#790]); `compare_onnx_across_backends` and its CLI fail when a backend cannot run or the rewards differ ([#791]); supermimic and ChaseTag-teacher code loads checkpoints with `weights_only=True` ([#792]); tutorial 4.3 uses a callable spec edit instead of the removed scene list ([#820]).
+* The Newton compatibility probe works with Newton 1.9 and Newton main. The workflow and the documented setup remove
+  MyoSuite's MuJoCo first, because Newton 1.9 needs MuJoCo 4 ([#1108]).
+
+##### Training projects
+
+* The ChaseTag teacher's clip check and SuperMimic's task-contract check no longer reject a myo_sim patch release with an unchanged body. Clips carrying a kinematic fingerprint load when it matches, and SuperMimic checkpoints store the physical digest of the compiled body and ignore `model_version` only when it matches; checkpoints saved before keep the exact-version check. Clips that carry a fingerprint now also fail when it differs from the installed body under the same version ([#974]). SuperMimic checkpoints from 3.1.0 have no such digest and were trained with myo_sim 0.2.5, so loading them now needs `accept_contract_mismatch`.
+* DynSyn grouping (`training/dynsyn`, `python -m myosuite_dynsyn.groups`) puts the dependents of joint equalities on
+  their couplings after every random velocity draw. They had their own random velocities, so on `myoLegWalk-v0`
+  the knee translations left their range by up to 121 ranges and every knee-crossing muscle changed length
+  together: `bfsh_r` was grouped with `bflh_r`, `semimem_r` and `grac_r`, `sart_r` with `tfl_r`. Groups of models
+  with joint couplings change; DynSyn checkpoints keep the groups they recorded.
 * **`ChaseTagSteeredPair` teacher sees its previous action.** The 354 muscle-excitation entries of the `mm-10m-2`
   teacher's observation read the shadow body's `ctrl`, which was never written, so they were always 0. In training
   they hold the previous action. `SteeredTeacher.action` now keeps the raw action (`[-1, 1]`) in the shadow's `ctrl`
@@ -496,71 +625,21 @@ Changes since **v3.1.0** (2026-11-11).
   inputs on the training samples, and `augment_half_turn` adds the half-turn copies after the split, of training
   samples only. The same synthetic bouts now report 0.092 against 0.087. The fit uses 5 % fewer bouts; `train`
   without `held_out` keeps the step split.
-* **`myoMimic-v0` envs reuse the in-memory motion library without re-reading the clips.** Every env checked the
-  metadata of and hashed every clip file (and five source modules) before it could find the library already in
-  memory: 167 ms for 48 clips of 369 kB here, several seconds for a 972-clip list, paid again by each env of a vector
-  env. The content key is now memoised on each file's size, modification time and inode, so a repeated load reads no
-  clip (14 ms for the same 48 clips); an edited clip gets a new stamp and is checked and hashed again. The library
-  and the disk cache are unchanged.
-* `myosuite.biomechanics.uncertainty.perturbed_model` scales the passive peak force only where the bias is a
-  muscle bias. For `gaintype="muscle"` with an affine bias it had replaced the velocity coefficient
-  (`biasprm="0 0 -10"` became 0), also with `strength_cv=0`, so every sample dropped that damping term.
-* `opensim_motion_to_qpos` warns when a mapped coordinate leaves its joint range by more than 5 % of the range,
-  naming the joints and the share of frames. Its default `signs` are gait2392's (knee flexion negative), so a
-  Rajagopal-family file (OpenCap, AddBiomechanics) mapped with the defaults had its knees mirrored into
-  hyperextension without a message; such files need `signs={}`.
-* `static_optimization_bands`: `joint_noise_deg` is the standard deviation of the joint-angle error that remains
-  after the analysis' low-pass filter. It was white per-frame noise, of which the filter keeps about
-  `sqrt(2 fc / fs)`, so the same motion gave narrower bands at a higher frame rate (torque band 0.52 N m at 100 Hz,
-  0.28 N m at 400 Hz for 0.5 deg at 6 Hz on the elbow). Bands for a given `joint_noise_deg` are now wider and do not
-  depend on the frame rate. New `joint_offset_deg` adds a constant error per sample and joint.
-* Motion caches checksum all JSON metadata, including curation flags, so accidental metadata corruption triggers a rebuild. The cache schema is updated; previous entries are rebuilt without changing source clips or the task contract.
-* **Pure joint-limit terms, batched term shapes and ChaseTag-vs EVADE scoring ([#803]).** `joint_penalty` and `joint_limit_violation` now read `EnvAccessor.joint_limits()` (`jnt_range` on limited hinge/slide coordinates) instead of `actuator_ctrlrange`, which mismatched `qpos` whenever `nq != nu` or muscles had `[0, 1]` control ranges. `MuscleActionTerm` scopes fatigue muscle counts to the entity's indexed muscle actuators and writes through `write_ctrl_to_sim`; pure observation, reward and termination terms preserve leading batch dimensions and target devices; `reset_random_pose` requires an explicit seeded `rng`; and `ChaseTagVs` `compute_damage` / `get_score` route tag damage according to the active `CHASE`/`EVADE` role and clamp scores to `[0, 1]` (`docs/baseline_checkpoints.md`).
-* `DictObservationWrapper` and `PerturbationWrapper` forward public unwrapped environment attributes (`model`, `data`, `mj_render`), `DictObservationWrapper` accepts `obs_keys` / `filter_obs_keys=True` to expose only `env.unwrapped.obs_keys`, and `ModularMultiAgentSingleAgentWrapper` draws default random opponent actions from `env.unwrapped.np_random` instead of an unseeded `action_space.sample()` ([#805]).
-* `HeightField.size` reads `hfield.data.size`, `ChaseTagField.flatten_agent_patch` passes `(y, x)` to `cart2map` matching `_compute_heightmap_obs`, and `ChaseTagEnv` seeds `self.np_random` before building terrain and opponents, clamps keyframe indices on single-keyframe models (`myoChallengeChaseTagFBP2-v0`), and handles exact-equilibrium repeller offsets and sub-unit probability sums.
-* `myoChallengeBimanual-v0` (and its `myoSarc` / `myoFati` variants) updates `touch_history`, `max_force` and `goal_touch` in `reset()` and `step()` rather than inside `_get_obs_dict` / `get_reward_dict`, and keeps `obs_dict["time"]` as a 1-element array on drop termination.
-* `myoChallengeTableTennisP{0,1,2}-v0` (and variants) updates `contact_trajectory` and multi-rally `relaunch_ball()` inside `reset()` / `step()` instead of `_get_obs_dict` / `get_reward_dict`, calls `mj_forward` and refreshes `obs_dict` after a ball relaunch, and samples `cal_ball_qvel` when `ball_qvel=True` even without `ball_xyz_range`.
-* `RunTrackEnv` (`myoChallengeOslRunFixed/Random-v0`) stores `ACTUATOR_PARAM` and `OSL_PARAM_LIST` per environment instance rather than mutating shared class-level containers, and seeds `self.np_random` before constructing `TrackField`.
-* `myoLegStandRandom-v0` (`LegReachEnvV0._generate_qpos`) perturbs and clips only `jnt_limited` coordinates instead of clamping the pelvis freejoint `qpos[0]` to `0.0` at reset.
-* `myoMimic-v0` clips from `$MYOSUITE_MIMIC_DATASET` fall back like the local cache: without a
-  `<model>/<myo_sim version>` folder, the dataset's first `<model>/*` folder whose clips carry the installed body's
-  kinematic fingerprint is downloaded (`download_retargeted_clips(..., fingerprint, probe)`), so a myo_sim release
-  that leaves the body's kinematics alone keeps the dataset's clips ([#923]).
-* `load_rslrl_policy` decides the action head from the checkpoint: with a learned std the actor must output one value
-  per action, without one one or two. A policy with twice the env's action count was taken for a mean-and-std head
-  and silently cut to its first half; other mismatches failed at the first step. It now raises at load.
-* `scripts/eval_mjlab_policy.py --stochastic` on the CPU backend draws the action noise from a generator seeded with
-  `--seed` (`RslRlPolicy.seed`), so the run is reproducible; torch's global RNG is left alone.
-* **Reach targets respect joint couplings.** The reach-workspace sampler drew coupled joints independently and could return targets outside an active joint-equality mechanism; its cache key also ignored joint axes, anchors and equality state, so one model's workspace could be reused for another. Samples are projected through the joint couplings, scalar joints outside their limits are redrawn and the cache keys on the compiled model. The stock finger tables are bit-identical ([#703]).
-* **Mjlab episode horizons and multi-env origins.** The mjlab twins computed the episode length as `max_episode_steps * ctrl_dt`, which rounding could stretch by one control step relative to the CPU `TimeLimit`; they now use `cpu_reference.episode_length_s`. The mimic and table-tennis twins subtract `env_origins` when forming env-local observations, rewards and terminations (parallel envs with `env_spacing > 0` match env 0), mimic state lives per env instead of in a module-level cache, and CPU-layout task resets write through the Entity API with the free-joint angular velocity rotated to the world frame ([#728], [#804]). Which twins change by a step has not been enumerated per id.
-* **mjlab and registry fixes:** `condition_variants` handles non-`myo` base task ids ([#836]), `cpu_task_spec` accepts registrations with `time_limit=False` ([#837]), and the mjlab/MJX backend root resolvers handle `MultiplexedPath` and a PEP 420 `myosuite/` directory in the working directory ([#981]).
-* **Model building:** `ModelBuilder` keeps fragment `nuserdata` across `MjSpec.attach` ([#944]), silences MuJoCo's expected empty-prefix attach warning ([#901]) and no longer compiles specs before element deletions ([#747]); `refresh_geom_derived_fields` refreshes `model.stat` on MuJoCo 3.15 and later ([#832]); the `hand_sar` recipe (the HandReorient ids) keeps the goal visual-only on MuJoCo 4 ([#742]); `scene_builder` emits compilable MJCF, expands `ObjectSpec.count`, and returns copies of the scene presets ([#857]).
-* **Packaging, pickling and core fixes ([#802]):** `myosuite.biomechanics` is part of the built wheels and the transient `.myosuite_resolved_*.xml` files are not; `MimicEnv` and `WaypointEnv` pickle (SB3 `SubprocVecEnv`, muscle-condition wrappers) and an unpickled `SarcopeniaWrapper` no longer scales the actuators twice; `tendon_transfer` raises for non-muscle actuators; `register_env` copies its kwargs; `.npz` clips with pickled metadata need `allow_pickle=True` and check `qpos`/`qvel` row counts. Also fixed in utilities, loggers, viz, scripts, training helpers and docs: hard-coded `/tmp` paths, envs closed on error, a Windows file lock, `RoboSetTrace.load`, frame ordering in Blender renders, and ONNX export of a CUDA actor mutating the live model ([#806], [#807]).
-* **Trace and rollout utilities:** `Trace.get(group, dataset)` returns the dataset instead of the whole group and enum trace types are preserved ([#706]); `truncate_paths` keeps the first terminal transition once and handles empty paths and nested MJRL `info` ([#705]); `quat2mat` no longer divides by zero for degenerate quaternions, so gradients of zero rows are finite in NumPy, Torch and JAX ([#704]).
-* **Motion and retargeting inputs:** `read_opensim_motion` follows the OpenSim storage defaults when `inDegrees` is absent (legacy `.sto` is in radians, `.mot` in degrees) ([#721]); `clip_kinematics` rejects degenerate free/ball quaternions with the frame and `qpos` address ([#708]); yaw augmentation handles `(T, sites, 3, 3)` site matrices and rotates site velocities ([#714]); `validate_refit` reports unavailable metrics as `null` instead of crashing on position-only landmark maps ([#707]); `qpos_from_site_pose` runs on native MuJoCo and retargeting handles antiparallel rotations and other edge cases ([#856]); `ReferenceMotion` accepts omitted robot, velocity and object channels in every mode, NumPy and JAX ([#700]); `ensure_compass_clips` keys its cache on source content ([#722]); dataset downloads are published atomically ([#696]).
-* **Static optimization reserves include the actuator bias.** `StaticOptimizer.peak_actuator_qfrc` scaled reserves from the gain alone, so a position servo with endpoint torques of -900/-800 N m counted as 200 N m; it uses the largest absolute native force at either endpoint. Muscles and unbiased motors are unchanged ([#719]).
-* **MuscleMimic integration:** `collect_activations` reuses a disk cache only with a caller-owned `policy_cache_key` and validates its shape, dtype and range (stale or corrupt caches are rebuilt and written atomically) ([#709]); `FullbodyObsAdapter.with_clip` keeps `exclude_non_actor_joints`, so switching clips no longer grows a policy's observation with a scene prop ([#713]); the checkpoint manifest of a native `myoMimic-v0` records `myo_sim` as provider instead of requiring `musclemimic_models` ([#702]).
-* **Scripts and training projects:** the SB3 render gallery scores a rollout by its last step, as `train_sb3.py` does, instead of any solved step ([#790]); `compare_onnx_across_backends` and its CLI fail when a backend cannot run or the rewards differ ([#791]); supermimic and ChaseTag-teacher code loads checkpoints with `weights_only=True` ([#792]); tutorial 4.3 uses a callable spec edit instead of the removed scene list ([#820]).
 * `training/chasetag_teacher` refuses walker observations of the wrong size; a joint could be dropped without an error
   ([#1024]).
 * SuperMimic measures training time with a monotonic clock, so a change of the system clock no longer affects the time
   budget or the reported speed ([#1079]).
-* The velocity arrow in `scripts/eval_mjlab_policy.py` points in the walking direction ([#1089]).
-* `scripts/train_mjlab.py` warns when a PPO batch is smaller than the documented 1024 envs x 24 steps ([#1099]).
-* The Newton compatibility probe works with Newton 1.9 and Newton main. The workflow and the documented setup remove
-  MyoSuite's MuJoCo first, because Newton 1.9 needs MuJoCo 4 ([#1108]).
-* **`myoFullBodyWaypoint-v0` varies the start pose again on MuJoCo 3.12 and newer.** The reset recognised no hinge or
-  slide joint there, so it added no joint noise and ignored the joint limits. MuJoCo 3.11 was not affected ([#1150]).
-* **`load_policy` accepts the published 3.2 walking policies on Windows and with MuJoCo 3.17.** The manifests of the
-  flat, rough, hilly, forward and random-direction walks record an exact hash of the compiled model from Linux with
-  MuJoCo 3.11.0. On Windows or with another MuJoCo version, the same model has another hash, so development versions of
-  3.2.0 refused these policies there. `load_policy` now compares the env with a new env of the recorded id. It warns if
-  the two models agree, and it raises an error if they differ. The MyoSuite release (`major.minor`) and the `myo_sim`
-  version must be those of the recording. Load a policy into a new env, before its first reset, because a reset can
-  change the model. Tutorial 1.2 and the Blender renderer do so now. For the same reason, write a manifest from a new
-  env ([#1151]).
 
-### Dependencies
+##### Tutorials
+
+* Tutorial 3.3 (inverse dynamics) fixes the swapped `cmc_abduction` / `cmc_flexion` header labels in
+  `tutorials/files/3.3/trajectory.csv` (left over from the older MyoHand joint naming) and selects trajectory
+  columns by joint name.
+* Tutorial 5.6 prints what ended a ChaseTag bout: a tag, a pursuer fall, the time limit, or `void` if the simulation
+  diverged. Before, it printed a fall for a bout that reached the time limit while the runner lay on the ground
+  ([#1139]).
+
+#### Dependencies
 
 * **Experimental: the CPU backend runs on MuJoCo 4.0 to 4.2 ([#972]).** MuJoCo 3 stays the default; MuJoCo 4 needs an
   override (Python 3.11 or newer, see the install guide). mjlab on MuJoCo 4.2 works with a pinned development commit.

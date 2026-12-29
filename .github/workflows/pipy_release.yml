@@ -20,8 +20,8 @@ concurrency:
 #    PR/CI flow. This workflow never changes main or dev.
 # 2. A manual dispatch releases exactly the version already committed on main.
 # 3. It checks that main has not moved, builds the exact version, creates/reuses its
-#    tag on the main commit, creates the GitHub Release for that tag (generated
-#    notes), publishes to PyPI, then verifies that exact version.
+#    tag on the main commit, creates the GitHub Release for that tag (notes
+#    from CHANGELOG.md), publishes to PyPI, then verifies that exact version.
 
 
 jobs:
@@ -164,6 +164,17 @@ jobs:
             exit 1
           fi
 
+          # The release notes are the summary above "### Details" in the changelog entry.
+          awk -v head="## [${NEW_TAG#v}]" '
+            index($0, "## ") == 1 { on = index($0, head) == 1; next }
+            on && $0 == "### Details" { found = 1; exit }
+            on
+            END { exit !found }
+          ' CHANGELOG.md > "$RUNNER_TEMP/notes.md" || {
+            echo "::error::CHANGELOG.md has no entry for $NEW_TAG with a summary above '### Details'."
+            exit 1
+          }
+
           if git rev-parse -q --verify "refs/tags/$NEW_TAG" >/dev/null; then
             tagged_sha=$(git rev-list -n 1 "$NEW_TAG")
             if [ "$tagged_sha" != "$head_sha" ]; then
@@ -183,7 +194,7 @@ jobs:
               --repo "$GITHUB_REPOSITORY" \
               --target "$head_sha" \
               --title "$NEW_TAG" \
-              --generate-notes
+              --notes-file "$RUNNER_TEMP/notes.md"
           fi
 
   publish_to_pypi:
