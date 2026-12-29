@@ -337,7 +337,6 @@ def examine_logs(
                             height=frame_size[1],
                             device_id=0,
                         )
-                        # cam_key = cam+'_rgb'
                         trace.append_datum(
                             group_key=path_name, dataset_key=cam, dataset_val=curr_frame
                         )

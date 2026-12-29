@@ -59,9 +59,9 @@ def _stretched_poses(model: mujoco.MjModel, n: int, seed: int) -> np.ndarray:
     base = model.key_qpos[0] if model.nkey else model.qpos0
     poses = np.tile(base, (n, 1))
     for j in range(model.njnt):
-        if model.jnt_type[j] in (
-            mujoco.mjtJoint.mjJNT_HINGE,
-            mujoco.mjtJoint.mjJNT_SLIDE,
+        if int(model.jnt_type[j]) in (
+            int(mujoco.mjtJoint.mjJNT_HINGE),
+            int(mujoco.mjtJoint.mjJNT_SLIDE),
         ):
             if model.jnt_limited[j]:
                 lo, hi = model.jnt_range[j]

@@ -11,19 +11,17 @@ These tests verify the four functional gaps fixed in the myosuite4 refactor:
    is ``None`` or ``"jax"``), matching ``mjx.put_model`` defaults; they stay
    enabled for Warp (``impl == "warp"``).
 3. The ``norm_actions`` config flag bypasses the sigmoid normalisation.
-4. ``CumulativeFatigue`` (``mjx/fatigue_jax.py``) computes correct state
-   updates and ``FatigueWrapper`` stores fatigue in ``data.userdata``.
+4. ``FatigueWrapper`` stores the state of myo_sim's ``CumulativeFatigue`` in
+   ``data.userdata``.
 
 They also guard the silent-corruption fixes: pose/reach targets resolved by
-name and sampled independently per coordinate, 3CC-r compartments conserved,
-and ``FatigueWrapper`` keeping the model options and the env's action mapping.
+name and sampled independently per coordinate, and ``FatigueWrapper`` keeping the
+model options and the env's action mapping.
 The finger reach env checks far targets from the same control step as CPU
 ``ReachEnvV0`` and samples its reachable-fingertip table.
 
-The tests in classes 1–3 instantiate real environments (requires myoelbow
-model XML) and are skipped if MJX stack or model files are not available.
-Class 4 tests the fatigue model on a lightweight finger model and only
-needs JAX + MuJoCo.
+The tests instantiate real environments (requires myoelbow model XML) and are
+skipped if MJX stack or model files are not available.
 """
 
 from __future__ import annotations
@@ -31,7 +29,6 @@ from __future__ import annotations
 import pytest
 from myosuite.envs.myo.assets._resolve import (
     resolve_elbow_xml as _resolve_elbow_xml,
-    resolve_finger_xml as _resolve_finger_xml,
     resolve_leg_xml as _resolve_leg_xml,
 )
 from myosuite import make_env
@@ -61,7 +58,6 @@ pytestmark = pytest.mark.tier2
 # ---------------------------------------------------------------------------
 
 
-FINGER_MODEL = str(_resolve_finger_xml("myofinger_v0.xml"))
 ELBOW_MODEL = str(_resolve_elbow_xml("myoelbow_1dof6muscles.xml"))
 LEG_MODEL = str(_resolve_leg_xml("myolegs_with_torso.xml"))
 
@@ -532,155 +528,7 @@ class TestNormActionsFlag:
 
 
 # ---------------------------------------------------------------------------
-# 4. CumulativeFatigue (mjx/fatigue_jax.py) — parity with upstream
-# ---------------------------------------------------------------------------
-
-
-class TestMjxCumulativeFatigue:
-    """Tests for the new MJX-specific CumulativeFatigue in mjx/fatigue_jax.py."""
-
-    @pytest.fixture(autouse=True)
-    def setup(self):
-        from myosuite.envs.myo.backends.mjx.fatigue_jax import CumulativeFatigue
-
-        self.model = mujoco.MjModel.from_xml_path(FINGER_MODEL)
-        self.frame_skip = 5
-        self.fatigue = CumulativeFatigue(self.model, frame_skip=self.frame_skip)
-        self.test_act = np.array([0.5] * 5, dtype=np.float32)
-
-    def test_reset_default_zero_fatigue(self):
-        """Default reset: MA=0, MR=1, MF=0."""
-        rng = jax.random.PRNGKey(0)
-        state = self.fatigue.reset(rng)
-        np.testing.assert_allclose(np.array(state["MA"]), np.zeros(self.fatigue.na))
-        np.testing.assert_allclose(np.array(state["MR"]), np.ones(self.fatigue.na))
-        np.testing.assert_allclose(np.array(state["MF"]), np.zeros(self.fatigue.na))
-
-    def test_reset_random_sums_to_one(self):
-        """Random reset: MA + MR + MF == 1 for every muscle."""
-        rng = jax.random.PRNGKey(42)
-        state = self.fatigue.reset(rng, fatigue_reset_random=True)
-        total = np.array(state["MA"]) + np.array(state["MR"]) + np.array(state["MF"])
-        np.testing.assert_allclose(total, np.ones(self.fatigue.na), atol=1e-6)
-
-    def test_reset_random_reproducible(self):
-        """Same seed → same random fatigue state."""
-        rng = jax.random.PRNGKey(7)
-        s1 = self.fatigue.reset(rng, fatigue_reset_random=True)
-        s2 = self.fatigue.reset(rng, fatigue_reset_random=True)
-        np.testing.assert_allclose(np.array(s1["MA"]), np.array(s2["MA"]))
-        np.testing.assert_allclose(np.array(s1["MF"]), np.array(s2["MF"]))
-
-    def test_reset_from_vec(self):
-        """Reset from a fixed MF vector: MF=vec, MR=1-vec, MA=0."""
-        rng = jax.random.PRNGKey(0)
-        vec = [0.1, 0.2, 0.3, 0.4, 0.5]
-        state = self.fatigue.reset(rng, fatigue_reset_vec=vec)
-        np.testing.assert_allclose(np.array(state["MF"]), vec, atol=1e-6)
-        np.testing.assert_allclose(
-            np.array(state["MR"]), [0.9, 0.8, 0.7, 0.6, 0.5], atol=1e-6
-        )
-        np.testing.assert_allclose(np.array(state["MA"]), np.zeros(5), atol=1e-6)
-
-    def test_compute_act_preserves_mass(self):
-        """MA + MR + MF stays 1 over a long load/rest sequence.
-
-        MF used to be integrated with the already-updated MA (drift ~2e-4).
-        """
-        state = self.fatigue.reset(jax.random.PRNGKey(0))
-        step = jax.jit(lambda tl, s: self.fatigue.compute_act(tl, fatigue_state=s))
-        rng = np.random.default_rng(0)
-        worst = 0.0
-        for k in range(3000):
-            on = (k // 300) % 2 == 0
-            tl = (
-                rng.uniform(0.0, 1.0, self.fatigue.na)
-                if on
-                else np.zeros(self.fatigue.na)
-            )
-            state = step(jp.asarray(tl, dtype=jp.float32), state)
-            total = np.asarray(state["MA"] + state["MR"] + state["MF"])
-            worst = max(worst, float(np.max(np.abs(total - 1.0))))
-        assert worst < 1e-5, worst
-
-    def test_compute_act_uses_shared_step(self):
-        """The MJX model and physics.fatigue_jax share one 3CC-r update."""
-        from myosuite.physics.fatigue_jax import cumulative_fatigue_step
-
-        state = {"MA": jp.full(5, 0.3), "MR": jp.full(5, 0.5), "MF": jp.full(5, 0.2)}
-        act = jp.array(self.test_act)
-        out = self.fatigue.compute_act(act, fatigue_state=state)
-        ref = cumulative_fatigue_step(
-            state["MA"],
-            state["MR"],
-            state["MF"],
-            act,
-            F=self.fatigue.F,
-            R=self.fatigue.R,
-            r=self.fatigue.r,
-            dt=self.fatigue.dt,
-            tauact=self.fatigue.tauact,
-            taudeact=self.fatigue.taudeact,
-        )
-        for key, value in zip(("MA", "MR", "MF"), ref):
-            np.testing.assert_array_equal(np.asarray(out[key]), np.asarray(value))
-
-    def test_compute_act_increases_ma_from_zero(self):
-        """Starting from MA=0, compute_act with positive TL should increase MA."""
-        rng = jax.random.PRNGKey(0)
-        state = self.fatigue.reset(rng)  # MA=0
-        act = jp.ones(self.fatigue.na) * 0.8
-        state2 = self.fatigue.compute_act(act, fatigue_state=state)
-        assert float(jp.mean(state2["MA"])) > 0.0, (
-            "MA should increase from zero with positive TL"
-        )
-
-    def test_compute_act_deterministic(self):
-        """Same inputs → same outputs (pure function, no side effects)."""
-        rng = jax.random.PRNGKey(1)
-        state = self.fatigue.reset(rng)
-        act = jp.array(self.test_act)
-        out1 = self.fatigue.compute_act(act, fatigue_state=state)
-        out2 = self.fatigue.compute_act(act, fatigue_state=state)
-        np.testing.assert_allclose(np.array(out1["MA"]), np.array(out2["MA"]))
-
-    def test_compute_act_jittable(self):
-        """compute_act must be JIT-compilable."""
-        rng = jax.random.PRNGKey(0)
-        state = self.fatigue.reset(rng)
-        fatigue = self.fatigue  # closure
-
-        @jax.jit
-        def step(act, s):
-            return fatigue.compute_act(act, fatigue_state=s)
-
-        act = jp.array(self.test_act)
-        result = step(act, state)
-        assert result["MA"].shape == (self.fatigue.na,)
-
-    def test_get_effort(self):
-        """get_effort returns a non-negative scalar."""
-        rng = jax.random.PRNGKey(0)
-        state = self.fatigue.reset(rng)
-        act = jp.array(self.test_act)
-        effort = self.fatigue.get_effort(act, fatigue_state=state)
-        assert float(effort) >= 0.0
-
-    def test_set_coefficients(self):
-        """Setters update the stored JAX scalars."""
-        from myosuite.envs.myo.backends.mjx.fatigue_jax import CumulativeFatigue
-
-        f = CumulativeFatigue(self.model, frame_skip=1)
-        f.set_FatigueCoefficient(0.05)
-        np.testing.assert_allclose(float(f.F), 0.05, atol=1e-7)
-        f.set_RecoveryCoefficient(0.002)
-        np.testing.assert_allclose(float(f.R), 0.002, atol=1e-7)
-        f.set_RecoveryMultiplier(200.0)
-        np.testing.assert_allclose(float(f.r), 200.0, atol=1e-7)
-
-
-# ---------------------------------------------------------------------------
-# 5. FatigueWrapper (mjx/fatigue_jax.py)
+# 4. FatigueWrapper (mjx/fatigue_jax.py)
 # ---------------------------------------------------------------------------
 
 
@@ -742,23 +590,33 @@ class TestFatigueWrapper:
 
     def test_wrapper_step_applies_env_mapping_once(self):
         """Muscles get MA computed from the env mapping of the action."""
+        from ml_collections import config_dict
+        from myosuite.physics.fatigue_jax import CumulativeFatigue
+
         env = _make_pose_env()
-        wrapped = self.FatigueWrapper(env)
+        wrapped = self.FatigueWrapper(
+            env,
+            fatigue_config=config_dict.create(
+                fatigue_reset_vec=None,
+                fatigue_reset_random=True,
+                fatigue_obs_keys=[],
+            ),
+        )
         state = wrapped.reset(jax.random.PRNGKey(0))
         action = jp.linspace(-1.0, 1.0, env.mj_model.nu)
         mask = wrapped.muscle_act_ind
-        prev = {
-            "MA": state.data.userdata[wrapped.fatigue_index_MA],
-            "MR": state.data.userdata[wrapped.fatigue_index_MR],
-            "MF": state.data.userdata[wrapped.fatigue_index_MF],
-        }
-        expected = wrapped.muscle_fatigue.compute_act(
-            env._normalize_action(action)[mask], fatigue_state=prev
-        )["MA"]
+        slots = {k: getattr(wrapped, f"fatigue_index_{k}") for k in ("MA", "MR", "MF")}
+        ref = CumulativeFatigue(env.mj_model, wrapped.n_substeps)
+        for key, index in slots.items():
+            setattr(ref, key, state.data.userdata[index])
+        ref.compute_act(env._normalize_action(action)[mask])
+
         next_state = wrapped.step(state, action)
-        np.testing.assert_allclose(
-            np.asarray(next_state.data.ctrl)[mask], np.asarray(expected), atol=1e-6
-        )
+        np.testing.assert_allclose(next_state.data.ctrl[mask], ref.MA, atol=1e-6)
+        for key, index in slots.items():
+            np.testing.assert_allclose(
+                next_state.data.userdata[index], getattr(ref, key), atol=1e-6
+            )
 
     def test_wrapper_expands_nuserdata(self):
         """FatigueWrapper expands nuserdata by 3×nu."""
@@ -835,14 +693,32 @@ class TestFatigueWrapper:
         with pytest.raises(AssertionError, match="Invalid fatigue_obs_keys"):
             self.FatigueWrapper(env, fatigue_config=fat_cfg)
 
-    def test_cumulative_fatigue_matches_mjx_import(self):
-        """CumulativeFatigue from mjx/fatigue_jax must be the new dict-based version."""
-        from myosuite.envs.myo.backends.mjx.fatigue_jax import CumulativeFatigue
+    @pytest.mark.parametrize("mode", ["random", "vec"])
+    def test_wrapper_reset_matches_myo_sim(self, mode):
+        """``userdata`` holds myo_sim's reset, and tracing leaves the held model alone."""
+        from ml_collections import config_dict
+        from myosuite.physics.fatigue_jax import CumulativeFatigue
 
-        model = mujoco.MjModel.from_xml_path(FINGER_MODEL)
-        f = CumulativeFatigue(model, frame_skip=1)
-        rng = jax.random.PRNGKey(0)
-        state = f.reset(rng)
-        # New version returns plain dict, not a pytree object
-        assert isinstance(state, dict)
-        assert "MA" in state and "MR" in state and "MF" in state
+        env = _make_pose_env()
+        vec = np.linspace(0.1, 0.6, env.mj_model.nu).tolist() if mode == "vec" else None
+        wrapped = self.FatigueWrapper(
+            env,
+            fatigue_config=config_dict.create(
+                fatigue_reset_vec=vec,
+                fatigue_reset_random=mode == "random",
+                fatigue_obs_keys=[],
+            ),
+        )
+        rng = jax.random.PRNGKey(42)
+        with jax.checking_leaks():
+            state = jax.jit(wrapped.reset)(rng)
+            jax.eval_shape(wrapped.step, state, jp.zeros(env.mj_model.nu))
+
+        ref = CumulativeFatigue(env.mj_model, wrapped.n_substeps)
+        ref.reset(vec, mode == "random", key=jax.random.split(rng, 2)[1])
+        for key in ("MA", "MR", "MF"):
+            stored = state.data.userdata[getattr(wrapped, f"fatigue_index_{key}")]
+            np.testing.assert_array_equal(np.asarray(stored), getattr(ref, key))
+        np.testing.assert_array_equal(wrapped.muscle_fatigue.MF, 0.0)
+        if vec:
+            np.testing.assert_allclose(ref.MF, vec, atol=1e-6)

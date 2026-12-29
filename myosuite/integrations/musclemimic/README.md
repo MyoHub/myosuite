@@ -201,7 +201,7 @@ uv run myosuite-musclemimic-fullbody-eval --backend mjx --n-steps 32 --seed 0
 **mjlab play** (needs `myosuite[mjlab]`): the mjlab Mimic task is clip-driven, so `--backend mjlab`
 requires `--motion_path`. The remaining flags go to `mjlab play` (`--agent zero`, `--num-envs`,
 `--viewer`, `--video`, `--checkpoint-file` ...; see `--help` with the same arguments). The
-CPU-only flags (`--n_steps`, `--seed`, `--use_mujoco` ...) are consumed and ignored.
+CPU-only flags (`--n_steps`, `--eval_seed`, `--use_mujoco` ...) are consumed and ignored.
 
 ```bash
 uv run myosuite-musclemimic-fullbody-eval --backend mjlab \
@@ -248,9 +248,10 @@ uv run myosuite-musclemimic-fullbody-eval --backend mjlab \
   --motion_path KIT/314/walking_medium09_poses --wandb-run-path org/project/run-id
 ```
 
-Or call mjlab's `play` CLI directly (task must be registered first):
+Or call mjlab's `play` CLI directly. Set `MYOSUITE_MIMIC_CLIP` to an existing motion file, which registers the task:
 
 ```bash
+export MYOSUITE_MIMIC_CLIP=path/to/motion.npz
 uv run play myoMimicFullbody-v0 --agent zero
 uv run play myoMimicFullbody-v0 --wandb-run-path org/project/run-id
 ```
@@ -341,46 +342,29 @@ env.close()
 
 ### Python training usage
 
+The mjlab env follows a motion clip. It exists once a clip is registered:
+
 ```python
 import torch
-import mjlab.envs as mjlab_envs
-from myosuite.envs.myo.backends.mjlab.register_mjlab_tasks import register_mjlab_tasks
 
-# Register all MyoSuite tasks on mjlab (do once at startup)
-register_mjlab_tasks()
+from myosuite import make_env
+from myosuite.core.trajectory_io import resolve_motion_path
+from myosuite.envs.myo.backends.mjlab.register_mjlab_tasks import bootstrap_myosuite_mjlab_registry
 
-# Build parallel env (default: 1024 envs on GPU)
-env = mjlab_envs.make("myoMimicFullbody-v0")
+bootstrap_myosuite_mjlab_registry(
+    clip_path=resolve_motion_path("KIT/314/walking_medium09_poses")
+)
+env = make_env("myoMimicFullbody-v0", backend="mjlab", num_envs=1024)
 obs, _ = env.reset()
-
 for _ in range(1000):
-    # env.num_actions and env.device are set by mjlab ManagerBasedRlEnv
-    action = torch.zeros((env.num_envs, env.num_actions), device=env.device)
+    action = torch.zeros(
+        (env.num_envs, env.action_manager.total_action_dim), device=env.device
+    )
     obs, reward, terminated, truncated, info = env.step(action)
-
 env.close()
 ```
 
-### Trajectory-mode training (motion clip as target source)
-
-```python
-from myosuite.core.trajectory_io import load_motion_clip, resolve_motion_path
-from myosuite.envs.myo.backends.mjlab.mimic_mjlab_env import register_mimic_mjlab_tasks_with_clip
-from mjlab.tasks.registry import register_mjlab_task
-from myosuite.envs.myo.backends.mjlab.register_mjlab_tasks import _elbow_ppo_runner_cfg
-import mjlab.envs as mjlab_envs
-
-motion_file = resolve_motion_path("KIT/314/walking_medium09_poses")
-clip = load_motion_clip(motion_file, expected_nq=89, expected_nv=88)
-
-# Register with clip: targets follow the motion clip instead of random box
-register_mimic_mjlab_tasks_with_clip(
-    register_mjlab_task, _elbow_ppo_runner_cfg, clip=clip
-)
-env = mjlab_envs.make("myoMimicFullbody-v0")
-```
-
-In trajectory mode, three additional observation terms are available:
+The clip adds three observation terms:
 `clip_ref_qpos`, `clip_ref_qvel`, `clip_phase`.
 
 Motion NPZ files may also store partial `qpos` / `qvel` arrays when they
@@ -392,9 +376,9 @@ on that named joint subset.
 ### Requirements
 
 ```bash
-pip install 'myosuite[mjlab]'
+pip install 'myosuite[mjlab,musclemimic]'
 # or
-uv sync --extra mjlab
+uv sync --extra mjlab --extra musclemimic
 ```
 
 GPU (CUDA) recommended. See mjlab documentation for full hardware requirements.

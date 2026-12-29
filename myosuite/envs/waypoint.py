@@ -119,9 +119,9 @@ class RootLayout:
         free = model.njnt > 0 and model.jnt_type[0] == mujoco.mjtJoint.mjJNT_FREE
         mask = np.zeros(model.nq)
         low, high = np.full(model.nq, -np.inf), np.full(model.nq, np.inf)
-        linear = (mujoco.mjtJoint.mjJNT_HINGE, mujoco.mjtJoint.mjJNT_SLIDE)
+        linear = (int(mujoco.mjtJoint.mjJNT_HINGE), int(mujoco.mjtJoint.mjJNT_SLIDE))
         for j in range(model.njnt):
-            if model.jnt_type[j] in linear:
+            if int(model.jnt_type[j]) in linear:
                 adr = model.jnt_qposadr[j]
                 mask[adr] = 1.0
                 if model.jnt_limited[j]:

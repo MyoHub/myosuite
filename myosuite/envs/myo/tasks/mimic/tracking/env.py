@@ -222,7 +222,6 @@ class MimicEnv(CtrlStageHost, MyoGymnasiumEnv, EzPickle):
         return {
             "dense": task_reward if custom is None else custom,
             "task_reward": task_reward,
-            "solved": False,
             "done": failed,
             "failed": failed,
             **{f"r_{n}": r for n, r in rewards.items()},

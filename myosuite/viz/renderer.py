@@ -59,7 +59,6 @@ class Renderer(abc.ABC):
         self,
         width: int,
         height: int,
-        #  mode: RenderMode = RenderMode.RGB,
         depth: bool = False,
         segmentation: bool = False,
         camera_id: int | str = -1,

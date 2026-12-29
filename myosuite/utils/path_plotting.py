@@ -131,7 +131,6 @@ def plot(paths, env=None, fileName_prefix=""):
                     path["env_infos"]["obs_dict"][key],
                     label=key,
                 )
-            # plt.ylabel(key)
             plt.text(0.01, 0.01, key, transform=ax.transAxes)
         plt.xlabel("time (sec)")
 
@@ -139,7 +138,6 @@ def plot(paths, env=None, fileName_prefix=""):
         nplt2 = 3
         ax = plt.subplot(nplt2, 2, 2)
         ax.set_prop_cycle(None)
-        # h4 = plt.plot(path['env_infos']['time'], env.act_mid + path['actions']*env.act_rng, '-', label='act') # plot scaled actions
         plt.plot(t_axis, path["actions"], "-", label="act")  # plot normalized actions
         plt.ylabel("actions")
         ax.axes.xaxis.set_ticklabels([])

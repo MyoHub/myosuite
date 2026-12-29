@@ -29,7 +29,7 @@ on:
 # github.ref is refs/pull/<number>/merge on a pull request, so two PRs that
 # share a branch name do not cancel each other. On a push it is the branch ref.
 # PR runs and pushes to dev cancel superseded ones (the newer dev push records
-# the testmon baseline). Pushes to main and nightly runs always complete.
+# the testmon baseline). Pushes to main and manual runs always complete.
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref == 'refs/heads/dev') }}
@@ -76,9 +76,8 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
         with:
-          # The nightly run tests dev; a PR checks out its merge commit, whose
-          # first parent is the base branch (needed to list the changed files).
-          ref: ${{ github.event_name == 'schedule' && 'dev' || '' }}
+          # A PR checks out its merge commit, whose first parent is the base
+          # branch (needed to list the changed files).
           fetch-depth: ${{ github.event_name == 'pull_request' && 2 || 1 }}
 
       - name: Detect changed paths
@@ -253,14 +252,14 @@ jobs:
           path: .testmondata
           key: testmon-${{ matrix.group }}-${{ github.sha }}
 
-      # @slow tests (benchmarks, long rollouts) only on the nightly run.
-      - name: Pytest — slow tests (nightly)
-        if: ${{ runner.os == 'Linux' && matrix.group == 'cpu' && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') }}
+      # @slow tests (benchmarks, long rollouts) only on manual runs.
+      - name: Pytest — slow tests (manual)
+        if: ${{ runner.os == 'Linux' && matrix.group == 'cpu' && github.event_name == 'workflow_dispatch' }}
         run: uv run python -m pytest -o addopts= myosuite/tests -v -m slow
 
       # Pinned to 3.11: several tutorials depend on packages with tighter ceilings
       # than the library itself. On a PR into dev, only when it touches tutorials;
-      # every push, release PR and nightly run executes them.
+      # every push, release PR and manual run executes them.
       - name: Execute tutorials (discovered; HF-heavy notebooks skipped in CI)
         if: ${{ runner.os == 'Linux' && matrix.python-version == '3.11' && matrix.group == 'cpu' && (github.base_ref != 'dev' || steps.changes.outputs.tutorials == 'true') }}
         run: source myosuite/tests/test_tutorials.sh

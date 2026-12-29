@@ -18,7 +18,10 @@ import os
 import tempfile
 import warnings
 import xml.etree.ElementTree as ET
+from collections.abc import Callable, Mapping
+from dataclasses import dataclass, field
 from pathlib import Path
+from typing import Any
 
 import mujoco
 from ml_collections import config_dict
@@ -257,24 +260,27 @@ def _finger_tokens_to_remove(
 def apply_mimic_bimanual_spec_edits(
     spec: mujoco.MjSpec,
     config: config_dict.ConfigDict,
-    body2sites: dict[str, str] | None = None,
+    body2sites: Mapping[str, str] | None = None,
     finger_joint_tokens: tuple[str, ...] | None = None,
     finger_muscle_tokens: tuple[str, ...] | None = None,
+    muscle_ctrlrange: tuple[float, float] | None = None,
 ) -> None:
-    """Apply MuscleMimic bimanual post-load edits (finger strip, mimic sites).
+    """Apply the MuscleMimic post-load edits (finger strip, mimic sites, ctrlrange).
 
-    Mutates *spec* in place. Shared by :func:`build_mimic_bimanual_spec` and
-    ``build_myotorso_bimanual_mimic_spec``.
+    Mutates *spec* in place. Shared by every :class:`MimicVariant`.
 
     Args:
-        spec: Loaded bimanual (or MyoTorso + bimanual) ``MjSpec``.
+        spec: Loaded, uncompiled ``MjSpec`` of a variant's host.
         config: Same shape as :func:`default_mimic_config`.
         body2sites: Body name -> mimic site name mapping. Defaults to
             :data:`BODY2SITES_FOR_MIMIC`; override when *spec* uses a
             different naming convention (e.g. myo_sim's native composition,
             which has no ``"thorax"`` body).
-        finger_joint_tokens: Defaults to :data:`FINGER_JOINT_TOKENS`.
-        finger_muscle_tokens: Defaults to :data:`FINGER_MUSCLE_TOKENS`.
+        finger_joint_tokens: Full joint names (``ip_flexion_r`` is a substring of
+            ``hip_flexion_r``). Defaults to :data:`FINGER_JOINT_TOKENS`.
+        finger_muscle_tokens: Full muscle names; a tendon goes if its name contains
+            one. Defaults to :data:`FINGER_MUSCLE_TOKENS`.
+        muscle_ctrlrange: Control range set on every muscle; ``None`` keeps it.
     """
     body2sites = BODY2SITES_FOR_MIMIC if body2sites is None else body2sites
     finger_joint_tokens = (
@@ -287,14 +293,14 @@ def apply_mimic_bimanual_spec_edits(
     if config.disable_fingers:
         joints_to_remove = []
         for joint in spec.joints:
-            if any(token in joint.name for token in finger_joint_tokens):
+            if joint.name in finger_joint_tokens:
                 joints_to_remove.append(joint)
         for joint in joints_to_remove:
             spec.delete(joint)
 
         actuators_to_remove = []
         for actuator in spec.actuators:
-            if any(token in actuator.name for token in finger_muscle_tokens):
+            if actuator.name in finger_muscle_tokens:
                 actuators_to_remove.append(actuator)
         for actuator in actuators_to_remove:
             spec.delete(actuator)
@@ -317,21 +323,45 @@ def apply_mimic_bimanual_spec_edits(
             pos=[0.0, 0.0, 0.0],
         )
 
+    if muscle_ctrlrange is not None:
+        for actuator in spec.actuators:
+            if actuator.dyntype == mujoco.mjtDyn.mjDYN_MUSCLE:
+                actuator.ctrlrange = muscle_ctrlrange
+                actuator.ctrllimited = True
 
-_NATIVE_BIMANUAL_TAG = "myo_sim:myoarms"
 
-# myo_sim's own composed torso has no "thorax" body (that's a synthetic stub
-# musclemimic's bimanual arm package invents to anchor bi-articular
-# pectoralis/lat wrap sites for a standalone arm); the equivalent upper-torso
-# attachment point in myo_sim's real, connected torso is "torso".
-_NATIVE_BODY2SITES_FOR_MIMIC = {
-    ("torso" if body_name == "thorax" else body_name): site_name
-    for body_name, site_name in BODY2SITES_FOR_MIMIC.items()
-}
+@dataclass(frozen=True, eq=False)
+class MimicVariant:
+    """One MuscleMimic host model, as :func:`build_mimic_spec` builds it.
 
-NATIVE_BIMANUAL_FALLBACK_WARNING = (
-    "musclemimic_models is not installed; using myo_sim's own myoarms "
-    "composition (passive torso scaffold + both arms) with the same mimic "
+    Every variant removes the same finger joints and muscles.
+
+    Attributes:
+        load_packaged: Edited ``musclemimic_models`` host for a config, and its source.
+        load_native: Edited myo_sim host for a config, used without that package.
+        native_model: myo_sim model that *load_native* builds.
+        native_parts: What *native_model* composes, for the fallback warning.
+        body2sites: Body name -> mimic site name.
+        edit_native_host: Edit of the myo_sim host before the shared edits.
+        muscle_ctrlrange: Control range set on every muscle; ``None`` keeps it.
+        reads_model_path: *load_packaged* reads ``config.model_path``.
+        config: Overrides of the :func:`default_mimic_config` values.
+    """
+
+    load_packaged: Callable[[config_dict.ConfigDict], tuple[mujoco.MjSpec, str]]
+    load_native: Callable[[config_dict.ConfigDict], mujoco.MjSpec]
+    native_model: str
+    native_parts: str
+    body2sites: Mapping[str, str]
+    edit_native_host: Callable[[mujoco.MjSpec], None] | None = None
+    muscle_ctrlrange: tuple[float, float] | None = None
+    reads_model_path: bool = True
+    config: Mapping[str, Any] = field(default_factory=dict)
+
+
+NATIVE_FALLBACK_WARNING = (
+    "musclemimic_models is not installed; using myo_sim's own {} "
+    "with the same mimic "
     "sites/finger removal/ctrlrange edits applied instead. This is NOT "
     "bit-exact parity with the external MuscleMimic codebase's model "
     "(github.com/amathislab/musclemimic) - checkpoints trained against the "
@@ -343,15 +373,13 @@ NATIVE_BIMANUAL_FALLBACK_WARNING = (
 @cached_spec()
 def _native_bimanual_spec(disable_fingers: bool) -> mujoco.MjSpec:
     """Native bimanual spec, built once per ``disable_fingers`` (the only config input)."""
-    return _build_native_mimic_bimanual_spec(
-        config_dict.create(disable_fingers=disable_fingers)
-    )
+    return build_native_mimic_spec(BIMANUAL, disable_fingers)
 
 
 def build_native_mimic_bimanual_spec(config: config_dict.ConfigDict) -> mujoco.MjSpec:
     """Build a myo_sim-native Mimic-compatible bimanual-arms MjSpec.
 
-    See :func:`_build_native_mimic_bimanual_spec`. The spec is built once per
+    See :func:`build_native_mimic_spec`. The spec is built once per
     ``disable_fingers`` in a process; every call returns a private copy once it
     is kept (see :func:`~myosuite.core.model_builder.cached_spec`).
 
@@ -364,39 +392,46 @@ def build_native_mimic_bimanual_spec(config: config_dict.ConfigDict) -> mujoco.M
     return _native_bimanual_spec(bool(config.disable_fingers))
 
 
-def _build_native_mimic_bimanual_spec(
-    config: config_dict.ConfigDict,
+def build_native_mimic_spec(
+    variant: MimicVariant, disable_fingers: bool, model_name: str | None = None
 ) -> mujoco.MjSpec:
-    """Build a myo_sim-native Mimic-compatible bimanual-arms MjSpec.
+    """Build the myo_sim-native Mimic-compatible MjSpec of *variant*.
 
-    Uses myo_sim's own ``myoarms`` composition (passive anatomical torso
-    scaffold + right arm + mirrored-left arm, full anatomy including the
-    bi-articular pectoralis/lat wrap sites that live on the real torso)
-    instead of musclemimic_models' ``myoarm_bimanual_body.xml`` (which
-    invents a synthetic "thorax" stub to provide those same wrap sites for a
-    standalone arm).
+    Uses myo_sim's own composition (full anatomy including the bi-articular
+    pectoralis/lat wrap sites that live on the real torso) instead of the
+    musclemimic_models MJCF, whose arm package invents a synthetic "thorax" stub
+    to provide those same wrap sites for a standalone arm.
 
     This is NOT bit-exact parity with the external MuscleMimic codebase's
     model (different muscle/mesh calibration) - checkpoints trained against
     the real ``musclemimic_models`` MJCF are not guaranteed to transfer.
 
     Args:
-        config: Same shape as :func:`default_mimic_config`.
+        variant: The host model and its edits.
+        disable_fingers: Remove the finger joints, muscles and tendons.
+        model_name: myo_sim model to load instead of ``variant.native_model``.
 
     Returns:
         Edited, uncompiled MjSpec.
     """
     import myo_sim
 
-    spec = myo_sim.load_spec("myoarms")
+    spec = myo_sim.load_spec(model_name or variant.native_model)
+    if variant.edit_native_host is not None:
+        variant.edit_native_host(spec)
 
-    joint_tokens, muscle_tokens = _finger_tokens_to_remove(spec, config.disable_fingers)
+    joint_tokens, muscle_tokens = _finger_tokens_to_remove(spec, disable_fingers)
     apply_mimic_bimanual_spec_edits(
         spec,
-        config,
-        body2sites=_NATIVE_BODY2SITES_FOR_MIMIC,
+        config_dict.create(disable_fingers=disable_fingers),
+        # The stub's equivalent on myo_sim's connected torso is "torso".
+        body2sites={
+            ("torso" if body_name == "thorax" else body_name): site_name
+            for body_name, site_name in variant.body2sites.items()
+        },
         finger_joint_tokens=joint_tokens,
         finger_muscle_tokens=muscle_tokens,
+        muscle_ctrlrange=variant.muscle_ctrlrange,
     )
     return spec
 
@@ -413,9 +448,44 @@ def _mimic_bimanual_spec(
     """
     spec = _load_spec_with_default_scene(xml_path)
     apply_mimic_bimanual_spec_edits(
-        spec, config_dict.create(disable_fingers=disable_fingers)
+        spec,
+        config_dict.create(disable_fingers=disable_fingers),
+        body2sites=BIMANUAL.body2sites,
+        muscle_ctrlrange=BIMANUAL.muscle_ctrlrange,
     )
     return spec
+
+
+def build_mimic_spec(
+    variant: MimicVariant, config: config_dict.ConfigDict, *, stacklevel: int = 2
+) -> tuple[mujoco.MjSpec, str]:
+    """Build the edited, uncompiled ``MjSpec`` of *variant* and name its source.
+
+    Without ``musclemimic_models`` (and without an explicit ``config.model_path``)
+    it warns and uses the myo_sim host.
+
+    Args:
+        variant: The host model and its edits.
+        config: Same shape as :func:`default_mimic_config`.
+        stacklevel: Frame that the fallback warning names; 2 is the caller.
+
+    Returns:
+        Tuple of ``MjSpec`` after edits and its source: the one that
+        ``variant.load_packaged`` returns, or ``"myo_sim:<model>"``.
+    """
+    mp = getattr(config, "model_path", None)
+    if mp is None:
+        try:
+            import musclemimic_models  # noqa: F401
+        except ImportError:
+            message = NATIVE_FALLBACK_WARNING.format(variant.native_parts)
+            warnings.warn(message, UserWarning, stacklevel=stacklevel)
+            return variant.load_native(config), f"myo_sim:{variant.native_model}"
+
+    spec, source = variant.load_packaged(config)
+    if mp is None or not variant.reads_model_path:
+        apply_models_version(spec, resolve_models_version(config))
+    return spec, source
 
 
 def build_mimic_bimanual_spec(
@@ -437,23 +507,26 @@ def build_mimic_bimanual_spec(
         Tuple of ``MjSpec`` after edits and resolved source XML path string,
         or ``"myo_sim:myoarms"`` when using the native fallback.
     """
-    mp = getattr(config, "model_path", None)
-    if mp is None:
-        try:
-            import musclemimic_models  # noqa: F401
-        except ImportError:
-            warnings.warn(NATIVE_BIMANUAL_FALLBACK_WARNING, UserWarning, stacklevel=2)
-            return build_native_mimic_bimanual_spec(config), _NATIVE_BIMANUAL_TAG
+    return build_mimic_spec(BIMANUAL, config, stacklevel=3)
 
+
+def _load_bimanual(config: config_dict.ConfigDict) -> tuple[mujoco.MjSpec, str]:
     xml_path = resolve_mimic_bimanual_xml(config)
     spec = _mimic_bimanual_spec(
         Path(xml_path).absolute().as_posix(),
         os.environ.get("MYOSUITE_MIMIC_STRICT_UPSTREAM_SCENE", "0") == "1",
         bool(config.disable_fingers),
     )
-    if mp is None:
-        apply_models_version(spec, resolve_models_version(config))
     return spec, xml_path
+
+
+BIMANUAL = MimicVariant(
+    load_packaged=_load_bimanual,
+    load_native=build_native_mimic_bimanual_spec,
+    native_model="myoarms",
+    native_parts="myoarms composition (passive torso scaffold + both arms)",
+    body2sites=BODY2SITES_FOR_MIMIC,
+)
 
 
 def compile_mimic_bimanual_mjmodel(
@@ -588,11 +661,18 @@ def _load_spec_with_default_scene(xml_path: str) -> mujoco.MjSpec:
             scene_xml.unlink()
 
 
-def default_mimic_config() -> config_dict.ConfigDict:
-    """Config aligned with ``MjxMyoBimanualArm`` defaults in musclemimic."""
+def default_mimic_config(
+    variant: MimicVariant | None = None,
+) -> config_dict.ConfigDict:
+    """Config aligned with the musclemimic defaults of *variant*.
+
+    Args:
+        variant: ``None`` selects the bimanual arms (``MjxMyoBimanualArm``).
+    """
+    variant = variant or BIMANUAL
     tracking = MimicTrackingConfig()
 
-    return config_dict.create(
+    config = config_dict.create(
         ctrl_dt=0.01,
         sim_dt=0.002,
         num_envs=1,
@@ -615,7 +695,7 @@ def default_mimic_config() -> config_dict.ConfigDict:
         enable_muscle_force_observations=False,
         enable_muscle_excitation_observations=False,
         enable_muscle_activation_observations=False,
-        mimic_site_names=tuple(BODY2SITES_FOR_MIMIC.values()),
+        mimic_site_names=tuple(variant.body2sites.values()),
         target_site_range=config_dict.create(
             low=(-0.30, -0.85, 0.95),
             high=(0.30, -0.25, 1.45),
@@ -623,6 +703,8 @@ def default_mimic_config() -> config_dict.ConfigDict:
         tracking_reward_scale=tracking.reward_scale,
         tracking_success_threshold=tracking.success_threshold,
     )
+    config.update(variant.config)
+    return config
 
 
 # Backward-compatible aliases.

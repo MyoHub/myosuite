@@ -99,7 +99,7 @@ def evaluate_success(
     paths: list[dict],
     logger: Any = None,
     successful_steps: int = 5,
-) -> float:
+) -> float | None:
     """Evaluate rollout paths and return the success percentage.
 
     A path is considered successful when the ``"solved"`` flag is ``True`` for
@@ -114,15 +114,16 @@ def evaluate_success(
             many time steps (strict, as in upstream MyoSuite / RoboHive).
 
     Returns:
-        Percentage (0–100) of successful paths.
+        Percentage (0–100) of successful paths, or ``None`` when a path has no
+        ``solved`` flag.
     """
-    num_success = 0
-    num_paths = len(paths)
-
-    for path in paths:
-        if np.sum(path["env_infos"]["solved"] * 1.0) > successful_steps:
-            num_success += 1
-    success_percentage = num_success * 100.0 / num_paths
+    success_percentage = None
+    if all("solved" in path["env_infos"] for path in paths):
+        num_success = 0
+        for path in paths:
+            if np.sum(path["env_infos"]["solved"] * 1.0) > successful_steps:
+                num_success += 1
+        success_percentage = num_success * 100.0 / len(paths)
 
     if logger:
         rwd_sparse = np.mean([np.mean(p["env_infos"]["rwd_sparse"]) for p in paths])
@@ -131,6 +132,7 @@ def evaluate_success(
         )
         logger.log_kv("rwd_sparse", rwd_sparse)
         logger.log_kv("rwd_dense", rwd_dense)
-        logger.log_kv("success_percentage", success_percentage)
+        if success_percentage is not None:
+            logger.log_kv("success_percentage", success_percentage)
 
     return success_percentage

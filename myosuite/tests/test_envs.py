@@ -185,10 +185,6 @@ class TestEnvs(unittest.TestCase):
                 # test rewards
                 env.env.get_reward_dict(obs_dict)
 
-                # test vector => dict upgrade
-                # print(env.env.get_obs() - env.env.get_obs_vec())
-                # assert (env.env.get_obs() == env.env.get_obs_vec()).all(), "check vectorized computations"
-
             # test env infos
             env.env.get_env_infos()
 

@@ -35,7 +35,8 @@ def normalize_opensim_motion(
         knee-flexion sign map empty for Rajagopal ``walker_knee`` paths or
         :data:`GAIT2392_SIGNS` otherwise. Plain labels do not show which knee was used:
         for a Rajagopal file with plain labels, or a motion that was normalized before,
-        use ``signs={}`` instead of the returned map.
+        use ``signs={}`` instead of the returned map. The arms of a Rajagopal file also
+        need :data:`~myosuite.biomechanics.opensim_motion.RAJAGOPAL2016_OFFSETS`.
     """
     keep_cols: list[int] = []
     clean_labels: list[str] = []
@@ -103,7 +104,11 @@ def opensim_grf_to_qfrc(
 
     Args:
         model: Compiled MuJoCo model.
-        qpos: ``(T, nq)`` generalized positions aligned with *time*.
+        qpos: ``(T, nq)`` generalized positions aligned with *time*: ``qpos`` of
+            :func:`~myosuite.biomechanics.opensim_motion.opensim_motion_to_qpos` for the
+            same *root_body* and *ground_quat*. The points of application do not follow a
+            later shift of the root. Add the shift, in the axes of OpenSim's ground, to
+            the point columns of *grf_motion* as well.
         time: ``(T,)`` sample timestamps [s].
         grf_motion: Parsed OpenSim GRF ``.mot`` / ``.sto`` columns.
         external_loads_xml: Path to an OpenSim ``ExternalLoads`` XML file or inline XML string.

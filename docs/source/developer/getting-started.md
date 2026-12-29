@@ -145,6 +145,28 @@ See [AGENTS.md](https://github.com/MyoHub/myosuite/blob/dev/AGENTS.md) for the f
 deleted `BaseV0`/`env_base.MujocoEnv` classes — if it fires, you copied from an
 old example; use `MyoGymnasiumEnv` instead.
 
+## Measuring installation and CPU performance
+
+Build from a clean checkout. Use the same interpreter, machine and uv cache
+state for comparisons. Record the commit SHA alongside the JSON because
+development builds can share a version with a published release.
+
+```bash
+uv build --wheel --out-dir dist
+python scripts/benchmark_install.py dist/myosuite-*.whl > baseline.json
+uv run --extra dev pytest -m slow myosuite/tests/benchmarks/ --benchmark-only --benchmark-save=local
+```
+
+Use one wheel in `dist`. The script times one fresh installation including
+dependency resolution, excluding wheel build and virtual environment creation.
+It checks dependencies, reports wheel and unpacked test sizes in bytes, then
+starts five Python processes. Each measures import, first construction plus
+reset, and 2,000 CPU steps after 100 warm-up steps on
+`myoElbowPose1D6MFixed-v0` with zero actions and episode resets. Use the
+medians for comparisons and keep the raw samples. Use the pytest benchmarks
+for backend comparisons. GPU runs require the matching extras and
+`MYOSUITE_GPU_TESTS=1`.
+
 ## Where to look next
 
 | You want to... | Read |
