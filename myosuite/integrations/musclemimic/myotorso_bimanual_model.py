@@ -27,7 +27,6 @@ Requires ``musclemimic_models`` (same as :func:`resolve_mimic_bimanual_xml`).
 from __future__ import annotations
 
 import re
-import warnings
 from pathlib import Path
 
 import mujoco
@@ -35,14 +34,12 @@ from ml_collections import config_dict
 
 from myosuite.integrations.musclemimic.bimanual_model import (
     BODY2SITES_FOR_MIMIC,
+    MimicVariant,
     _apply_mimic_solver_options,
-    _finger_tokens_to_remove,
     apply_mimic_bimanual_spec_edits,
+    build_mimic_spec,
+    build_native_mimic_spec,
     default_mimic_config,
-)
-from myosuite.integrations.musclemimic.model_versions import (
-    apply_models_version,
-    resolve_models_version,
 )
 
 # ``import myosuite`` must not run at module import time: ``myosuite`` executes
@@ -277,28 +274,6 @@ def _myotorso_bimanual_host_xml() -> tuple[str, dict[str, bytes]]:
     }
 
 
-_NATIVE_BIMANUAL_TAG = "myo_sim:myotorso_arms"
-
-# myo_sim's own composed torso has no "thorax" body (that's a synthetic stub
-# musclemimic's bimanual arm package invents to anchor bi-articular
-# pectoralis/lat wrap sites for a standalone arm); the equivalent upper-torso
-# attachment point in myo_sim's real, connected torso is "torso".
-_NATIVE_BODY2SITES_FOR_MIMIC = {
-    ("torso" if body_name == "thorax" else body_name): site_name
-    for body_name, site_name in BODY2SITES_FOR_MIMIC.items()
-}
-
-NATIVE_BIMANUAL_FALLBACK_WARNING = (
-    "musclemimic_models is not installed; using myo_sim's own myotorso_arms "
-    "composition (torso + both arms, bones-only legs) with the same mimic "
-    "sites/finger removal/ctrlrange edits applied instead. This is NOT "
-    "bit-exact parity with the external MuscleMimic codebase's model "
-    "(github.com/amathislab/musclemimic) - checkpoints trained against the "
-    "real musclemimic_models MJCF are not guaranteed to transfer. Install "
-    "'musclemimic_models==1.0.6' or 'myosuite[musclemimic]' for exact parity."
-)
-
-
 def build_native_myotorso_bimanual_mimic_spec(
     config: config_dict.ConfigDict,
 ) -> mujoco.MjSpec:
@@ -323,9 +298,12 @@ def build_native_myotorso_bimanual_mimic_spec(
     Returns:
         Edited, uncompiled MjSpec.
     """
-    import myo_sim
+    return build_native_mimic_spec(MYOTORSO_BIMANUAL, bool(config.disable_fingers))
 
-    spec = myo_sim.load_spec("myotorso_arms")
+
+def _attach_native_bones_only_legs(spec: mujoco.MjSpec) -> None:
+    """Attach myo_sim's leg chain, without its joints, under the root body."""
+    import myo_sim
 
     legs_chain_path = myo_sim.get_path("leg/assets/myolegs_chain.xml")
     legs_body_text = _bones_only_xml_text(legs_chain_path)
@@ -347,25 +325,16 @@ def build_native_myotorso_bimanual_mimic_spec(
     legs_frame = full_body.add_frame(name="legs_attach")
     spec.attach(legs_spec, prefix="", suffix="", frame=legs_frame)
 
-    joint_tokens, muscle_tokens = _finger_tokens_to_remove(spec, config.disable_fingers)
-    apply_mimic_bimanual_spec_edits(
-        spec,
-        config,
-        body2sites=_NATIVE_BODY2SITES_FOR_MIMIC,
-        finger_joint_tokens=joint_tokens,
-        finger_muscle_tokens=muscle_tokens,
-    )
-    return spec
-
 
 def build_myotorso_bimanual_mimic_spec(
     config: config_dict.ConfigDict,
 ) -> tuple[mujoco.MjSpec, str]:
     """Build ``MjSpec`` for MyoTorso + MuscleMimic bimanual arms (pre-compile).
 
-    Uses the same MJCF as ``musclemimic_models`` when it's installed (or an
-    explicit ``config.model_path``); falls back to a myo_sim-native spec
-    (see :func:`build_native_myotorso_bimanual_mimic_spec`) when it isn't.
+    Uses the MJCF of ``musclemimic_models`` when it's installed and falls back
+    to a myo_sim-native spec (see
+    :func:`build_native_myotorso_bimanual_mimic_spec`) when it isn't.
+    ``config.model_path`` is not read.
 
     Args:
         config: Same shape as :func:`default_mimic_config`.
@@ -376,22 +345,33 @@ def build_myotorso_bimanual_mimic_spec(
         :func:`build_mimic_bimanual_spec`, which returns a filesystem path),
         or ``"myo_sim:myotorso_arms"`` when using the native fallback.
     """
-    mp = getattr(config, "model_path", None)
-    if mp is None:
-        try:
-            import musclemimic_models  # noqa: F401
-        except ImportError:
-            warnings.warn(NATIVE_BIMANUAL_FALLBACK_WARNING, UserWarning, stacklevel=2)
-            return build_native_myotorso_bimanual_mimic_spec(
-                config
-            ), _NATIVE_BIMANUAL_TAG
+    return build_mimic_spec(MYOTORSO_BIMANUAL, config, stacklevel=3)
 
+
+def _load_myotorso_bimanual(
+    config: config_dict.ConfigDict,
+) -> tuple[mujoco.MjSpec, str]:
     host_xml, include = _myotorso_bimanual_host_xml()
     spec = mujoco.MjSpec.from_string(host_xml, include=include)
 
-    apply_models_version(spec, resolve_models_version(config))
-    apply_mimic_bimanual_spec_edits(spec, config)
+    apply_mimic_bimanual_spec_edits(
+        spec,
+        config,
+        body2sites=MYOTORSO_BIMANUAL.body2sites,
+        muscle_ctrlrange=MYOTORSO_BIMANUAL.muscle_ctrlrange,
+    )
     return spec, _MYOTORSO_BIMANUAL_TAG
+
+
+MYOTORSO_BIMANUAL = MimicVariant(
+    load_packaged=_load_myotorso_bimanual,
+    load_native=build_native_myotorso_bimanual_mimic_spec,
+    native_model="myotorso_arms",
+    native_parts="myotorso_arms composition (torso + both arms, bones-only legs)",
+    body2sites=BODY2SITES_FOR_MIMIC,
+    edit_native_host=_attach_native_bones_only_legs,
+    reads_model_path=False,
+)
 
 
 def compile_myotorso_bimanual_mimic_mjmodel(
@@ -458,7 +438,7 @@ def save_myotorso_bimanual_mimic_xml(
         '<mujoco model="myotorso_bimanual_mimic">',
         1,
     )
-    if tag == _NATIVE_BIMANUAL_TAG:
+    if tag != _MYOTORSO_BIMANUAL_TAG:
         fresh = (
             "  <!-- Copyright (c) MyoSuite Authors. Apache-2.0.\n"
             "       Monolithic export: myo_sim-native myotorso_arms + bones-only\n"

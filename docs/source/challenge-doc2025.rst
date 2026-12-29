@@ -284,7 +284,7 @@ Challenge Tutorial
 
 This section aims to provide an basics to get start of the challenge.
 
-For a step-by-step tutorial, please check our :doc:`tutorials` page and :doc:`baselines` page. To obtain a more in-depth understanding of the challenge, we have prepared baselines for both of the challenges.
+For a step-by-step tutorial, please check our :doc:`tutorials` page and :doc:`baselines` page. The `MyoChallenge 2025 paper <https://arxiv.org/abs/2605.15650>`__ describes a PPO baseline for the table tennis track and reports about 2 % success in phase 1. Its `checkpoint <https://huggingface.co/cheryl-tootty/mc25-tt-baseline/tree/4051710efbc11a432330223278e2f1aa877a5621>`__ was trained before MyoSuite 3. It returns 89 values, which the `evaluation agent <https://github.com/cherylwang20/myochallenge_2025eval/blob/20156989a16ebc8f48e78eece945111fb483563f/agent/agent_tabletennis_random.py>`__ expands to the 275 actions of the environment. There is no baseline for the soccer track.
 
 
 .. code-block:: python

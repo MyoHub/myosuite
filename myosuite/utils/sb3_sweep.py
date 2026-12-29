@@ -114,13 +114,24 @@ class WinnerPpoConfig:
         return cls(n_steps=n_steps, batch_size=int(batch_size))
 
 
-def solved_from_info(info: dict[str, Any]) -> bool:
-    """Extract a boolean solved flag from a Gymnasium ``info`` dict."""
+def _solved_value(info: dict[str, Any]) -> Any:
+    """The ``solved`` entry of an ``info`` dict or its ``rwd_dict``, or ``None``."""
     solved = info.get("solved")
     if solved is None:
         rwd = info.get("rwd_dict")
         if isinstance(rwd, dict):
             solved = rwd.get("solved")
+    return solved
+
+
+def has_solved_flag(info: dict[str, Any]) -> bool:
+    """Whether ``info`` holds the flag that :func:`solved_from_info` reads."""
+    return _solved_value(info) is not None
+
+
+def solved_from_info(info: dict[str, Any]) -> bool:
+    """Extract a boolean solved flag from a Gymnasium ``info`` dict."""
+    solved = _solved_value(info)
     if solved is None:
         return False
     try:

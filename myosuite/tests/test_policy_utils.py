@@ -6,6 +6,7 @@
 
 from __future__ import annotations
 
+from types import SimpleNamespace
 from typing import Any
 
 import numpy as np
@@ -85,6 +86,15 @@ def test_evaluate_success_counts_each_solved_state_once() -> None:
     trace = examine_policy(env, _ZeroPolicy(env.action_space), horizon=10)
     assert evaluate_success(env, trace, successful_steps=2) == 100.0
     assert evaluate_success(env, trace, successful_steps=3) == 0.0
+
+
+def test_evaluate_success_without_a_solved_flag_logs_only_the_rewards() -> None:
+    path = {"env_infos": {"rwd_sparse": np.ones(4), "rwd_dense": np.ones(4)}}
+    logged: dict[str, float] = {}
+    logger = SimpleNamespace(log_kv=logged.__setitem__)
+    env = SimpleNamespace(horizon=4)
+    assert evaluate_success(env, [path], logger=logger) is None
+    assert logged == {"rwd_sparse": 1.0, "rwd_dense": 1.0}
 
 
 def test_offscreen_frames_use_frame_size_and_camera(monkeypatch, tmp_path) -> None:
@@ -176,3 +186,22 @@ def test_score_policy_seeds_episodes_and_separates_final_from_any_step_success()
     }
     with pytest.raises(ValueError, match="episodes"):
         score_policy(env, lambda obs: np.zeros(2), episodes=0, seed=4)
+
+
+def test_score_policy_has_no_success_rate_without_a_solved_flag() -> None:
+    class _Env(_CounterEnv):
+        def reset(self, seed: int) -> tuple[np.ndarray, dict]:
+            return super().reset()
+
+        def step(self, act: np.ndarray) -> tuple[np.ndarray, float, bool, bool, dict]:
+            *out, info = super().step(act)
+            del info["solved"]
+            return *out, info
+
+    scores = score_policy(_Env(), lambda obs: np.zeros(2), episodes=2, seed=4)
+    assert scores == {
+        "mean_return": 15.0,
+        "final_solved_rate": None,
+        "any_step_solved_rate": None,
+        "mean_episode_length": 5.0,
+    }

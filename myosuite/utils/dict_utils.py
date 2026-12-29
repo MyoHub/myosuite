@@ -125,7 +125,6 @@ def demo_dict_util():
         "f64_np": np.array([0, 1, 3], dtype=np.float64),
         "f128_np": np.array([0, 1, 3], dtype=getattr(np, "float128", np.longdouble)),
     }
-    # data['dict'] = data.copy()
 
     print("Original data")
     print_dtype(data)

@@ -148,7 +148,8 @@ and the canonicalised one started at round 20. These numbers will move with more
 
 The directional walker (12 rounds of 480 episodes; round 5 scored best) survives 91 % of tutorial 5.4's 2 s rollouts
 (8 headings x 10 seeds from standing, alignment +0.85) and 85 % over 10 s (alignment +0.93); later rounds were not
-better.
+better. These rates are from MyoSuite 3.1.0. On 3.2 the start pose puts the coupled joints on their couplings, and the same
+walker, not retrained, survives 78 % (alignment +0.86) and 69 % over 10 s (alignment +0.92).
 
 ## What lives where
 

@@ -1,7 +1,8 @@
 """Data-only provenance for a policy, its physical model and inference contract.
 
-The physical digest is exact and MuJoCo-version-specific. It includes compiled
-assets and all public model/option arrays, unlike the retargeting kinematic hash.
+The physical digest is exact and specific to the MuJoCo version and platform. It
+includes compiled assets and all public model/option arrays, unlike the retargeting
+kinematic hash.
 Source asset hashes can additionally be supplied when source-byte identity matters.
 Unknown units, history and normalization are recorded as unknown, never inferred.
 """
@@ -12,6 +13,7 @@ import hashlib
 import importlib.metadata
 import json
 import platform
+import re
 import warnings
 from collections.abc import Iterator, Mapping
 from pathlib import Path, PurePosixPath
@@ -253,6 +255,61 @@ def write_deployment_manifest(
     return path
 
 
+def _build(manifest: Mapping[str, Any]) -> str:
+    """MuJoCo version and platform, which the exact model hash depends on."""
+    version = (manifest.get("model") or {}).get("mujoco_version")
+    name = str((manifest.get("runtime") or {}).get("platform"))
+    processor = re.search("x86_64|aarch64|arm64", name)  # Windows does not name it
+    system = name.split("-")[0] + (f" {processor[0]}" if processor else "")
+    return f"MuJoCo {version} on {system}"
+
+
+def _myo_sim_version(manifest: Mapping[str, Any]) -> str | None:
+    runtime = manifest.get("runtime") or {}
+    return (runtime.get("dependencies") or {}).get("myo_sim")
+
+
+def _with_model_of_this_build(
+    manifest: Mapping[str, Any], current: Mapping[str, Any], checkpoint: Path
+) -> Mapping[str, Any]:
+    """*manifest* with the model of *current*, if a new env of the recorded id has that model.
+
+    Another MuJoCo version or platform compiles the same model to another exact hash. The env
+    id names the recorded model if MyoSuite's release (``major.minor``, as for the tags of the
+    baselines), myo_sim and musclemimic_models are those of the recording.
+    """
+    from myosuite import __version__
+    from myosuite.integrations.musclemimic.model_versions import (
+        MANIFEST_FIELD,
+        resolve_models_version,
+    )
+    from myosuite.utils.checkpoint_manifest import is_model_of, read_manifest
+
+    if Path(f"{checkpoint}.manifest.json").is_file():
+        return manifest  # A sidecar names no env id.
+    recorded = read_manifest(checkpoint.parent) or {}
+    env_id, model = str(recorded.get("env_id")), current.get("model") or {}
+    release = str(recorded.get("myosuite_version")).split(".")[:2]
+    body_release = recorded.get(MANIFEST_FIELD)
+    fingerprint = (manifest.get("model") or {}).get("kinematic_fingerprint")
+    if (
+        # The policies published for 3.2.0 lack this field.
+        recorded.get("model_from_env_id", "subject" not in recorded)
+        and release == __version__.split(".")[:2]
+        and _myo_sim_version(manifest) == _myo_sim_version(current)
+        and (body_release is None or body_release == resolve_models_version())
+        and fingerprint == model.get("kinematic_fingerprint")
+        and is_model_of(env_id, model)
+    ):
+        warnings.warn(
+            f"The policy was recorded with {_build(manifest)}. Its exact model hash cannot "
+            f"be compared with {_build(current)}, so the env was compared with a new {env_id}.",
+            stacklevel=3,
+        )
+        return {**manifest, "model": model}
+    return manifest
+
+
 def validate_deployment_manifest(
     manifest: Mapping[str, Any],
     *,
@@ -264,10 +321,10 @@ def validate_deployment_manifest(
 
     ``current`` compares every compatibility field; runtime backend and optional
     dependency versions are provenance only (CPU/GPU/browser deliberately differ).
-    The exact model hash is tied to the recorded MuJoCo version. Artifact integrity
-    can also be checked without constructing an env. Old checkpoint manifests have
-    no deployment section and their caller keeps the schema-1 warning behavior.
-    An explicit override warns and returns every mismatch rather than hiding it.
+    The exact model hash is tied to the recorded MuJoCo version and platform.
+    Artifact integrity can also be checked without constructing an env. Old checkpoint
+    manifests have no deployment section and their caller keeps the schema-1 warning
+    behavior. An explicit override warns and returns every mismatch rather than hiding it.
     """
     mismatches = []
     if manifest.get("schema") != SCHEMA_VERSION:
@@ -304,10 +361,18 @@ def validate_deployment_manifest(
                 mismatches.append(f"artifact {name}")
     if mismatches:
         message = "Deployment provenance mismatch: " + ", ".join(mismatches)
+        if current is not None and "model" in mismatches:
+            if _build(manifest) != _build(current):
+                message += f" (recorded with {_build(manifest)}, now {_build(current)})"
+            message += (
+                ". A reset or an edit can change the model, so record and load policies with "
+                "a new env"
+            )
         if not allow_mismatch:
             raise ValueError(
                 message
-                + ". Pass allow_mismatch=True only after reviewing the differences."
+                + ". Pass allow_mismatch=True (in load_policy: allow_provenance_mismatch=True) "
+                "only after reviewing the differences."
             )
         warnings.warn(message + " (explicit override)", stacklevel=2)
     return mismatches
@@ -321,6 +386,10 @@ def validate_policy_manifest(
     allow_mismatch: bool = False,
 ) -> list[str]:
     """Validate a checkpoint/ONNX sidecar before loading its executable payload.
+
+    The exact model hash holds for one MuJoCo version and platform. On another one, *env* is
+    compared with a new env of the recorded id, with a warning. This needs the MyoSuite
+    release, the myo_sim version and the musclemimic_models release of the recording.
 
     Legacy manifests remain readable. Automatic env validation checks the actual
     physical model, timing and env-declared I/O. Normalization is authenticated by
@@ -339,17 +408,27 @@ def validate_policy_manifest(
         manifest = (folder_manifest or {}).get("deployment")
     if manifest is None:
         return []
+    needed = [checkpoint]
+    if checkpoint.suffix == ".zip":  # load_policy also reads the statistics of SB3.
+        from myosuite.utils.checkpoint_utils import find_vec_normalize
+
+        needed += filter(None, [find_vec_normalize(checkpoint)])
     missing = []
-    if checkpoint.name not in manifest.get("artifacts", {}):
-        message = f"Deployment provenance has no artifact hash for {checkpoint.name}"
+    for path in needed:
+        if path.name in manifest.get("artifacts", {}):
+            continue
+        message = f"Deployment provenance has no artifact hash for {path.name}"
         if not allow_mismatch:
             raise ValueError(message)
         warnings.warn(message + " (explicit override)", stacklevel=2)
-        missing.append(f"missing artifact {checkpoint.name}")
+        missing.append(f"missing artifact {path.name}")
     if current is None:
         current = env_deployment_manifest(
             env, normalization=manifest.get("normalization")
         )
+    other_model = manifest.get("model") != current.get("model")
+    if other_model and _build(manifest) != _build(current):
+        manifest = _with_model_of_this_build(manifest, current, checkpoint)
     return missing + validate_deployment_manifest(
         manifest,
         current=current,

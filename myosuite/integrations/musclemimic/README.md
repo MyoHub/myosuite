@@ -201,7 +201,7 @@ uv run myosuite-musclemimic-fullbody-eval --backend mjx --n-steps 32 --seed 0
 **mjlab play** (needs `myosuite[mjlab]`): the mjlab Mimic task is clip-driven, so `--backend mjlab`
 requires `--motion_path`. The remaining flags go to `mjlab play` (`--agent zero`, `--num-envs`,
 `--viewer`, `--video`, `--checkpoint-file` ...; see `--help` with the same arguments). The
-CPU-only flags (`--n_steps`, `--seed`, `--use_mujoco` ...) are consumed and ignored.
+CPU-only flags (`--n_steps`, `--eval_seed`, `--use_mujoco` ...) are consumed and ignored.
 
 ```bash
 uv run myosuite-musclemimic-fullbody-eval --backend mjlab \

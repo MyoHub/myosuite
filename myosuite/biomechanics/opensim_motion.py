@@ -40,6 +40,11 @@ from myosuite.physics.joint_coupling import JointCouplings, project_joint_coupli
 GROUND_Y_UP = (float(np.sqrt(0.5)), float(np.sqrt(0.5)), 0.0, 0.0)
 # gait2392's knees flex negative, MyoSuite's positive.
 GAIT2392_SIGNS: Mapping[str, float] = {"knee_angle_r": -1.0, "knee_angle_l": -1.0}
+# Rajagopal2016 counts pronation from full supination, MyoFullBody from neutral.
+RAJAGOPAL2016_OFFSETS: Mapping[str, float] = {
+    "pro_sup_r": -np.pi / 2,
+    "pro_sup_l": -np.pi / 2,
+}
 # A mapped joint this far (fraction of its range) outside its limits is reported.
 RANGE_TOLERANCE = 0.05
 PELVIS_COORDINATES = (
@@ -214,7 +219,8 @@ def _warn_out_of_range(
         warnings.warn(
             "mapped coordinates outside their joint range: "
             + ", ".join(outside)
-            + "; check `signs` (Rajagopal-family files need signs={}) and the units",
+            + "; check `signs`, `offsets` (Rajagopal-family files need signs={} and "
+            "offsets=RAJAGOPAL2016_OFFSETS) and the units",
             UserWarning,
             stacklevel=3,
         )
@@ -228,14 +234,15 @@ def opensim_motion_to_qpos(
     root_body: str | None = "pelvis",
     ground_quat: tuple[float, float, float, float] | None = None,
     signs: Mapping[str, float] = GAIT2392_SIGNS,
+    offsets: Mapping[str, float] | None = None,
     project_couplings: bool = True,
 ) -> MappedMotion:
     """Model positions for an OpenSim motion.
 
     Hinge and slide joints take the coordinates of the same name (radians and
-    meters, times ``signs``). The free joint above *root_body* takes the pelvis
-    coordinates: *root_body* is placed at OpenSim's pelvis pose in OpenSim's
-    ground, which *ground_quat* places in the world.
+    meters, times ``signs`` plus ``offsets``). The free joint above *root_body*
+    takes the pelvis coordinates: *root_body* is placed at OpenSim's pelvis pose
+    in OpenSim's ground, which *ground_quat* places in the world.
 
     Args:
         model: Compiled model with OpenSim's joint names and body frames.
@@ -256,6 +263,10 @@ def opensim_motion_to_qpos(
             positive and need ``signs={}``. A mapped joint more than
             :data:`RANGE_TOLERANCE` of its range outside its limits raises a
             ``UserWarning`` naming it, which points at the wrong ``signs`` or units.
+        offsets: Per coordinate, the model's value [rad or m] where OpenSim's is
+            zero. The forearms of Rajagopal-family models need
+            :data:`RAJAGOPAL2016_OFFSETS`; without it they are pronated by 90
+            degrees too much, which no warning reports.
         project_couplings: Put coupled joints on their polynomials, as
             :func:`~myosuite.biomechanics.inverse_dynamics.clip_kinematics` does.
 
@@ -282,6 +293,7 @@ def opensim_motion_to_qpos(
     def column(label: str) -> np.ndarray:
         return values[:, motion.labels.index(label)]
 
+    offsets = offsets or {}
     angle = np.deg2rad if motion.in_degrees else (lambda x: x)
     qpos = np.tile(model.qpos0, (len(time), 1))
     used = set()
@@ -295,7 +307,8 @@ def opensim_motion_to_qpos(
             value = column(name)
             if types[j] == hinge:
                 value = angle(value)
-            qpos[:, model.jnt_qposadr[j]] = signs.get(name, 1.0) * value
+            value = signs.get(name, 1.0) * value + offsets.get(name, 0.0)
+            qpos[:, model.jnt_qposadr[j]] = value
             used.add(name)
     _warn_out_of_range(model, qpos, used)
 

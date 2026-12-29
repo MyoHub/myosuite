@@ -35,8 +35,9 @@ Two kinds of custom stages exist:
 
 from __future__ import annotations
 
+import inspect
 import warnings
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from typing import Any
 
 import mujoco
@@ -174,21 +175,46 @@ ResetStage = Callable[[Any], None]
 
 _REMOVED_KWARGS = {
     "muscle_condition": 'use a variant id ("myoFati*", "myoSarc*", "myoReaf*") or wrap the env '
-    "with FatigueWrapper / SarcopeniaWrapper / ReafferentationWrapper",
-    "fatigue_reset_vec": "pass it to FatigueWrapper",
-    "fatigue_reset_random": "pass it to FatigueWrapper (or call env.set_fatigue_reset_random)",
-    "motor_noise": "wrap the env with MotorNoiseWrapper",
+    "with FatigueWrapper / SarcopeniaWrapper / ReafferentationWrapper (myosuite.envs.wrappers)",
+    "fatigue_reset_vec": "pass it to FatigueWrapper (myosuite.envs.wrappers)",
+    "fatigue_reset_random": "pass it to FatigueWrapper (myosuite.envs.wrappers) "
+    "or call env.set_fatigue_reset_random",
+    "motor_noise": "wrap the env with MotorNoiseWrapper (myosuite.envs.wrappers)",
+    **dict.fromkeys(
+        ("mimic_target_low", "mimic_target_high"),
+        "the targets are the tracked sites of random postures "
+        "(myosuite.utils.reach_workspace.reachable_postures)",
+    ),
 }
 
 
 def reject_removed_kwargs(env_cls: type, kwargs: dict[str, Any]) -> None:
-    """Raise ``TypeError`` for the constructor kwargs that wrappers replaced."""
+    """Raise ``TypeError`` for constructor kwargs of earlier versions, naming the replacement."""
     for name, hint in _REMOVED_KWARGS.items():
         if name in kwargs:
-            raise TypeError(
-                f"{env_cls.__name__}() no longer takes {name!r}: {hint} "
-                "(myosuite.envs.wrappers)."
-            )
+            raise TypeError(f"{env_cls.__name__}() no longer takes {name!r}: {hint}.")
+
+
+def constructor_options(env_cls: type) -> set[str]:
+    """Names of the parameters that the constructors of *env_cls* and its bases declare."""
+    return {
+        name
+        for cls in env_cls.__mro__
+        if "__init__" in vars(cls)
+        for name, p in inspect.signature(cls.__init__).parameters.items()
+        if p.kind in (p.POSITIONAL_OR_KEYWORD, p.KEYWORD_ONLY) and name != "self"
+    }
+
+
+def reject_unknown_options(
+    owner: str, options: Iterable[str], known: Iterable[str]
+) -> None:
+    """Raise ``TypeError`` if *options* has a name that *owner* does not know."""
+    if unknown := sorted(set(options) - set(known)):
+        raise TypeError(
+            f"{owner} has no option {', '.join(unknown)}; its options are "
+            f"{', '.join(sorted(known))}."
+        )
 
 
 class CtrlStageHost:
