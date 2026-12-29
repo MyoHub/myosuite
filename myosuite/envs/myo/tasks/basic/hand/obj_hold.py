@@ -58,6 +58,7 @@ class ObjHoldFixedEnvV0(MuscleActionMixin, MyoGymnasiumEnv, EzPickle):
         weighted_reward_keys: dict[str, float] = DEFAULT_RWD_KEYS_AND_WEIGHTS,
         normalize_act: bool = True,
         frame_skip: int = 10,
+        model_recipe: str | None = None,
         **kwargs: Any,
     ) -> None:
         MyoGymnasiumEnv.__init__(
@@ -74,11 +75,11 @@ class ObjHoldFixedEnvV0(MuscleActionMixin, MyoGymnasiumEnv, EzPickle):
             weighted_reward_keys=weighted_reward_keys,
             normalize_act=normalize_act,
             frame_skip=frame_skip,
+            model_recipe=model_recipe,
             **kwargs,
         )
 
         # ── Load model ─────────────────────────────────────────────────────
-        model_recipe = kwargs.pop("model_recipe", None)
         if model_recipe is not None:
             self.model, self._mj_spec = build_from_recipe(model_recipe)
         else:

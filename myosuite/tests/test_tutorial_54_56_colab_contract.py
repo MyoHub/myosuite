@@ -112,3 +112,48 @@ def test_tutorial_baselines_are_pinned_without_a_moving_fallback(filename: str) 
         fallback = kwargs.get("fallback_to_main")
         assert isinstance(revision, ast.Name) and revision.id == "BASELINES_REVISION"
         assert isinstance(fallback, ast.Constant) and fallback.value is False
+
+
+def _printed_end(nb: dict, info: dict) -> str:
+    """The end of a bout as the notebook's match cell prints it."""
+    sources = ("".join(c["source"]) for c in nb["cells"] if c["cell_type"] == "code")
+    cell = ast.parse(next(s for s in sources if "info['elapsed_s']" in s))
+    label = [
+        node
+        for node in ast.walk(cell)
+        if isinstance(node, ast.Assign)
+        and ast.unparse(node.targets[0]) in ("fell", "end")
+    ]
+    scope = {"info": info}
+    exec(compile(ast.Module(label, []), "<5.6>", "exec"), scope)
+    return scope["end"]
+
+
+@pytest.mark.parametrize(
+    ("role", "tagged", "down", "end"),
+    [
+        ("CHASE", True, None, "tag"),
+        ("CHASE", False, "agent_0", "pursuer fall"),
+        ("CHASE", False, "agent_1", "time limit"),
+        ("CHASE", False, None, "time limit"),
+        ("EVADE", True, None, "tag"),
+        ("EVADE", False, "agent_1", "pursuer fall"),
+        ("EVADE", False, "agent_0", "time limit"),
+    ],
+)
+def test_56_prints_what_ended_the_bout(
+    nb56: dict, role: str, tagged: bool, down: str | None, end: str
+) -> None:
+    """A runner fall does not end a bout, so the notebook must not print it as the end."""
+    from myosuite.envs.myo.tasks.challenge.chase_tag_vs.chase_tag_vs_task_config import (
+        ChaseTagVsTaskConfig,
+    )
+
+    config = ChaseTagVsTaskConfig(task_choice=role)
+    config.on_reset(None, None, None, None)
+    zero, agents = {"agent_0": 0.0, "agent_1": 0.0}, ("agent_0", "agent_1")
+    fell = {agent: agent == down for agent in agents}
+    ko = {agent: tagged and agent == config._actual_runner_id() for agent in agents}
+    info = config.get_info(None, None, zero, zero, fell, ko, step_count=1000)
+    assert _printed_end(nb56, info) == end
+    assert _printed_end(nb56, info | {"mj_unstable": True}) == "void"

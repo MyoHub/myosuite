@@ -35,7 +35,6 @@ class RandPolicy:
         self.env.action_space.seed(seed)  # requires explicit seeding
 
     def get_action(self, obs):
-        # return self.env.np_random.uniform(high=self.env.action_space.high, low=self.env.action_space.low)
         return self.env.action_space.sample(), {
             "mode": "random samples",
             "evaluation": self.env.action_space.sample(),
@@ -189,7 +188,11 @@ def main(
 
         # evaluate paths
         success_percentage = env.evaluate_success(paths)
-        print(f"Average success over rollouts: {success_percentage}%")
+        if success_percentage is None:
+            success = "n/a (the env reports no 'solved' flag)"
+        else:
+            success = f"{success_percentage}%"
+        print(f"Average success over rollouts: {success}")
 
         # plot paths (before saving: save() closes the trace, flattening its keys)
         time_stamp = time.strftime("%Y%m%d-%H%M%S")

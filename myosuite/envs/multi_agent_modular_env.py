@@ -83,6 +83,7 @@ class ModularMultiAgentTaskEnv(gym.Env):
         self.model, self.data, self._meta = task_config.build_model()
         self._spec: mujoco.MjSpec | None = task_config.build_spec()
         self._n_substeps: int = task_config.n_substeps
+        self._ctrl_dt = float(self.model.opt.timestep * self._n_substeps)
 
         # Episode state — initialised properly in reset().
         self._health: dict[str, float] = {a: 0.0 for a in self._agents}

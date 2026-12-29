@@ -77,7 +77,7 @@ shape but different meaning. Export tests must compare actions from raw observat
 ### Deployment provenance
 
 New checkpoint manifests can carry a `deployment` section; ONNX exports made with `--env` write
-`<policy>.onnx.manifest.json`. See [Deployment manifests](deployment-manifests.md) for the API and explicit metadata.
+`<policy>.onnx.manifest.json`. See [Deployment manifests](../advanced/deployment-manifests.md) for the API and explicit metadata.
 It records exact physical identity (including compiled assets and solver/contact options), separately from the
 kinematic clip fingerprint, plus byte hashes, I/O, timing, normalization and runtime versions. Missing units/history
 remain unknown. A hash match establishes identity, not training quality or browser portability.
@@ -193,6 +193,7 @@ Each entry of `features` is a wrapper class (`FatigueWrapper`), a `(class, kwarg
 - `ctrl_dt` must be a whole multiple of the model timestep (`ValueError` otherwise). The `ModularTaskEnv` ids take their
   timing from `task_config.backend`, so `ctrl_dt` raises a `ValueError` for them on both backends.
 - A feature a backend cannot run raises; it is never dropped silently (see the tables below).
+- An option that the env does not declare raises `TypeError` on both backends.
 - The training and evaluation scripts take the same features as `--feature NAME[=JSON]` flags
   (`scripts/train_mjlab.py`, `scripts/eval_mjlab_policy.py`; names `motor-noise`, `fatigue`, `sarcopenia`,
   `reafferentation`, see `myosuite/utils/feature_cli.py`).
@@ -260,7 +261,7 @@ features of that registration or of the `EnvConfig`.
 | Waypoint (`myoFullBodyWaypoint-v0`, `WaypointEnv`) | yes | yes | yes |
 | Motion tracking (`myoMimic-v0`, `MimicEnv`) | yes | yes | yes |
 | Table Tennis P0, P1, P2 | yes | yes | no |
-| ChaseTag against a scripted opponent (multi-agent) | no | no | - |
+| ChaseTag 1v1, both players (`myoChallengeChaseTagFBVs-v0`, multi-agent) | only `SarcopeniaWrapper` | no | - |
 | MuscleMimic (fullbody, bimanual, directional) | no | yes, registered separately (own implementation) | no |
 
 Unsupported combinations raise: `NotImplementedError` from `make_env` on mjlab or MJX, `TypeError` from a wrapper on an

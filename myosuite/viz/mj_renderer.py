@@ -200,7 +200,6 @@ class MJRenderer(Renderer):
 
         # Keep checking to unpause if paused
         while self._paused and not self._user_exit and self._window.is_running():
-            # print("paused")
             time.sleep(0.2)
 
         if self._user_exit or not self._window.is_running():

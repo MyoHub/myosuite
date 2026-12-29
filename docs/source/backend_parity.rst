@@ -31,10 +31,10 @@ What is verified per family (``myosuite/tests/test_mjlab_cpu_twins.py``):
   a body held at the target velocity (``test_walk_sustained_success_parity``,
   ``test_directional_sustained_success_parity``). Tolerances
   are looser where contacts dominate: foot-contact events (walking), joint velocities of
-  5-10 rad/s in the first steps (directional) and height-field terrain, where MuJoCo Warp
-  creates at most one capsule-hfield contact (see the constants in
-  ``myosuite/tests/test_mjlab_cpu_twins.py``). Trajectories of trained locomotion policies
-  still drift apart over hundreds of steps, so re-check them on the CPU env.
+  5-10 rad/s in the first steps (directional) and height-field terrain (see
+  `Height-field contacts`_ and the constants in ``myosuite/tests/test_mjlab_cpu_twins.py``).
+  Trajectories of trained locomotion policies still drift apart over hundreds of steps, so
+  re-check them on the CPU env.
 * **Torso exosuit twins** (experimental): the observation is compared with the CPU env
   over short free-running rollouts (``test_torso_exo_observation_matches_cpu``). Their
   two free bodies are 6-DoF chains on mjlab, converted back to the CPU layout. Policy
@@ -44,6 +44,51 @@ Every twin must log the ``Episode_Metrics/success`` metric (checked for all envs
 
 MJX is experimental; do not treat MJX numerical match as a merge gate for new
 tasks.
+
+.. _height-field-contacts:
+
+Height-field contacts
+---------------------
+
+Evaluate policies for the rough, hilly and stairs walks on the CPU env. The mjlab twins run
+on MuJoCo Warp 3.11, which mjlab 1.6 requires. Its contacts between a foot capsule and a
+height field differ from MuJoCo's in two ways:
+
+* **Number.** MuJoCo Warp creates one contact per terrain prism and keeps at most four per
+  geom pair. In the comparison below, MuJoCo returned up to six.
+* **Depth.** The distance can be wrong
+  (`mujoco_warp issue 2120 <https://github.com/google-deepmind/mujoco_warp/issues/2120>`__).
+
+The table compares the deepest contact of each foot capsule in both engines at the same
+states (MuJoCo 3.11.0 and MuJoCo Warp 3.11.0, 160 runs of 200 steps with random actions per
+terrain). A capsule counts once per step in which both engines return a contact.
+
+.. list-table::
+   :header-rows: 1
+
+   * - Terrain
+     - Compared
+     - Off by more than 1 mm
+     - Largest difference
+   * - Rough
+     - 49,532
+     - 1,262 (2.5 %)
+     - 102 mm
+   * - Hilly
+     - 60,601
+     - 2
+     - 18 mm
+   * - Stairs
+     - 46,000
+     - 6
+     - 30 mm
+
+`Commit 2ab844b8 <https://github.com/google-deepmind/mujoco_warp/commit/2ab844b8>`__ of
+MuJoCo Warp rewrites these contacts. MuJoCo Warp 4.2.0 does not include it. The update needs
+an mjlab release that allows it and a higher ``mujoco-warp`` bound in ``pyproject.toml``.
+``test_rough_terrain_contact_depth`` in ``myosuite/tests/test_mjlab_cpu_twins.py`` expects
+the difference and fails once it is gone. Then measure ``_HFIELD_OBS_TERM_ATOL`` and
+``_HFIELD_REW_ATOL`` in the same file again.
 
 Newton compatibility probe
 --------------------------
@@ -98,9 +143,4 @@ Remaining conversion blockers and the acceptance criteria for further validation
 are tracked in `#563 <https://github.com/MyoHub/myosuite/issues/563>`_.
 
 The separate manual trajectory diagnostic, matched CPU/CUDA measurements, source
-identity maps and upstream fixes are recorded in :doc:`newton_validation`.
-
-.. toctree::
-   :hidden:
-
-   newton_validation
+identity maps and upstream fixes are recorded in :doc:`experimental/newton_validation`.
