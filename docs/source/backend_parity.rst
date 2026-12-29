@@ -71,16 +71,16 @@ terrain). A capsule counts once per step in which both engines return a contact.
      - Off by more than 1 mm
      - Largest difference
    * - Rough
-     - 49,532
-     - 1,262 (2.5 %)
+     - 49,642
+     - 1,336 (2.7 %)
      - 102 mm
    * - Hilly
-     - 60,601
+     - 60,600
      - 2
      - 18 mm
    * - Stairs
-     - 46,000
-     - 6
+     - 45,999
+     - 7
      - 30 mm
 
 `Commit 2ab844b8 <https://github.com/google-deepmind/mujoco_warp/commit/2ab844b8>`__ of
