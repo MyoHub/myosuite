@@ -54,9 +54,9 @@ _MJ_INSTABILITY_WRAPPER_ENTRY_POINT = (
 _ATTRIBUTE_FORWARDING_WRAPPER_ENTRY_POINT = (
     "myosuite.envs.wrappers:AttributeForwardingWrapper"
 )
-# myo-sim release series (major.minor) every 3.1.0 env id runs on. 0.3 keeps the
-# 0.2 bodies and adds scaling; 1.0 is reserved for the new bodies.
-LEGACY_MYO_SIM_SERIES = ("0.2", "0.3")
+# myo-sim release series (major.minor) the env ids of 3.1.0 and 3.2.0 run on.
+# 1.0 is reserved for the new bodies.
+LEGACY_MYO_SIM_SERIES = ("0.3",)
 
 
 def installed_myo_sim_series() -> str | None:

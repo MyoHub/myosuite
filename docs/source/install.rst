@@ -123,11 +123,10 @@ installation holds one series.
    * - ``myo-sim``
      - Environment IDs
      - Install
-   * - 0.2 or 0.3
+   * - 0.3
      - Every ID of MyoSuite 3.1.0 and 3.2.0, including MyoChallenge and OSL.
-       These IDs receive bug fixes only. 0.3 keeps the bodies of 0.2 and adds
-       scaling.
-     - Installed with MyoSuite. By hand: ``myo-sim==0.2.*`` or ``myo-sim==0.3.*``
+       These IDs receive bug fixes only.
+     - Installed with MyoSuite
    * - 1.0
      - IDs added for the new body models. None is registered yet.
      - ``myo-sim==1.0.*``, once released

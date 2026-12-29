@@ -13,10 +13,11 @@ All notable changes to this project are documented in this file.
   `make_env(env_id, seed=...)` now seeds every single-agent env. The `ModularTaskEnv` ids, `myoMimicFullbody-v0`,
   `myoMimicBimanual-v0` and `myoFullBodyDirectional-v0` ignored the seed until a reset passed one.
 * **Env IDs are tied to `myo-sim` release series.** Each env ID is registered for the release series it runs on
-  (`register_env(myo_sim_series=...)`; every ID of 3.2.0 uses `("0.2", "0.3")`, and 1.0 is reserved for the new bodies).
+  (`register_env(myo_sim_series=...)`; every ID of 3.2.0 uses `("0.3",)`, and 1.0 is reserved for the new bodies).
   `make_env` and `scripts/train_mjlab.py` refuse an ID with an install hint when another series is installed, and
-  `register_cpu_twins` registers only the mjlab twins that run on the installed series. With `myo-sim` 0.2 or 0.3, the
-  IDs of 3.2.0 run as before.
+  `register_cpu_twins` registers only the mjlab twins that run on the installed series. An ID is also refused if the
+  version of `myo-sim` cannot be determined (a source tree without package metadata). With the pinned `myo-sim` 0.3.0,
+  the IDs of 3.2.0 run as before.
 
 ## [3.2.0]
 

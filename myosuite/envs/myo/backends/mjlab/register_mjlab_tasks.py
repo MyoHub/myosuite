@@ -814,7 +814,8 @@ def bootstrap_myosuite_mjlab_registry(
         FileNotFoundError: When *clip_path* is given explicitly but does not exist.
         ValueError: If *clip_path* does not fit the model or lacks ``site_xpos``, or
             if the clip in the environment variable cannot be registered.
-        ImportError: If *clip_path* is given and ``musclemimic_models`` is missing.
+        ImportError: If *clip_path* is given and ``musclemimic_models`` is missing, or
+            if the clip task does not run on the installed myo-sim release series.
     """
     register_mjlab_tasks()
 

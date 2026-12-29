@@ -197,7 +197,7 @@ def test_make_env_passes_a_non_string_model_to_the_env() -> None:
 
 
 def test_legacy_env_ids_follow_the_installed_myo_sim_series() -> None:
-    """3.1.0 ids build with the 0.2 and 0.3 models and refuse other series."""
+    """3.1.0 ids build with the 0.3 models and refuse other series."""
     from myosuite import make_env
     from myosuite.core.registry import LEGACY_MYO_SIM_SERIES, installed_myo_sim_series
 
@@ -211,7 +211,7 @@ def test_legacy_env_ids_follow_the_installed_myo_sim_series() -> None:
 @pytest.mark.parametrize(
     ("series", "version", "accepted"),
     [
-        (None, "0.2.5", True),
+        (None, "0.2.5", False),
         (None, "0.3.0", True),
         (None, "1.0.0", False),
         (None, "0.1.9", False),
@@ -226,7 +226,7 @@ def test_env_ids_accept_only_their_registered_series(
     version: str,
     accepted: bool,
 ) -> None:
-    """3.1.0 ids (series None) take 0.2 and 0.3; a new-body id takes 1.0 only."""
+    """3.1.0 ids (series None) take 0.3 only; a new-body id takes 1.0 only."""
     import myo_sim
 
     from myosuite.core import registry
@@ -239,7 +239,7 @@ def test_env_ids_accept_only_their_registered_series(
     if accepted:
         registry.check_myo_sim_series(env_id)
         return
-    expected = " or ".join(series or ("0.2", "0.3"))
+    expected = " or ".join(series or ("0.3",))
     found = (
         "the myo-sim version could not be determined"
         if version.endswith("+unknown")
