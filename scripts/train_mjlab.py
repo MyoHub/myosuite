@@ -22,7 +22,6 @@ from typing import Literal, cast
 import numpy as np
 import torch
 import tyro
-# os.environ["WANDB_MODE"] = "offline"
 
 from mjlab.envs import ManagerBasedRlEnv, ManagerBasedRlEnvCfg
 from mjlab.rl import MjlabOnPolicyRunner, RslRlOnPolicyRunnerCfg, RslRlVecEnvWrapper

@@ -86,6 +86,7 @@ class PoseEnvV0(MuscleActionMixin, MyoGymnasiumEnv, EzPickle):
         frame_skip: int = 10,
         weight_bodyname: str | None = None,
         weight_range: tuple | None = None,
+        model_recipe: str | None = None,
         **kwargs: Any,
     ) -> None:
         MyoGymnasiumEnv.__init__(
@@ -113,11 +114,11 @@ class PoseEnvV0(MuscleActionMixin, MyoGymnasiumEnv, EzPickle):
             frame_skip=frame_skip,
             weight_bodyname=weight_bodyname,
             weight_range=weight_range,
+            model_recipe=model_recipe,
             **kwargs,
         )
 
         # ── Load model ────────────────────────────────────────────────────
-        model_recipe = kwargs.pop("model_recipe", None)
         if model_recipe is not None:
             self.model, self._mj_spec = build_from_recipe(model_recipe)
             self._name_sfx = "_r"

@@ -129,7 +129,7 @@ def test_reset_seed_determines_the_targets(mimic: gym.Env) -> None:
 
 
 def test_target_box_kwargs_are_rejected() -> None:
-    with pytest.raises(TypeError, match="mimic_target_low"):
+    with pytest.raises(TypeError, match="mimic_target_low.*reachable_postures"):
         make_env("myoMimicBimanual-v0", mimic_target_low=(0.0, 0.0, 0.0))
 
 

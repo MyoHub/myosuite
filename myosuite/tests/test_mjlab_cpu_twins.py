@@ -114,8 +114,9 @@ _CONTACT_OBS_ATOL, _CONTACT_REW_ATOL = 1e-2, 1e-2
 # myoLegWalk 0.018, myoSarcLegWalk 0.016, myoFatiLegWalk 0.011; median 1e-6). A twin
 # that keeps the full passive force of a myoSarc id is 0.050 or more off on every seed.
 _WALK_REW_ATOL = 3e-2
-# Height-field terrain: MuJoCo Warp generates at most one capsule-hfield contact where
-# C MuJoCo can create several, so a step that lands a foot gets other contact impulses.
+# Height-field terrain: MuJoCo Warp 3.11 (mjlab 1.6) creates fewer capsule-hfield
+# contacts than C MuJoCo, some with a wrong depth (google-deepmind/mujoco_warp#2120), so
+# a step that lands a foot gets other contact impulses.
 # One tolerance per actor obs term, about twice the worst gaps over 750 synced random
 # steps (30 action seeds) of each terrain, with the old and the coupled-joint reset:
 # qpos_without_xy 7.6e-2, qvel (qvel * ctrl dt) 0.13, com_vel 0.19, muscle_length 9.6e-2
@@ -329,6 +330,53 @@ def test_one_step_parity(env_id: str) -> None:
         np.testing.assert_allclose(float(mj_rew[0]), cpu_rew, atol=rew_atol)
         values = dict(mj.metrics_manager.get_active_iterable_terms(0))
         assert bool(values["success"][0]) == bool(cpu_info["solved"])
+
+
+@pytest.mark.xfail(
+    strict=True,
+    raises=AssertionError,
+    reason="wrong height-field contact depths (google-deepmind/mujoco_warp#2120)",
+)
+def test_rough_terrain_contact_depth() -> None:
+    """MuJoCo and MuJoCo Warp agree on the deepest terrain contact of each foot capsule.
+
+    Once this passes, remove the mark, measure ``_HFIELD_OBS_TERM_ATOL`` and
+    ``_HFIELD_REW_ATOL`` again and update docs/source/backend_parity.rst.
+    """
+    cpu, mj = _make_pair("myoLegRoughTerrainWalk-v0")
+    rng, gaps = np.random.default_rng(0), []
+    try:
+        model = mj.sim.mj_model
+        data, terrain = mujoco.MjData(model), model.geom("robot/terrain").id
+        for _ in range(400):
+            _sync(cpu, mj)
+            data.qpos[:] = mj.sim.wp_data.qpos.numpy()[0]
+            mujoco.mj_forward(model, data)
+            warp, n = mj.sim.wp_data.contact, int(mj.sim.wp_data.nacon.numpy()[0])
+            deepest: list[dict[int, float]] = [{}, {}]
+            for found, geoms, dists in (
+                (deepest[0], data.contact.geom, data.contact.dist),
+                (deepest[1], warp.geom.numpy()[:n], warp.dist.numpy()[:n]),
+            ):
+                for (first, foot), dist in zip(geoms, dists):
+                    if first == terrain:
+                        found[int(foot)] = min(
+                            float(dist), found.get(int(foot), np.inf)
+                        )
+            both = deepest[0].keys() & deepest[1].keys()
+            gaps += [abs(deepest[0][foot] - deepest[1][foot]) for foot in both]
+            action = rng.uniform(-1, 1, cpu.action_space.shape).astype(np.float32)
+            if cpu.step(action)[2]:
+                cpu.reset(seed=0)  # the terrain of the twin
+    finally:
+        mj.close()
+        cpu.close()
+    if len(gaps) < 400:  # not an AssertionError, which the mark would accept
+        raise RuntimeError(f"only {len(gaps)} contacts in both engines")
+    off = np.array(gaps) > 1e-3
+    assert off.mean() < 0.01, (
+        f"{off.sum()} of {off.size} off by more than 1 mm, up to {1e3 * max(gaps):.0f} mm"
+    )
 
 
 @pytest.mark.parametrize("env_id", ["myoLegWalk-v0", "myoLegRoughTerrainWalk-v0"])

@@ -150,8 +150,6 @@ class ReferenceMotion:
             ):
                 with open(reference_data, "rb") as data:
                     reference = pickle.load(data)
-            # if 'robot_vel' not in self.reference.keys():
-            # self.reference['robot_vel'] = np.zeros(self.reference['robot'].shape)
         elif isinstance(reference_data, dict):
             reference = reference_data.copy()
         else:
