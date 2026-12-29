@@ -51,7 +51,10 @@ class _MuscleMimicCpuBase(MyoGymnasiumEnv, EzPickle):
         **kwargs: Any,
     ) -> None:
         MyoGymnasiumEnv.__init__(
-            self, frame_skip=frame_skip, render_mode=kwargs.get("render_mode")
+            self,
+            frame_skip=frame_skip,
+            render_mode=kwargs.get("render_mode"),
+            seed=seed,
         )
         # Keyword args: subclass signatures order (seed, frame_skip, ...).
         EzPickle.__init__(self, frame_skip=frame_skip, seed=seed, **kwargs)
@@ -83,10 +86,6 @@ class _MuscleMimicTrackingEnv(_MuscleMimicCpuBase):
         seed: Optional RNG seed.
         frame_skip: Simulation sub-steps per control step.
         **kwargs: ``render_mode``.
-
-    Raises:
-        TypeError: If the removed target-box kwargs ``mimic_target_low`` /
-            ``mimic_target_high`` are passed.
     """
 
     def __init__(
@@ -98,11 +97,6 @@ class _MuscleMimicTrackingEnv(_MuscleMimicCpuBase):
         frame_skip: int,
         **kwargs: Any,
     ) -> None:
-        if {"mimic_target_low", "mimic_target_high"} & kwargs.keys():
-            raise TypeError(
-                "mimic_target_low / mimic_target_high were removed: the targets are "
-                "the tracked sites of random postures (reachable_postures)"
-            )
         super().__init__(frame_skip=frame_skip, seed=seed, **kwargs)
         self.model, self._mj_spec, self._xml_path = compile_fn(cfg)
         self.data = mujoco.MjData(self.model)

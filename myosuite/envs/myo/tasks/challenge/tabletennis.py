@@ -69,15 +69,45 @@ class TableTennisEnv(MuscleActionMixin, MyoGymnasiumEnv, EzPickle):
         model_path: str = "",
         obsd_model_path: str | None = None,
         seed: int | None = None,
+        frame_skip: int = 10,
+        normalize_act: bool = True,
+        ball_xyz_range: dict | None = None,
+        ball_qvel: bool = False,
+        qpos_noise_range: dict | None = None,
+        paddle_mass_range: tuple[float, float] | None = None,
+        ball_friction_range: dict | None = None,
+        rally_count: int = 1,
+        obs_keys: list[str] | None = None,
+        weighted_reward_keys: dict[str, float] | None = None,
+        model_recipe: str | None = None,
+        remove_body_collisions: bool = True,
+        add_left_arm: bool = True,
         **kwargs: Any,
     ) -> None:
-        frame_skip = int(kwargs.get("frame_skip", 10))
         MyoGymnasiumEnv.__init__(
             self, frame_skip=frame_skip, render_mode=kwargs.get("render_mode")
         )
-        EzPickle.__init__(self, model_path, obsd_model_path, seed, **kwargs)
+        EzPickle.__init__(
+            self,
+            model_path,
+            obsd_model_path,
+            seed,
+            frame_skip=frame_skip,
+            normalize_act=normalize_act,
+            ball_xyz_range=ball_xyz_range,
+            ball_qvel=ball_qvel,
+            qpos_noise_range=qpos_noise_range,
+            paddle_mass_range=paddle_mass_range,
+            ball_friction_range=ball_friction_range,
+            rally_count=rally_count,
+            obs_keys=obs_keys,
+            weighted_reward_keys=weighted_reward_keys,
+            model_recipe=model_recipe,
+            remove_body_collisions=remove_body_collisions,
+            add_left_arm=add_left_arm,
+            **kwargs,
+        )
 
-        model_recipe = kwargs.pop("model_recipe", None)
         if model_recipe is not None:
             # challenge_tabletennis (myosuite/core/model_recipes.py) already
             # composes the full torso+both-arms+legs body via myo_sim-native
@@ -86,20 +116,17 @@ class TableTennisEnv(MuscleActionMixin, MyoGymnasiumEnv, EzPickle):
             # preprocess_tabletennis_spec() mirror-and-immobilize dance is
             # unnecessary and would error against this spec's structure
             # (no mirrored-copy step to run).
-            kwargs.pop("remove_body_collisions", None)
-            kwargs.pop("add_left_arm", None)
             from myosuite.core.model_recipes import build_from_recipe
 
             self.model, self._mj_spec = build_from_recipe(model_recipe)
         else:
-            preproc_kwargs = {
-                "remove_body_collisions": kwargs.pop("remove_body_collisions", True),
-                "add_left_arm": kwargs.pop("add_left_arm", True),
-            }
-            preproc_kw = preproc_kwargs  # captured by closure below
 
             def _preprocess(spec: mujoco.MjSpec) -> mujoco.MjSpec:
-                return self._preprocess_spec(spec, **preproc_kw)
+                return self._preprocess_spec(
+                    spec,
+                    remove_body_collisions=remove_body_collisions,
+                    add_left_arm=add_left_arm,
+                )
 
             warn_torso_pip_calibration_divergence()
             self.model, self._mj_spec = (
@@ -110,13 +137,13 @@ class TableTennisEnv(MuscleActionMixin, MyoGymnasiumEnv, EzPickle):
         self.data = mujoco.MjData(self.model)
         self._ctrl_dt = float(self.model.opt.timestep * frame_skip)
 
-        self.normalize_act = bool(kwargs.get("normalize_act", True))
-        self.ball_xyz_range = kwargs.get("ball_xyz_range", None)
-        self.ball_qvel = kwargs.get("ball_qvel", None)
-        self.qpos_noise_range = kwargs.get("qpos_noise_range", None)
-        self.paddle_mass_range = kwargs.get("paddle_mass_range", None)
-        self.ball_friction_range = kwargs.get("ball_friction_range", None)
-        self.rally_count = kwargs.get("rally_count", 1)
+        self.normalize_act = normalize_act
+        self.ball_xyz_range = ball_xyz_range
+        self.ball_qvel = ball_qvel
+        self.qpos_noise_range = qpos_noise_range
+        self.paddle_mass_range = paddle_mass_range
+        self.ball_friction_range = ball_friction_range
+        self.rally_count = rally_count
         self.cur_rally = 0
         self.contact_trajectory: list[set[PingpongContactLabels]] = []
 
@@ -131,9 +158,11 @@ class TableTennisEnv(MuscleActionMixin, MyoGymnasiumEnv, EzPickle):
         self.ball_posadr = self.model.joint("pingpong_freejoint").qposadr[0]
         self._muscle_act_ind = self.model.actuator_dyntype == mujoco.mjtDyn.mjDYN_MUSCLE
 
-        self.obs_keys = list(kwargs.get("obs_keys", self.DEFAULT_OBS_KEYS))
-        self.rwd_keys_wt = kwargs.get(
-            "weighted_reward_keys", self.DEFAULT_RWD_KEYS_AND_WEIGHTS
+        self.obs_keys = list(self.DEFAULT_OBS_KEYS if obs_keys is None else obs_keys)
+        self.rwd_keys_wt = (
+            self.DEFAULT_RWD_KEYS_AND_WEIGHTS
+            if weighted_reward_keys is None
+            else weighted_reward_keys
         )
         if self.model.na > 0 and "act" not in self.obs_keys:
             self.obs_keys.append("act")

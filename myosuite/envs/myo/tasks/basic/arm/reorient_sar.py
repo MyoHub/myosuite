@@ -35,14 +35,16 @@ class ReorientSAREnvV0(MuscleActionMixin, MyoGymnasiumEnv, EzPickle):
     Subclasses override _apply_episode_geometry() to set object/target for the variant.
 
     Args:
-        model_path: MJCF path, used when no ``model_recipe`` kwarg is given.
+        model_path: MJCF path, used when no ``model_recipe`` is given.
         obsd_model_path: Unused; kept for legacy signature compatibility.
         seed: Seed for the initial ``np_random``.
         normalize_act: If ``True``, the action space is ``[-1, 1]`` and muscle
             actions are mapped to excitations by the sigmoid of the other
             basic envs.
         frame_skip: Physics substeps per control step.
-        **kwargs: ``model_recipe`` and ``render_mode``.
+        model_recipe: Name of the ``ModelBuilder`` recipe that builds the model.
+        obs_keys: Observation terms; ``None`` takes ``DEFAULT_OBS_KEYS``.
+        **kwargs: ``render_mode``.
     """
 
     DEFAULT_OBS_KEYS = [
@@ -72,6 +74,8 @@ class ReorientSAREnvV0(MuscleActionMixin, MyoGymnasiumEnv, EzPickle):
         seed: int | None = None,
         normalize_act: bool = True,
         frame_skip: int = 5,
+        model_recipe: str | None = None,
+        obs_keys: list[str] | None = None,
         **kwargs: Any,
     ) -> None:
         MyoGymnasiumEnv.__init__(
@@ -84,9 +88,10 @@ class ReorientSAREnvV0(MuscleActionMixin, MyoGymnasiumEnv, EzPickle):
             seed,
             normalize_act=normalize_act,
             frame_skip=frame_skip,
+            model_recipe=model_recipe,
+            obs_keys=obs_keys,
             **kwargs,
         )
-        model_recipe = kwargs.pop("model_recipe", None)
         if model_recipe is not None:
             self.model, self._mj_spec = build_from_recipe(model_recipe)
             self._name_sfx = "_r"
@@ -127,7 +132,7 @@ class ReorientSAREnvV0(MuscleActionMixin, MyoGymnasiumEnv, EzPickle):
         )
         self.model.body_mass[self.obj_bid] *= 1.25
 
-        self.obs_keys = list(kwargs.get("obs_keys", self.DEFAULT_OBS_KEYS))
+        self.obs_keys = list(self.DEFAULT_OBS_KEYS if obs_keys is None else obs_keys)
         if self.model.na > 0 and "act" not in self.obs_keys:
             self.obs_keys.append("act")
         self.rwd_keys_wt = dict(self.DEFAULT_RWD_KEYS_AND_WEIGHTS)

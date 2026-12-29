@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import collections
 import enum
+from collections.abc import Sequence
 from typing import Any
 
 import gymnasium as gym
@@ -71,14 +72,44 @@ class BimanualEnv(MuscleActionMixin, MyoGymnasiumEnv, EzPickle):
         model_path: str,
         obsd_model_path: str | None = None,
         seed: int | None = None,
-        **kwargs,
-    ):
-        frame_skip = int(kwargs.get("frame_skip", 10))
-        normalize_act = bool(kwargs.get("normalize_act", True))
+        frame_skip: int = 10,
+        normalize_act: bool = True,
+        task_choice: str = "fixed",
+        proximity_th: float = 0.17,
+        start_center: Sequence[float] = (-0.4, -0.25, 1.05),
+        goal_center: Sequence[float] = (0.4, -0.25, 1.05),
+        start_shifts: Sequence[float] = (0.055, 0.055, 0),
+        goal_shifts: Sequence[float] = (0.098, 0.098, 0),
+        obj_mass_change: Sequence[float] | None = None,
+        obj_scale_change: Sequence[float] | None = None,
+        obj_friction_change: Sequence[float] | None = None,
+        obs_keys: list[str] | None = None,
+        weighted_reward_keys: dict[str, float] | None = None,
+        **kwargs: Any,
+    ) -> None:
         MyoGymnasiumEnv.__init__(
             self, frame_skip=frame_skip, render_mode=kwargs.get("render_mode")
         )
-        EzPickle.__init__(self, model_path, obsd_model_path, seed, **kwargs)
+        EzPickle.__init__(
+            self,
+            model_path,
+            obsd_model_path,
+            seed,
+            frame_skip=frame_skip,
+            normalize_act=normalize_act,
+            task_choice=task_choice,
+            proximity_th=proximity_th,
+            start_center=start_center,
+            goal_center=goal_center,
+            start_shifts=start_shifts,
+            goal_shifts=goal_shifts,
+            obj_mass_change=obj_mass_change,
+            obj_scale_change=obj_scale_change,
+            obj_friction_change=obj_friction_change,
+            obs_keys=obs_keys,
+            weighted_reward_keys=weighted_reward_keys,
+            **kwargs,
+        )
 
         self.model, self._mj_spec = ModelBuilder.from_xml_file(model_path).build()
         self.data = mujoco.MjData(self.model)
@@ -87,12 +118,12 @@ class BimanualEnv(MuscleActionMixin, MyoGymnasiumEnv, EzPickle):
         self.np_random, _ = seed_envs(seed)
 
         self.normalize_act = normalize_act
-        self.task_choice = kwargs.get("task_choice", "fixed")
-        self.proximity_th = kwargs.get("proximity_th", 0.17)
-        self.start_center = np.array(kwargs.get("start_center", [-0.4, -0.25, 1.05]))
-        self.goal_center = np.array(kwargs.get("goal_center", [0.4, -0.25, 1.05]))
-        self.start_shifts = np.array(kwargs.get("start_shifts", [0.055, 0.055, 0]))
-        self.goal_shifts = np.array(kwargs.get("goal_shifts", [0.098, 0.098, 0]))
+        self.task_choice = task_choice
+        self.proximity_th = proximity_th
+        self.start_center = np.array(start_center)
+        self.goal_center = np.array(goal_center)
+        self.start_shifts = np.array(start_shifts)
+        self.goal_shifts = np.array(goal_shifts)
         self.PILLAR_HEIGHT = 1.09
 
         self.id_info = IdInfo(self.model)
@@ -131,9 +162,6 @@ class BimanualEnv(MuscleActionMixin, MyoGymnasiumEnv, EzPickle):
         self.TARGET_GOAL_TOUCH = GOAL_CONTACT
         self.touch_history: list[set] = []
 
-        obj_mass_change = kwargs.get("obj_mass_change", None)
-        obj_scale_change = kwargs.get("obj_scale_change", None)
-        obj_friction_change = kwargs.get("obj_friction_change", None)
         self.obj_mass_range = (
             {
                 "low": self.model.body_mass[self.obj_bid] + obj_mass_change[0],
@@ -159,10 +187,12 @@ class BimanualEnv(MuscleActionMixin, MyoGymnasiumEnv, EzPickle):
         if obj_scale_change:
             self._center_box_mesh()
 
-        self.rwd_keys_wt = kwargs.get(
-            "weighted_reward_keys", self.DEFAULT_RWD_KEYS_AND_WEIGHTS
+        self.rwd_keys_wt = (
+            self.DEFAULT_RWD_KEYS_AND_WEIGHTS
+            if weighted_reward_keys is None
+            else weighted_reward_keys
         )
-        self.obs_keys = list(kwargs.get("obs_keys", self.DEFAULT_OBS_KEYS))
+        self.obs_keys = list(self.DEFAULT_OBS_KEYS if obs_keys is None else obs_keys)
         if self.model.na > 0 and "act" not in self.obs_keys:
             self.obs_keys.append("act")
 
