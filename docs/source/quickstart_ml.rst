@@ -63,7 +63,27 @@ From the command line (the CPU counterpart of ``scripts/train_mjlab.py``)::
    python scripts/train_sb3.py myoElbowPose1D6MRandom-v0 --timesteps 500000
 
 It supports ``--algo ppo|sac|td3``, ``--n-envs``, ``--normalize`` and ``--tensorboard``, and prints the
-deterministic success rate after training.
+deterministic success rate after training. By default, ``--vec-env dummy`` steps the
+environments serially. Use ``--vec-env subproc`` for one spawned CPU worker per env::
+
+   python scripts/train_sb3.py myoArmReachRandom-v0 --n-envs 4 --vec-env subproc --normalize
+
+Workers retain the same ``seed + rank`` initialization and ``Monitor`` episode
+statistics. Starting the workers takes a few seconds, and they need free CPU cores, so
+measure your own task. Simulation speed without learning, in steps per second, with SB3,
+MuJoCo 3.11 and one thread per process (``OMP_NUM_THREADS=1``, ``MKL_NUM_THREADS=1``) on
+Linux with a Ryzen 9 9950X:
+
+=============================  =====  ===================  =====================
+Env                            1 env  4 envs, ``dummy``    4 envs, ``subproc``
+=============================  =====  ===================  =====================
+``myoArmReachRandom-v0``       1,670  1,780                5,300
+``myoElbowPose1D6MRandom-v0``  8,690  9,430                19,500
+=============================  =====  ===================  =====================
+
+On Windows with an i7-14700KF, four arm-reach envs ran 1.74 times faster with ``subproc``
+than with ``dummy`` (measured in `#698 <https://github.com/MyoHub/myosuite/pull/698>`_). When calling ``main()`` or creating workers from Python, use an
+``if __name__ == "__main__":`` guard, as in the script.
 
 
 Training (GPU)
@@ -126,7 +146,7 @@ This is a vectorised mjlab env, not a Gymnasium env: observations, rewards and a
 row per env, and finished envs reset themselves.
 
 Pass an ``EnvConfig`` to override the episode length, the control step or the muscle-command features
-(noise, fatigue, ...) for either backend; see ``docs/wiki/cross-backend-contract.md``.
+(noise, fatigue, ...) for either backend; see ``docs/source/developer/cross-backend-contract.md``.
 
 Walk-through: ``tutorials/2.2_Train_MjLab_Policy.ipynb``.
 
@@ -165,8 +185,11 @@ means
 * **pose** tasks: the joint errors (target minus current angle) have a norm below the
   task's ``pose_thd`` (rad; e.g. 0.7 for the hand numeral poses);
 * **reach** tasks: every tip site is within the task's reach threshold of its target;
-* **locomotion** (``myoLegWalk``, ``myoLegDirectional*``, terrain walks): upright and
-  the planar COM velocity within 0.5 m/s of the commanded velocity (speed times heading);
+* **locomotion** (``myoLegWalk``, terrain walks, ``myoLegDirectional*``): upright and the
+  planar COM velocity (directional walks: root velocity) within 0.5 m/s of the commanded
+  velocity (speed times heading) on every control step of the last second, so an episode
+  that falls is never a success (``Episode_Metrics/on_target`` logs the share of steps
+  that meet the condition);
 * ``myoLegStandRandom``: the pelvis has reached its (relative) target position.
 
 The training log uses the *sampled* policy (with exploration noise). For muscle tasks

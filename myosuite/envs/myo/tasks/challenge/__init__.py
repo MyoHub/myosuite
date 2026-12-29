@@ -52,7 +52,7 @@ def _reg(env_id, entry_point, max_episode_steps, kwargs):
 _reg(
     env_id="myoChallengeSoccerP1-v0",
     entry_point="myosuite.envs.myo.tasks.challenge.soccer:SoccerEnv",
-    max_episode_steps=2000,
+    max_episode_steps=1000,  # max_time_sec 10 s at 0.01 s per step
     kwargs={
         "model_path": str(_ASSETS_ROOT / "leg_soccer" / "myolegs_soccer.xml"),
         "normalize_act": True,
@@ -65,7 +65,7 @@ _reg(
 _reg(
     env_id="myoChallengeSoccerP2-v0",
     entry_point="myosuite.envs.myo.tasks.challenge.soccer:SoccerEnv",
-    max_episode_steps=2000,
+    max_episode_steps=1000,  # max_time_sec 10 s at 0.01 s per step
     kwargs={
         "model_path": str(_ASSETS_ROOT / "leg_soccer" / "myolegs_soccer.xml"),
         "normalize_act": True,
@@ -375,6 +375,8 @@ _reg(
         "rough_range": (0.05, 0.1),
         "relief_range": (0.1, 0.3),
         "repeller_opponent": True,
+        # Applied capped at 2 m/s (move_opponent), as in the MyoChallenge 2023
+        # evaluation: 75 % of the EVADE episodes chase at 2 m/s.
         "chase_vel_range": (1, 5),
         "random_vel_range": (-2, 2),
         "repeller_vel_range": (0.3, 1),
@@ -531,21 +533,15 @@ _reg(
 )
 
 # Register the two-agent 1v1 myoLeg chase-tag environment.
-try:
-    from myosuite.core.registry import register_task as _register_task
-    from myosuite.envs.myo.tasks.challenge.chase_tag_vs.chase_tag_vs_task_config import (
-        ChaseTagVsFullbodySteeredTaskConfig as _ChaseTagVsFullbodySteeredTaskConfig,
-    )
+from myosuite.core.registry import register_task as _register_task  # noqa: E402
+from myosuite.envs.myo.tasks.challenge.chase_tag_vs.chase_tag_vs_task_config import (  # noqa: E402
+    ChaseTagVsFullbodySteeredTaskConfig as _ChaseTagVsFullbodySteeredTaskConfig,
+)
 
-    _register_task(
-        _ChaseTagVsFullbodySteeredTaskConfig(), env_id="myoChallengeChaseTagFBVs-v0"
-    )
-    del (
-        _register_task,
-        _ChaseTagVsFullbodySteeredTaskConfig,
-    )
-except Exception as _e:  # noqa: BLE001
-    import warnings as _w
-
-    _w.warn(f"Chase-tag VS env not registered: {_e}", stacklevel=1)
-    del _e, _w
+_register_task(
+    _ChaseTagVsFullbodySteeredTaskConfig(), env_id="myoChallengeChaseTagFBVs-v0"
+)
+del (
+    _register_task,
+    _ChaseTagVsFullbodySteeredTaskConfig,
+)

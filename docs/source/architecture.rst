@@ -9,7 +9,7 @@ A task has two matched halves under one ``env_id``:
   Parallel training on MuJoCo Warp.
 
 They share observation order, action mapping, and ``ctrl_dt``
-(see :doc:`backend_parity` and ``docs/wiki/cross-backend-contract.md``).
+(see :doc:`backend_parity` and ``docs/source/developer/cross-backend-contract.md``).
 
 An MJX (JAX) backend also exists. It is experimental — do not start new work
 on it.
@@ -58,7 +58,7 @@ Pure functions in ``myosuite/terms/``:
 * ``base_action.py``, ``base_event.py``, ``base_termination.py``
 
 Use ``accessor.array_module()``; do not hard-code numpy / jax / torch in shared
-terms. See ``docs/wiki/writing-term-functions.md``.
+terms. See ``docs/source/developer/writing-term-functions.md``.
 
 
 ModelBuilder
@@ -67,4 +67,4 @@ ModelBuilder
 ``myosuite.core.model_builder.ModelBuilder`` composes MJCF. Prefer named
 recipes in ``myosuite.core.model_recipes``. For official challenge evals, use
 ``make_env`` — recipes do not fully reproduce every challenge XML.
-See :doc:`model_builder`.
+See :doc:`experimental/model_builder`.

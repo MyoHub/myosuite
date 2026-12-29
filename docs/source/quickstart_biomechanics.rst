@@ -31,7 +31,7 @@ Installation
 
    pip install -U myosuite
    # or with uv:
-   uv sync -p 3.10
+   uv sync -p 3.11
 
 See :doc:`install` for a from-source install and Python version support.
 
@@ -157,27 +157,98 @@ observed acceleration:
 Inverse Kinematics
 -------------------
 
-See ``tutorials/3.2_Inverse_Kinematics.ipynb`` for an IK solver built on top of
-`MINK <https://github.com/kevinzakka/mink>`_:
+``solve_ik`` places sites at target positions and ``wxyz`` orientations on any
+compiled model. It respects joint ranges, keeps equality-coupled joints tied and
+raises ``IKError`` for targets out of reach (``strict=False`` returns the closest
+pose):
 
-.. code-block:: bash
+.. code-block:: python
 
-   pip install -e ".[examples]"   # install mink
-   python tutorials/files/3.2/inverse_kinematics.py
+   from myosuite.physics.inverse_kinematics import solve_ik
+
+   qpos = solve_ik(model, {"S_grasp": [0.2, 0.1, 0.4]})
+   qpos = solve_ik(model, {"S_grasp": (target_pos, target_quat)}, joints=["elbow_flexion"])
+
+``retarget`` fits a marker trajectory (a ``.trc`` or ``.c3d`` file, or arrays in
+metres) frame by frame and returns a ``MotionClip`` with the per-frame marker
+error and sole height in ``clip.metadata``:
+
+.. code-block:: python
+
+   from myosuite.core.retargeting import retarget
+
+   clip = retarget(model, "trial.trc", sites={"RHJC": "hip_r"})
+
+See ``tutorials/3.2_Inverse_Kinematics.ipynb`` and
+``tutorials/3.7_Marker_Retargeting.ipynb``. ``solve_ik`` runs on
+`mink <https://github.com/kevinzakka/mink>`_, which the 3.2 viewer script also uses
+directly for realtime differential IK (``python tutorials/files/3.2/inverse_kinematics.py``).
+
+Ball joint limits in landmark fits
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+``LandmarkIK.project`` returns a copy of a pose or a batch of poses. For a limited ball joint, it bounds the shortest rotation angle about the joint's local axis. MuJoCo stores this rotation as a unit quaternion in ``wxyz`` order. Both signs of the quaternion represent the same orientation.
+
+For example, a rotation of 1.6 radians about the unit diagonal has three rotation vector components of about 0.924 radians. It exceeds a cone limit of one radian. Projection preserves the rotation axis and reduces the angle to one radian.
+
+.. code-block:: python
+
+   import mujoco
+   import numpy as np
+   from myosuite.biomechanics.retarget import Landmark, LandmarkIK, LandmarkMap
+
+   model = mujoco.MjModel.from_xml_string("""
+       <mujoco>
+         <compiler angle="radian"/>
+         <worldbody>
+           <body name="arm">
+             <joint type="ball" range="0 1"/>
+             <geom size=".1"/>
+             <site name="tip" pos=".2 0 0"/>
+           </body>
+         </worldbody>
+       </mujoco>
+   """)
+   mapping = LandmarkMap("arm", "1", (Landmark("tip", "arm", "tip"),))
+   ik = LandmarkIK(model, mapping)
+   axis = np.ones(3) / np.sqrt(3)
+   pose = np.r_[np.cos(0.8), np.sin(0.8) * axis]
+   projected = ik.project(np.stack([pose, -pose]))
+   np.testing.assert_allclose(projected[0], -projected[1])
+   np.testing.assert_allclose(2 * np.arccos(abs(projected[:, 0])), 1.0)
+
+Use ``validate_refit(ik, targets, qpos)`` on the original trajectory to audit the source poses. The ``limit_violations`` count includes each independent joint outside its range once per frame. The two poses above contribute two violations before projection and zero afterwards. The report lists dependent joint violations separately. Check landmark errors again after projection because the end effector can move.
+
+
+Retargeting Body Captures
+-------------------------
+
+Beyond optical marker files, :mod:`myosuite.biomechanics` maps AMASS / SMPL+H body-mesh
+motions onto ``myofullbody``: :mod:`myosuite.biomechanics.smplh`
+(``SMPLH``, ``load_amass``) and :mod:`myosuite.biomechanics.retarget_smplh`.
 
 
 Replaying OpenSim Motion Files
--------------------------------
+------------------------------
 
-MyoSuite can play back ``*.mot`` files exported from OpenSim.
-See ``tutorials/3.5_Playback_Mot_File.ipynb`` for the full workflow.
+MyoSuite can play back ``*.mot`` and ``*.sto`` files exported from OpenSim.
+See ``tutorials/3.5_Playback_Mot_File.ipynb`` for the full workflow:
 
-The high-level steps are:
+.. code-block:: python
 
-1. Load the motion file (column headers map to joint names).
+   from myosuite.biomechanics.opensim_motion import (
+       opensim_motion_to_qpos,
+       read_opensim_motion,
+   )
+
+   mapped = opensim_motion_to_qpos(model, read_opensim_motion("walk_ik.mot"))
+
+The high-level playback steps are:
+
+1. Load the motion file; its coordinate columns map to joints of the same name.
 2. Iterate over frames, setting ``data.qpos`` to the corresponding angles.
 3. Call ``mujoco.mj_forward(model, data)`` to update all derived quantities.
-4. Extract whatever quantities you need (muscle forces, contact forces, etc.).
+4. Extract muscle forces or contact forces, or run inverse dynamics / static optimization.
 
 
 Body Centre of Mass and Ground Reaction Forces
@@ -270,8 +341,59 @@ Variant environments model common clinical conditions:
 
 Each variant is the base env registered with the matching wrapper, so the same conditions (and motor
 noise) can be applied to any other env, with your own parameters, through ``EnvConfig(env_id, features=...)``;
-see :doc:`quickstart_neuroscience` for examples and ``docs/wiki/cross-backend-contract.md`` for which envs
+see :doc:`quickstart_neuroscience` for examples and ``docs/source/developer/cross-backend-contract.md`` for which envs
 take which features.
+
+
+Evaluating Muscle Effort
+------------------------
+
+:mod:`myosuite.biomechanics.effort` measures the effort, co-contraction and saturation of the muscles in a recorded
+rollout. Copy the muscle states after each step:
+
+.. code-block:: python
+
+   import numpy as np
+   from myo_sim.physics import dense_actuator_moment
+
+   from myosuite import make_env
+   from myosuite.biomechanics.effort import (
+       cocontraction_index,
+       muscle_saturation,
+       muscle_saturation_bounds,
+       squared_activation,
+       wasted_torque,
+   )
+
+   env = make_env('myoElbowPose1D6MRandom-v0')
+   env.reset(seed=0)
+   env.action_space.seed(0)
+   model, data = env.unwrapped.model, env.unwrapped.data
+
+   actions, activations, forces, moment_arms = [], [], [], []
+   for _ in range(100):
+       actions.append(env.action_space.sample())
+       env.step(actions[-1])
+       activations.append(data.act.copy())
+       forces.append(data.actuator_force.copy())  # N
+       moment_arms.append(dense_actuator_moment(model, data))  # m, one row per actuator (here all muscles)
+   env.close()
+
+   effort = squared_activation(np.array(activations))  # mean over time of the summed squares
+   cci = cocontraction_index(np.array(moment_arms), np.array(forces))  # antagonist share per DoF
+   wasted = wasted_torque(np.array(moment_arms), np.array(forces))  # cancelled torque per step (N·m)
+   bounds = muscle_saturation_bounds(sigmoid=True, clip=(-1.0, 1.0))  # the env's map from action to excitation
+   saturation = muscle_saturation(np.array(actions), bounds)  # share of saturated commands
+
+A command is saturated if its excitation is within 0.05 of 0 or 1, or if the env clips the action. This env clips actions
+to [-1, 1] and maps them to excitations with a sigmoid. Without ``bounds``, ``muscle_saturation`` reads its input as
+excitations between 0 and 1. Use it that way for the leg walks such as ``myoLegWalk-v0``, whose actions are the
+excitations.
+
+MyoSuite has no metabolic rate model. `Discussion 1032 <https://github.com/MyoHub/myosuite/discussions/1032>`__ lists the
+muscle states that such a model needs.
+
+See :doc:`api/biomechanics` for the full API reference across all modules.
 
 
 Next Steps

@@ -14,6 +14,7 @@ at a time; open-loop rollouts diverge (float32 Warp vs float64 MuJoCo).
 
 from __future__ import annotations
 
+import importlib.metadata
 import gymnasium as gym
 import numpy as np
 import pytest
@@ -61,14 +62,38 @@ _STEP_ATOL = {
     "opponent_relative": 2e-2,
     "role": 0.0,
 }
+# Before mujoco-warp 3.16, inside-wrapped arm/wrist tendons (e.g. ECRL_tendon on
+# ECRL_torus_wrap, r = 8 mm; google-deepmind/mujoco_warp#1713) can stall in their
+# float32 Newton solve and add up to 2*pi*r (~50 mm) on one 2 ms substep, kicking
+# wrist/forearm/elbow dofs up to 0.032 rad in qpos and 7.64 rad/s in qvel over
+# seeds 0-29 while trunk/leg dofs stay <= 2.4e-3 rad and <= 0.23 rad/s.
+_INSIDE_WRAP_FIXED_IN = (3, 16)
+_ARM_JOINT_PREFIXES = (
+    "sternoclavicular",
+    "unrotscap",
+    "acromioclavicular",
+    "unrothum",
+    "elv_angle",
+    "shoulder",
+    "elbow_flexion",
+    "pro_sup",
+    "deviation",
+    "flexion",
+)
+_WARP_INSIDE_WRAP_ARM_ATOL = {"qpos_local": 5e-2, "qvel_local": 10.0}
 _STEP_MEDIAN_ATOL = 1e-3  # a block that is merely bounded (e.g. zeros) fails this
 # Blocks whose median float32/solver noise exceeds the default. Orientation stays near 1e-4,
 # with rare single-step spikes on any body: up to 0.0105 on the MuscleMimic body and 0.0071
 # on myofullbody over seeds 2-6, with matching contact sets. qvel_local spikes at one
 # contact-rich step of seed 2 with mujoco / mujoco-warp 3.11: 6e-4 on Windows, 1.5e-3 and
 # 1.6e-3 on some Linux runners (the same tree passes on others). Dropped joint velocities
-# still give a 4e-2 median.
-_STEP_MEDIAN_ATOL_BY_KEY = {"orientation": 1e-2, "qvel_local": 5e-3}
+# still give a 4e-2 median. root_vel_body has length 2, so its median is the mean of its two
+# components (up to 7.0e-3 over seeds 0-29 vs _STEP_ATOL 2e-2).
+_STEP_MEDIAN_ATOL_BY_KEY = {
+    "orientation": 1e-2,
+    "qvel_local": 5e-3,
+    "root_vel_body": 1e-2,
+}
 _STEP_REW_ATOL = 1e-3
 # Same state, no physics: term functions must agree to float32 precision.
 _TERM_ATOL = 1e-5
@@ -115,6 +140,7 @@ def _sync(cpu, mj: ManagerBasedRlEnv, prev_distance: float | None = None) -> Non
     opponent, cpu_opponent = _opponent(mj), cpu.opponent
     opponent.pose[0] = _t(cpu_opponent.get_opponent_pose())
     opponent.vel[0] = _t(cpu_opponent.opponent_vel)
+    opponent.xy_vel[0] = _t(cpu._opponent_xy_vel)
     opponent.policy[0] = _POLICY_IDS[cpu_opponent.opponent_policy]
     opponent.noise[0] = _t(cpu_opponent.noise_process.buffer)
     opponent.noise_idx[0] = cpu_opponent.noise_process.idx
@@ -129,14 +155,45 @@ def _cpu_obs(cpu) -> np.ndarray:
     return cpu._obs_dict_to_vec(cpu._get_obs_dict(cpu._accessor)).astype(np.float32)
 
 
+def _has_old_warp_inside_wrap() -> bool:
+    try:
+        ver = importlib.metadata.version("mujoco-warp").split(".")[:2]
+        return (int(ver[0]), int(ver[1])) < _INSIDE_WRAP_FIXED_IN
+    except (importlib.metadata.PackageNotFoundError, ValueError):
+        return False
+
+
+def _arm_local_dof_mask(model) -> np.ndarray:
+    names = [
+        next(
+            model.joint(j).name
+            for j in range(model.njnt)
+            if model.jnt_qposadr[j] == idx
+        )
+        for idx in range(7, model.nq)
+    ]
+    return np.array([n.startswith(_ARM_JOINT_PREFIXES) for n in names])
+
+
 def _assert_obs_close(cpu, got: np.ndarray, expected: np.ndarray) -> None:
     """Per-block comparison of one-step observations (see ``_STEP_ATOL``)."""
     obs_dict = cpu._get_obs_dict(cpu._accessor)
+    arm_mask = _arm_local_dof_mask(cpu.model) if _has_old_warp_inside_wrap() else None
     start = 0
     for key in CHASETAG_OBS_KEYS:
         size = np.atleast_1d(obs_dict[key]).size
         diff = np.abs(got[start : start + size] - expected[start : start + size])
-        assert diff.max() <= _STEP_ATOL[key], (key, diff.max())
+        if arm_mask is not None and key in _WARP_INSIDE_WRAP_ARM_ATOL:
+            assert diff[~arm_mask].max() <= _STEP_ATOL[key], (
+                key,
+                diff[~arm_mask].max(),
+            )
+            assert diff[arm_mask].max() <= _WARP_INSIDE_WRAP_ARM_ATOL[key], (
+                key,
+                diff[arm_mask].max(),
+            )
+        else:
+            assert diff.max() <= _STEP_ATOL[key], (key, diff.max())
         median_atol = _STEP_MEDIAN_ATOL_BY_KEY.get(key, _STEP_MEDIAN_ATOL)
         assert np.median(diff) <= median_atol, (key, np.median(diff))
         start += size
@@ -164,12 +221,9 @@ def test_spaces_timing_physics_and_reward_terms_match(pair) -> None:
     assert cpu.dt == pytest.approx(mj.step_dt) == pytest.approx(0.01)
     assert cpu_env.spec.max_episode_steps == mj.max_episode_length == 1000
     assert cpu_env.spec.max_episode_steps * cpu.dt == pytest.approx(10.0)
-    # CHASE also loses past maxTime; the float64 time after the last step is
-    # within rounding of it, so the horizon is a truncation on both.
-    time = 0.0
-    for _ in range(cpu_env.spec.max_episode_steps * cpu.frame_skip):
-        time += cpu.model.opt.timestep
-    assert time == pytest.approx(cpu.maxTime, abs=1e-10)
+    # CHASE also loses one control step past maxTime, so the horizon is a
+    # truncation on both.
+    assert cpu._horizon_steps() == cpu_env.spec.max_episode_steps
 
     assert cfg.sim.mujoco == mujoco_cfg_from_model(cpu.model)
     for field in (
@@ -207,16 +261,16 @@ def test_spaces_timing_physics_and_reward_terms_match(pair) -> None:
 
 
 def test_reset_matches_cpu_reset(pair) -> None:
-    """Keyframe reset (body-frame root angular velocity) and the opponent spawn."""
+    """Keyframe reset on the joint couplings (body-frame root angular velocity)
+    and the opponent spawn."""
     cpu_env, mj = pair
     cpu = cpu_env.unwrapped
+    cpu_env.reset(seed=0)
     mj.reset()
-    np.testing.assert_allclose(
-        mj.sim.data.qpos[0].numpy(), cpu.model.key_qpos[0], atol=1e-6
-    )
-    np.testing.assert_allclose(
-        mj.sim.data.qvel[0].numpy(), cpu.model.key_qvel[0], atol=1e-6
-    )
+    # Keyframe 0 is 4.2e-4 (qpos) and 0.054 (qvel) off the knee couplings.
+    assert np.abs(cpu.data.qvel - cpu.model.key_qvel[0]).max() > 1e-2
+    np.testing.assert_allclose(mj.sim.data.qpos[0].numpy(), cpu.data.qpos, atol=1e-6)
+    np.testing.assert_allclose(mj.sim.data.qvel[0].numpy(), cpu.data.qvel, atol=1e-6)
     assert not mj.sim.data.act.any()
 
     opponent = _opponent(mj)
@@ -348,6 +402,31 @@ def test_horizon_is_a_truncation_on_both(pair) -> None:
     assert not cpu_term and not bool(mj_term[0])
     assert not cpu_info["lose"]
     np.testing.assert_allclose(float(mj_rew[0]), cpu_rew, atol=_STEP_REW_ATOL)
+
+
+def test_opponent_relative_velocity_is_the_opponent_motion(pair) -> None:
+    """``rel_vel + agent velocity`` is the opponent's displacement over the step."""
+    cpu_env, mj = pair
+    cpu = cpu_env.unwrapped
+    obs_dict = cpu._get_obs_dict(cpu._accessor)
+    index = CHASETAG_OBS_KEYS.index("opponent_relative")
+    start = sum(np.atleast_1d(obs_dict[k]).size for k in CHASETAG_OBS_KEYS[:index])
+    mj.reset()
+    opponent = _opponent(mj)
+    opponent.policy[:] = 2  # random: the opponent moves and turns
+    opponent.pose[:, :2] = 3.0  # clear of the agent and of the arena walls
+    zero = torch.zeros(2, mj.action_manager.total_action_dim)
+    for _ in range(5):
+        before = opponent.pose[:, :2].clone()
+        obs, _, terminated, truncated, _ = mj.step(zero)
+        assert not (terminated.any() or truncated.any())
+        rel_vel = obs[GROUP][:, start + 3 : start + 6]
+        agent_vel = mj.sim.data.qvel[:, :3]
+        moved = torch.cat([opponent.pose[:, :2] - before, torch.zeros(2, 1)], dim=1)
+        torch.testing.assert_close(
+            rel_vel + agent_vel, moved / mj.step_dt, atol=1e-3, rtol=0
+        )
+    assert opponent.xy_vel.abs().max() > 0.1
 
 
 def test_distance_delta_restarts_each_episode(pair) -> None:

@@ -18,12 +18,11 @@ Finger joint/muscle name lists are shared with
 
 from __future__ import annotations
 
-from collections.abc import Callable
-
-from pathlib import Path
 import tempfile
 import warnings
 import xml.etree.ElementTree as ET
+from collections.abc import Callable
+from pathlib import Path
 
 import mujoco
 from ml_collections import config_dict
@@ -32,7 +31,8 @@ from myosuite.core.model_builder import cached_spec
 from myosuite.integrations.musclemimic.bimanual_model import (
     FINGER_JOINT_TOKENS,
     FINGER_MUSCLE_TOKENS,
-    _translate_finger_token,
+    _finger_tokens_to_remove,
+    _resolve_musclemimic_xml,
 )
 from myosuite.integrations.musclemimic.model_versions import (
     apply_models_version,
@@ -100,20 +100,9 @@ def resolve_mimic_fullbody_xml(config: config_dict.ConfigDict) -> str:
         ImportError: If the default asset is requested but
             ``musclemimic_models`` is not installed.
     """
-    mp = getattr(config, "model_path", None)
-    if mp is not None:
-        return mp.as_posix() if hasattr(mp, "as_posix") else str(mp)
-    try:
-        from musclemimic_models import get_xml_path
-    except ImportError as err:
-        raise ImportError(
-            "MyoFullBody parity requires the same MJCF as "
-            "https://github.com/amathislab/musclemimic (package "
-            "`musclemimic_models`). Install with: pip install "
-            "'musclemimic_models==1.0.6' or pip install "
-            "'myosuite[musclemimic]'."
-        ) from err
-    return get_xml_path("myofullbody").as_posix()
+    return _resolve_musclemimic_xml(
+        config, "myofullbody", "MyoFullBody parity requires the same MJCF as"
+    )
 
 
 def _prepare_scene_xml_keep_only_floor(scene_xml: Path) -> Path:
@@ -218,15 +207,29 @@ def _prepare_scene_xml_keep_only_floor(scene_xml: Path) -> Path:
             if use_myosuite_floor_texture:
                 child.set("material", "matfloor")
 
-    with tempfile.NamedTemporaryFile(
-        "w",
-        dir=scene_xml.parent,
-        suffix=".xml",
-        delete=False,
-        encoding="utf-8",
-    ) as tmp:
-        tmp.write(ET.tostring(root, encoding="unicode"))
-        return Path(tmp.name)
+    scene_payload = ET.tostring(root, encoding="unicode")
+    try:
+        with tempfile.NamedTemporaryFile(
+            "w",
+            dir=scene_xml.parent,
+            suffix=".xml",
+            delete=False,
+            encoding="utf-8",
+        ) as tmp:
+            tmp.write(scene_payload)
+            return Path(tmp.name)
+    except OSError:
+        from myosuite.utils.asset_path_resolver import _anchor_to_model_dir
+
+        _anchor_to_model_dir(root, scene_xml.parent)
+        with tempfile.NamedTemporaryFile(
+            "w",
+            suffix=".xml",
+            delete=False,
+            encoding="utf-8",
+        ) as tmp:
+            tmp.write(ET.tostring(root, encoding="unicode"))
+            return Path(tmp.name)
 
 
 def _load_spec_with_floor_only_upstream_scene(xml_path: str) -> mujoco.MjSpec:
@@ -257,15 +260,28 @@ def _load_spec_with_floor_only_upstream_scene(xml_path: str) -> mujoco.MjSpec:
         if not include_rewritten:
             return mujoco.MjSpec.from_file(src.as_posix())
 
-        with tempfile.NamedTemporaryFile(
-            "w",
-            dir=src.parent,
-            suffix=".xml",
-            delete=False,
-            encoding="utf-8",
-        ) as tmp:
-            temp_model_path = Path(tmp.name)
-            tmp.write(ET.tostring(model_root, encoding="unicode"))
+        try:
+            with tempfile.NamedTemporaryFile(
+                "w",
+                dir=src.parent,
+                suffix=".xml",
+                delete=False,
+                encoding="utf-8",
+            ) as tmp:
+                temp_model_path = Path(tmp.name)
+                tmp.write(ET.tostring(model_root, encoding="unicode"))
+        except OSError:
+            from myosuite.utils.asset_path_resolver import _anchor_to_model_dir
+
+            _anchor_to_model_dir(model_root, src.parent)
+            with tempfile.NamedTemporaryFile(
+                "w",
+                suffix=".xml",
+                delete=False,
+                encoding="utf-8",
+            ) as tmp:
+                temp_model_path = Path(tmp.name)
+                tmp.write(ET.tostring(model_root, encoding="unicode"))
         return mujoco.MjSpec.from_file(temp_model_path.as_posix())
     finally:
         if temp_model_path is not None and temp_model_path.exists():
@@ -441,21 +457,7 @@ def _build_native_mimic_fullbody_spec(
     import myo_sim
 
     spec = myo_sim.load_spec(str(config.get("model_name", NATIVE_FULLBODY_MODEL)))
-    if config.disable_fingers:
-        # From the spec: compiling here would leave its sizes stale after the deletions,
-        # and MjSpec.attach checks keyframes against those.
-        joint_pool = frozenset(joint.name for joint in spec.joints)
-        actuator_pool = frozenset(actuator.name for actuator in spec.actuators)
-        joint_tokens = tuple(
-            _translate_finger_token(t, joint_pool) for t in FINGER_JOINT_TOKENS
-        )
-        muscle_tokens = tuple(
-            _translate_finger_token(t, actuator_pool) for t in FINGER_MUSCLE_TOKENS
-        )
-    else:
-        joint_tokens = FINGER_JOINT_TOKENS
-        muscle_tokens = FINGER_MUSCLE_TOKENS
-
+    joint_tokens, muscle_tokens = _finger_tokens_to_remove(spec, config.disable_fingers)
     return _apply_mimic_fullbody_spec_changes(
         spec, bool(config.disable_fingers), joint_tokens, muscle_tokens
     )

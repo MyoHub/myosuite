@@ -12,6 +12,7 @@ and the other backends.
 """
 
 import math
+from typing import Any
 
 import torch
 
@@ -136,11 +137,13 @@ def mat2euler(mat: torch.Tensor) -> torch.Tensor:
 
 
 def quat2mat(quat: torch.Tensor) -> torch.Tensor:
-    """Unit quaternion → rotation matrix."""
+    """Quaternion → rotation matrix (identity for a near-zero quaternion)."""
     quat = quat.to(torch.float32)
     w, x, y, z = quat[..., 0], quat[..., 1], quat[..., 2], quat[..., 3]
     Nq = torch.sum(quat * quat, dim=-1)
-    s = 2.0 / Nq
+    # Mask the denominator before division so fallback rows have finite gradients.
+    valid = Nq > _EPS
+    s = 2.0 / torch.where(valid, Nq, torch.ones_like(Nq))
     X, Y, Z = x * s, y * s, z * s
     wX, wY, wZ = w * X, w * Y, w * Z
     xX, xY, xZ = x * X, x * Y, x * Z
@@ -158,9 +161,23 @@ def quat2mat(quat: torch.Tensor) -> torch.Tensor:
     mat[..., 2, 2] = 1.0 - (xX + yY)
 
     eye = torch.eye(3, dtype=torch.float32, device=quat.device)
-    return torch.where(
-        (Nq > _EPS)[..., None, None].expand_as(mat), mat, eye.expand_as(mat)
-    )
+    return torch.where(valid[..., None, None].expand_as(mat), mat, eye.expand_as(mat))
+
+
+def frame_xmat(data: Any, kind: str, ids: Any = slice(None)) -> torch.Tensor:
+    """World rotation matrices of sites or geoms, ``(N, n, 3, 3)``, from mjlab's batched data.
+
+    MuJoCo Warp 4.1 replaced ``site_xmat`` and ``geom_xmat`` by quaternions. The matrix branch can go once
+    the ``mjlab`` extra requires that version.
+
+    Args:
+        data: mjlab / MuJoCo Warp data with torch fields.
+        kind: ``"site"`` or ``"geom"``.
+        ids: Site or geom ids (default: all).
+    """
+    if hasattr(data, f"{kind}_xmat"):
+        return getattr(data, f"{kind}_xmat")[:, ids]
+    return quat2mat(getattr(data, f"{kind}_xquat")[:, ids])
 
 
 def mat2quat(mat: torch.Tensor) -> torch.Tensor:

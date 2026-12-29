@@ -29,6 +29,8 @@ MyoSuite and the MuscleMimic integration
 * Caggiano, V. et al. (2023). MyoChallenge 2022: Learning contact-rich manipulation using a
   musculoskeletal hand. *Proceedings of the NeurIPS 2022 Competitions Track*, PMLR 220, 233-250.
   https://proceedings.mlr.press/v220/caggiano23a.html
+* Wang, C. et al. (2026). MyoChallenge 2025: A New Benchmark for Human Athletic Intelligence.
+  arXiv:2605.15650. https://arxiv.org/abs/2605.15650
 * Li, C., Wang, C., Ziliotto, B., Simos, M., Kovecses, J., Durandau, G., Mathis, A. (2026). Towards
   Embodied AI with MuscleMimic: Unlocking full-body musculoskeletal motor learning at scale.
   arXiv:2603.25544. https://arxiv.org/abs/2603.25544
@@ -168,3 +170,5 @@ Reinforcement learning and numerics
   707-710. (colored exploration noise)
 * Buss, S.R. (2004). Introduction to inverse kinematics with Jacobian transpose, pseudoinverse and
   damped least squares methods. Technical note (``myosuite.biomechanics.inverse_kinematics``).
+* Zakka, K. (2026). Mink: Python inverse kinematics based on MuJoCo (version 1.4.0).
+  https://github.com/kevinzakka/mink (``myosuite.physics.inverse_kinematics.solve_ik``).

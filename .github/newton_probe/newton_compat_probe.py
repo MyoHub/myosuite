@@ -82,6 +82,7 @@ _PACKAGES = (
     "newton",
     "warp-lang",
     "mujoco",
+    "mujoco-core",
     "mujoco-warp",
     "musclemimic-models",
     "myosuite",

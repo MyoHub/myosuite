@@ -1,0 +1,39 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "myosuite-sac"
+version = "0.1.0"
+description = "Canonical high-throughput distributional Soft Actor-Critic (SAC) trainer for MyoSuite"
+readme = "README.md"
+requires-python = ">=3.10"
+license = { file = "LICENSE" }
+# myosuite-training is not on PyPI yet: install training/common first (see README).
+# require_myosuite_apis() checks the MyoSuite APIs it needs before a run starts.
+dependencies = [
+    "myosuite",
+    "myosuite-training[torch]>=0.1,<0.2",
+    "numpy",
+    "torch",
+    "tyro",
+]
+
+[project.optional-dependencies]
+mjlab = ["myosuite-training[mjlab]>=0.1,<0.2"]
+rl = ["myosuite-training[rl]>=0.1,<0.2"]
+onnx = ["myosuite-training[onnx]>=0.1,<0.2"]
+test = [
+    "pytest",
+    "tomli>=2.0; python_version < '3.11'",
+]
+
+[project.scripts]
+myosuite-sac = "myosuite_sac.train:cli"
+
+[tool.setuptools.packages.find]
+include = ["myosuite_sac*"]
+
+# uv resolves the shared package from this checkout; pip uses the installed one.
+[tool.uv.sources]
+myosuite-training = { path = "../common", editable = true }

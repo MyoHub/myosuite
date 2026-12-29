@@ -59,7 +59,8 @@ from supermimic.heads import (
 from supermimic.mirror import Mirror
 from supermimic.task import TaskView
 from myosuite.envs.myo.backends.mjlab.tasks.mdp import SYNC_TERM
-from myosuite.envs.myo.tasks.mimic.tracking.models import model_version
+from myosuite.envs.myo.tasks.mimic.tracking.models import compiled_body, model_version
+from myosuite.utils.deployment_manifest import model_identity
 
 
 class AnalyticObsGroup:
@@ -254,9 +255,9 @@ class SuperMimicRunner:
             fn is _goal and h == 0 for fn, _, h, _ in self.obs_goal.terms
         ), "hoist_goal: the goal group must depend on the reference frame only"
         self.hist = max(h for _, _, h, _ in self.obs_policy.terms)
-        assert all(
-            h in (0, self.hist) for _, _, h, _ in self.obs_policy.terms
-        ), "mixed history lengths"
+        assert all(h in (0, self.hist) for _, _, h, _ in self.obs_policy.terms), (
+            "mixed history lengths"
+        )
         rm, scale = (
             u.reward_manager,
             (u.step_dt if u.reward_manager._scale_by_dt else 1.0),
@@ -363,9 +364,9 @@ class SuperMimicRunner:
             self.critic_targ.norm = (
                 self.critic.norm
             )  # one input normalizer, updated with the online critic
-        assert (
-            not c.no_sync or c.fused_adam
-        ), "no_sync gates the policy step on the device: needs fused_adam"
+        assert not c.no_sync or c.fused_adam, (
+            "no_sync gates the policy step on the device: needs fused_adam"
+        )
         graph = c.cuda_graph
         assert not graph or (
             c.no_sync
@@ -757,9 +758,9 @@ class SuperMimicRunner:
             self.buffer.use_device_ptr()
             self.collector = Collector(self, overlap=c.overlap_collect)
         if c.overlap_collect:
-            assert (
-                c.collect_graph and c.cuda_graph
-            ), "overlap_collect overlaps the collection graph with the update graphs"
+            assert c.collect_graph and c.cuda_graph, (
+                "overlap_collect overlaps the collection graph with the update graphs"
+            )
             self.buffer.use_sample_snapshot(
                 reserve=math.ceil(1.0 / c.utd)
             )  # the most steps one iteration collects
@@ -928,9 +929,9 @@ class SuperMimicRunner:
     def learn(self, num_learning_iterations: int, init_at_random_ep_len: bool = False):
         del init_at_random_ep_len  # episodes already start at sampled reference frames
         c, u = self.cfg, self.uenv
-        assert (
-            not u.cfg.auto_reset
-        ), "SuperMimic records terminal states: the training env needs auto_reset=False"
+        assert not u.cfg.auto_reset, (
+            "SuperMimic records terminal states: the training env needs auto_reset=False"
+        )
         self.init_collection()
         logger = self._make_logger()
         stats = {k: [] for k in STATS}
@@ -943,13 +944,17 @@ class SuperMimicRunner:
                 self.buffer.use_device_ptr()
             wm_update, policy_update = self.make_graphs()
         else:
-            assert not c.overlap_wm, "overlap_wm overlaps the world-model and policy update graphs: needs cuda_graph"
+            assert not c.overlap_wm, (
+                "overlap_wm overlaps the world-model and policy update graphs: needs cuda_graph"
+            )
             self.graphs = None
             wm_update, policy_update = self.wm_update, self.policy_update
         if c.gc_freeze:
             gc.collect()
             gc.freeze()
-        t_start, t_log, step_acc = time.time() - self.wall_offset, time.time(), 0.0
+        t_log = time.monotonic()
+        t_start = t_log - self.wall_offset
+        step_acc = 0.0
         agg = {
             "wm": [],
             "wm8": [],
@@ -978,9 +983,10 @@ class SuperMimicRunner:
             self.it = it + 1
             if self.it % c.log_interval == 0:
                 mean = lambda x: _nanmean([float(v) for v in x])  # noqa: E731  (collect_graph: NaN = no episode ended)
-                ips = c.log_interval / (time.time() - t_log)
-                t_log = time.time()
-                wall_h = (time.time() - t_start) / 3600
+                now = time.monotonic()
+                ips = c.log_interval / (now - t_log)
+                t_log = now
+                wall_h = (now - t_start) / 3600
                 term_frac = float(
                     sum(float(v) for v in stats["term"])
                     / max(sum(float(v) for v in stats["done"]), 1)
@@ -1029,7 +1035,8 @@ class SuperMimicRunner:
                       f"ep_len {row['ep_len']:.1f} ep_ret {row['ep_ret_norm']:.3f} term {term_frac:.2f} | {ips:.2f} it/s {row['gpu_mem_gb']:.1f} GB", flush=True)  # fmt: skip
                 stats = {k: [] for k in stats}
                 agg = {k: [] for k in agg}
-            stop = c.max_hours > 0 and time.time() - t_start >= c.max_hours * 3600
+            elapsed = time.monotonic() - t_start
+            stop = c.max_hours > 0 and elapsed >= c.max_hours * 3600
             if self.log_dir and (
                 self.it % c.save_interval == 0
                 or it + 1 == start_it + num_learning_iterations
@@ -1037,10 +1044,10 @@ class SuperMimicRunner:
             ):
                 if self.collector is not None:
                     self.collector.push_norms()  # overlap: the latest statistics into the saved networks
-                self.wall_offset = time.time() - t_start
+                self.wall_offset = elapsed
                 self.save(os.path.join(self.log_dir, f"model_{self.it:06d}.pt"))
             if stop:
-                print(f"max_hours: {(time.time() - t_start) / 3600:.3f} h of training reached at it {self.it} "
+                print(f"max_hours: {elapsed / 3600:.3f} h of training reached at it {self.it} "
                       f"(budget {c.max_hours} h): stopping", flush=True)  # fmt: skip
                 break
 
@@ -1066,7 +1073,7 @@ class SuperMimicRunner:
         map_location=None,
     ):
         ck = torch.load(
-            path, map_location=map_location or self.device, weights_only=False
+            path, map_location=map_location or self.device, weights_only=True
         )
         # the policy's action map (identity; checkpoints from before action maps have none): another map would need
         # another policy head, so a mismatch is an error rather than a silent reinterpretation of the outputs
@@ -1143,13 +1150,15 @@ class SuperMimicRunner:
 
     def task_contract(self) -> dict:
         """What the policy's inputs and outputs mean: every observation group's terms in order with their widths, the
-        actuators in action order, the model and its version, and the timing. Stored in checkpoints, checked on load."""
+        actuators in action order, the model, its version and physical digest, and the timing. Stored in checkpoints,
+        checked on load; the digest only lets a changed myo_sim version through when the compiled body is identical."""
         om = self.uenv.observation_manager
         obs = {g: [[n, list(d)] for n, d in zip(om._group_obs_term_names[g], om._group_obs_term_dim[g], strict=True)]
                for g in om._group_obs_term_names}  # fmt: skip
         model = self.cmd.cfg.model
         return {"obs": obs, "actuators": list(self.cmd.info.muscle_names), "model": model,
-                "model_version": model_version(model), "step_dt": round(float(self.uenv.step_dt), 9),
+                "model_version": model_version(model),
+                "model_physical_sha256": model_identity(compiled_body(model))["physical_sha256"], "step_dt": round(float(self.uenv.step_dt), 9),
                 "stride": self.cmd.stride, "lookahead": self.cmd.lookahead}  # fmt: skip
 
     def _check_contract(self, ck: dict) -> None:
@@ -1167,10 +1176,18 @@ class SuperMimicRunner:
                 if v != mine_dims[k]
             ]
         else:
+            same_body = (
+                saved.get("model_physical_sha256") == mine["model_physical_sha256"]
+            )
+            skip = (
+                {"model_physical_sha256", "model_version"}
+                if same_body
+                else {"model_physical_sha256"}
+            )
             diff = [
                 f"{k}: checkpoint {saved.get(k)!r} != env {mine[k]!r}"
                 for k in mine
-                if saved.get(k) != mine[k]
+                if k not in skip and saved.get(k) != mine[k]
             ]
         if diff and not self.cfg.accept_contract_mismatch:
             raise ValueError(

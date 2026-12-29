@@ -117,14 +117,25 @@ def test_unknown_merged_joint_name_is_not_guessed() -> None:
         probe._joint_mapping(reference, model, solver)
 
 
-def test_free_and_ball_joint_positions_are_mapped_as_blocks() -> None:
+@pytest.mark.parametrize("labelled", [False, True], ids=["unlabelled", "axis-labels"])
+def test_free_and_ball_joint_positions_are_mapped_as_blocks(labelled: bool) -> None:
     xml = """<mujoco><worldbody><body><freejoint name="root-joint"/>
       <geom type="sphere" size="0.1"/><body pos="0 0 1">
         <joint name="ball-joint" type="ball"/><geom type="sphere" size="0.1"/>
       </body></body></worldbody></mujoco>"""
     reference = mujoco.MjModel.from_xml_string(xml)
     model = SimpleNamespace(
-        mujoco=SimpleNamespace(joint_dof_label=[""] * 9),
+        mujoco=SimpleNamespace(
+            joint_dof_label=[
+                f"prefix/{joint}:{axis}" if labelled else ""
+                for joint, axes in (
+                    ("root-joint", ("transX", "transY", "transZ")),
+                    ("root-joint", ("rotX", "rotY", "rotZ")),
+                    ("ball-joint", ("rotX", "rotY", "rotZ")),
+                )
+                for axis in axes
+            ]
+        ),
         joint_label=["prefix/root-joint", "prefix/ball-joint"],
         joint_qd_start=_array([0, 6, 9]),
     )
@@ -138,6 +149,14 @@ def test_free_and_ball_joint_positions_are_mapped_as_blocks() -> None:
     assert not dofs
 
 
+def test_public_site_map_replaces_the_private_one() -> None:
+    reference, model, solver = _models()
+    mapping, _ = probe._joint_mapping(reference, model, solver)
+    solver.mjc_site_to_newton_shape = solver.__dict__.pop("_mjc_site_to_newton_shape")
+    identities = probe._identity_mapping(reference, model, solver, mapping)
+    assert identities["site"][0]["source"] == "site-with-hyphen"
+
+
 def test_incomplete_body_mapping_is_rejected() -> None:
     reference, model, solver = _models()
     mapping, _ = probe._joint_mapping(reference, model, solver)
@@ -146,18 +165,27 @@ def test_incomplete_body_mapping_is_rejected() -> None:
         probe._identity_mapping(reference, model, solver, mapping)
 
 
+@pytest.mark.parametrize("multiccd", ["enable", "disable"])
 def test_solver_integrates_like_the_reference(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, multiccd: str
 ) -> None:
     xml = tmp_path / "rk4.xml"
-    xml.write_text('<mujoco><option integrator="RK4"/></mujoco>')
+    xml.write_text(
+        f'<mujoco><option integrator="RK4"><flag multiccd="{multiccd}"/></option></mujoco>'
+    )
     calls: list[dict[str, object]] = []
+    registered: list[object] = []
 
     def solver(model: object, **options: object) -> None:
         calls.append(options)
         raise RuntimeError("stop after the first solver")
 
-    builder = SimpleNamespace(add_mjcf=lambda *_, **__: None, finalize=lambda **_: None)
+    solver.register_custom_attributes = registered.append  # type: ignore[attr-defined]
+    builder = SimpleNamespace(
+        default_shape_cfg=SimpleNamespace(gap=0.1),
+        add_mjcf=lambda *_, **__: None,
+        finalize=lambda **_: None,
+    )
     newton = SimpleNamespace(
         ModelBuilder=lambda: builder, solvers=SimpleNamespace(SolverMuJoCo=solver)
     )
@@ -165,8 +193,13 @@ def test_solver_integrates_like_the_reference(
     monkeypatch.setitem(sys.modules, "warp", SimpleNamespace())
     monkeypatch.setattr(probe, "authored_xml", lambda *_: xml)
     result = probe.run_case("rk4", "cpu", "cpu", 2, 1, tmp_path)
+    assert registered == [builder]
+    assert builder.default_shape_cfg.gap == 0.0
     assert result["integrator"] == "rk4"
+    assert result["enable_multiccd"] is (multiccd == "enable")
     assert [call["integrator"] for call in calls] == ["rk4"]
+    assert [call["enable_multiccd"] for call in calls] == [multiccd == "enable"]
+    assert [call["kinematic_switchable_roots"] for call in calls] == [False]
     assert result["error"]["message"] == "stop after the first solver"
 
 

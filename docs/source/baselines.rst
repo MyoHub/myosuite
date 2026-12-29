@@ -23,6 +23,10 @@ Always set ``--env.scene.num-envs`` explicitly (default is 1 — see
 Default policies
 ^^^^^^^^^^^^^^^^
 
+.. warning::
+
+   The flat and terrain walking policies of 3.1 no longer succeed on 3.2, although their input shapes match: the flat walk (``model_1360.pt``) falls after 161 steps. MyoSuite 3.2 downloads new default policies for the flat, rough, hilly and directional walks. Retrain your own flat and terrain walking policies, and reevaluate directional ones with the new success criterion. See :ref:`env-model-compatibility` for task IDs and dimensions.
+
 Default mjlab (RSL-RL) checkpoints are hosted on `myohub/myosuite-3-baselines <https://huggingface.co/myohub/myosuite-3-baselines>`_
 on Hugging Face, and are downloaded automatically (cached by ``huggingface_hub``) the first time
 they're needed — by the tutorials, and by ``myosuite.utils.checkpoint_utils.find_checkpoint``.

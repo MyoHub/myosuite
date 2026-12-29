@@ -31,14 +31,13 @@ import tempfile
 import warnings
 from pathlib import Path
 
-from ml_collections import config_dict
 import mujoco
+from ml_collections import config_dict
 
 from myosuite.integrations.musclemimic.bimanual_model import (
     BODY2SITES_FOR_MIMIC,
-    FINGER_JOINT_TOKENS,
-    FINGER_MUSCLE_TOKENS,
-    _translate_finger_token,
+    _apply_mimic_solver_options,
+    _finger_tokens_to_remove,
     apply_mimic_bimanual_spec_edits,
     default_mimic_config,
 )
@@ -368,26 +367,7 @@ def build_native_myotorso_bimanual_mimic_spec(
     legs_frame = full_body.add_frame(name="legs_attach")
     spec.attach(legs_spec, prefix="", suffix="", frame=legs_frame)
 
-    if config.disable_fingers:
-        model = spec.compile()
-        joint_pool = frozenset(
-            mujoco.mj_id2name(model, mujoco.mjtObj.mjOBJ_JOINT, i) or ""
-            for i in range(model.njnt)
-        )
-        actuator_pool = frozenset(
-            mujoco.mj_id2name(model, mujoco.mjtObj.mjOBJ_ACTUATOR, i) or ""
-            for i in range(model.nu)
-        )
-        joint_tokens = tuple(
-            _translate_finger_token(t, joint_pool) for t in FINGER_JOINT_TOKENS
-        )
-        muscle_tokens = tuple(
-            _translate_finger_token(t, actuator_pool) for t in FINGER_MUSCLE_TOKENS
-        )
-    else:
-        joint_tokens = FINGER_JOINT_TOKENS
-        muscle_tokens = FINGER_MUSCLE_TOKENS
-
+    joint_tokens, muscle_tokens = _finger_tokens_to_remove(spec, config.disable_fingers)
     apply_mimic_bimanual_spec_edits(
         spec,
         config,
@@ -454,11 +434,8 @@ def compile_myotorso_bimanual_mimic_mjmodel(
         Tuple of compiled model, post-edit spec, and tag string.
     """
     spec, tag = build_myotorso_bimanual_mimic_spec(config)
+    _apply_mimic_solver_options(spec, config)
     mj_model = spec.compile()
-    mj_model.opt.timestep = float(config.sim_dt)
-    mj_model.opt.iterations = int(config.model_iterations)
-    mj_model.opt.ls_iterations = int(config.model_ls_iterations)
-    mj_model.opt.disableflags = int(config.model_disableflags)
     return mj_model, spec, tag
 
 

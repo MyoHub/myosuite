@@ -22,6 +22,22 @@ if TYPE_CHECKING:
     from myosuite.core.protocols import EnvAccessor
 
 
+def _joint_state(
+    values: np.ndarray, addresses: np.ndarray, joint_ids: list[int]
+) -> np.ndarray:
+    if len(joint_ids) == 0:
+        return np.empty(0)
+
+    def stop(j: int) -> int:
+        return values.size if j == len(addresses) - 1 or j == -1 else addresses[j + 1]
+
+    # Adjacent joints occupy one range, even for mixed free and ball joints.
+    first = joint_ids[0]
+    if first >= 0 and all(j == first + i for i, j in enumerate(joint_ids)):
+        return values[addresses[first] : stop(joint_ids[-1])].copy()
+    return np.concatenate([values[addresses[j] : stop(j)] for j in joint_ids])
+
+
 def qpos_for_joints(
     model: mujoco.MjModel,
     data: mujoco.MjData,
@@ -38,20 +54,7 @@ def qpos_for_joints(
         Concatenated joint position values, or an empty array when ``joint_ids``
         is empty.
     """
-    import mujoco  # noqa: PLC0415
-
-    parts: list[np.ndarray] = []
-    for joint_id in joint_ids:
-        address = int(model.jnt_qposadr[joint_id])
-        joint_type = int(model.jnt_type[joint_id])
-        if joint_type == int(mujoco.mjtJoint.mjJNT_FREE):
-            width = 7
-        elif joint_type == int(mujoco.mjtJoint.mjJNT_BALL):
-            width = 4
-        else:
-            width = 1
-        parts.append(data.qpos[address : address + width])
-    return np.concatenate(parts) if parts else np.empty(0)
+    return _joint_state(data.qpos, model.jnt_qposadr, joint_ids)
 
 
 def qvel_for_joints(
@@ -70,20 +73,7 @@ def qvel_for_joints(
         Concatenated joint velocity values, or an empty array when ``joint_ids``
         is empty.
     """
-    import mujoco  # noqa: PLC0415
-
-    parts: list[np.ndarray] = []
-    for joint_id in joint_ids:
-        address = int(model.jnt_dofadr[joint_id])
-        joint_type = int(model.jnt_type[joint_id])
-        if joint_type == int(mujoco.mjtJoint.mjJNT_FREE):
-            width = 6
-        elif joint_type == int(mujoco.mjtJoint.mjJNT_BALL):
-            width = 3
-        else:
-            width = 1
-        parts.append(data.qvel[address : address + width])
-    return np.concatenate(parts) if parts else np.empty(0)
+    return _joint_state(data.qvel, model.jnt_dofadr, joint_ids)
 
 
 def sensor_vel3(data: mujoco.MjData, sensor_adr: int) -> np.ndarray:
@@ -97,6 +87,30 @@ def sensor_vel3(data: mujoco.MjData, sensor_adr: int) -> np.ndarray:
         A copied ``(3,)`` linear-velocity vector.
     """
     return data.sensordata[sensor_adr : sensor_adr + 3].copy()
+
+
+def com_linear_velocity(
+    xp: Any, body_mass: Any, cvel: Any, xipos: Any, root_com: Any
+) -> Any:
+    """Linear velocity of the whole-body centre of mass, in the world frame.
+
+    MuJoCo's ``cvel`` is ``[angular, linear]`` with the linear part taken at the
+    subtree centre of mass of the body's kinematic root, so each body's part is moved
+    to its own centre of mass before the mass-weighted mean. The result equals
+    ``subtree_linvel`` of the world body after ``mj_subtreeVel``.
+
+    Args:
+        xp: Array module (``numpy``, ``torch`` or ``jax.numpy``).
+        body_mass: ``model.body_mass``, shape ``(nbody,)``.
+        cvel: ``data.cvel``, shape ``(..., nbody, 6)``.
+        xipos: ``data.xipos``, shape ``(..., nbody, 3)``.
+        root_com: ``data.subtree_com`` at ``model.body_rootid``, shape ``(..., nbody, 3)``.
+
+    Returns:
+        The velocity, shape ``(..., 3)``.
+    """
+    linear = cvel[..., 3:] + xp.cross(cvel[..., :3], xipos - root_com, axis=-1)
+    return xp.sum(body_mass[..., None] * linear, axis=-2) / xp.sum(body_mass)
 
 
 def normalized_health_pair(
@@ -230,19 +244,28 @@ def health_status_obs(accessor: EnvAccessor, **kwargs: Any) -> Any:
     """Return the current normalized health status as a scalar observation."""
 
     xp = accessor.array_module()
+    qpos = accessor.joint_pos()
+    batch_shape = qpos.shape[:-1]
     health_status = kwargs.get("health_status", 0.5)
     if getattr(xp, "__name__", "") == "torch":
-        value = xp.as_tensor(health_status, dtype=xp.float32)
+        device = getattr(qpos, "device", None)
+        value = xp.as_tensor(health_status, dtype=xp.float32, device=device)
         if value.ndim == 0:
+            if batch_shape:
+                return value.expand(*batch_shape, 1).clone()
             return value.unsqueeze(0)
         if value.ndim == 1:
-            return value.unsqueeze(-1)
+            return value.unsqueeze(-1) if batch_shape else value
         return value
     value = xp.asarray(health_status, dtype=xp.float32)
     if value.ndim == 0:
+        if batch_shape:
+            return xp.broadcast_to(
+                value.reshape((1,) * (len(batch_shape) + 1)), (*batch_shape, 1)
+            )
         return xp.asarray([value], dtype=xp.float32)
     if value.ndim == 1:
-        return value.reshape(-1, 1)
+        return value.reshape(-1, 1) if batch_shape else value
     return value
 
 
@@ -275,7 +298,18 @@ def heading_cmd_obs(
         **kwargs: Unused; for uniform call signature.
 
     Returns:
-        Length-2 array equal to ``heading_dir``.
+        Length-2 array equal to ``heading_dir`` (batched to ``(N, 2)`` when batched).
     """
     xp = accessor.array_module()
-    return xp.asarray(heading_dir, dtype=xp.float32)
+    qpos = accessor.joint_pos()
+    batch_shape = qpos.shape[:-1]
+    if getattr(xp, "__name__", "") == "torch":
+        device = getattr(qpos, "device", None)
+        cmd = xp.as_tensor(heading_dir, dtype=xp.float32, device=device)
+        if cmd.ndim == 1 and batch_shape:
+            return cmd.expand(*batch_shape, cmd.shape[0]).clone()
+        return cmd
+    cmd = xp.asarray(heading_dir, dtype=xp.float32)
+    if cmd.ndim == 1 and batch_shape:
+        return xp.broadcast_to(cmd, (*batch_shape, cmd.shape[0]))
+    return cmd

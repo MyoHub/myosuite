@@ -193,6 +193,10 @@ This musculoskeletal model is comprised of 27 Degree of Freedom, and 63 muscles-
 
 Model specification can be found on our github repo of `myoArm <https://github.com/MyoHub/myo_sim/tree/main/myo_sim/models/arm>`__
 
+.. note::
+
+   ``myoChallengeBimanual-v0`` (with its ``myoSarc`` and ``myoFati`` variants) and the ``ModelBuilder`` fragments ``"arm"`` and ``"shoulder"`` (and with them the recipe ``challenge_relocate``) use an older copy of this arm that is bundled with MyoSuite. In this copy, the lengths of ``BIClong``, ``BICshort``, ``INFSP``, ``SUBSC`` and ``SUP`` jump in some postures while the joints move smoothly. The largest jump of these five muscles within 60 random movements is 83 mm on MuJoCo 3.11 and 27 mm on MuJoCo 4.2. Other movements can give larger jumps. Muscle forces and moment arms change abruptly at these postures. In the same 60 movements of ``myo_sim.load_spec("myoarm_r")`` (``myo-sim`` 0.3.0), ``BICshort``, ``INFSP``, ``SUBSC`` and ``SUP`` did not jump, and ``BIClong`` jumped in fewer movements than in the copy (11 instead of 43 on MuJoCo 3.11). Some elbow wraps of ``myoarm_r`` are misplaced, so check its elbow moment arms (`myo_sim issue 232 <https://github.com/MyoHub/myo_sim/issues/232>`__). Other muscles, for example ``DELT1`` (by up to 107 mm in the copy and 31 mm in ``myoarm_r``), ``LAT3`` and ``TMAJ``, jump in both arms. Check the muscles of your task before you differentiate through their paths (`issue 905 <https://github.com/MyoHub/myosuite/issues/905>`__).
+
 
 .. image:: images/myoArm.png
   :height: 200
@@ -278,7 +282,7 @@ Objective:
     Move elbow to a specified pose.
 
 Variants:
-    - **Easy**: Move to random joint poses using 1 muscle ``ElbowPose1D1MRandom-v0``
+    - **Easy**: Move to a fixed joint pose using 6 muscles ``myoElbowPose1D6MFixed-v0``
     - **Hard**: Move to random joint poses using 6 muscles ``myoElbowPose1D6MRandom-v0``
     - **More**: Random resets, no resets, dense rewards, sparse rewards
 
@@ -460,7 +464,7 @@ Objective:
 
 Variants:
     - **Easy**: Achieve a forward velocity in the y-direction without moving in the x-direction. ``myoLegWalk-v0``
-    - **Hard**: Achieve a forward velocity in the y-direction without moving in the x-direction on uneven terrain. ``myoLeg<Rough|Hilly|Stair>Walk-v0``
+    - **Hard**: Achieve a forward velocity in the y-direction without moving in the x-direction on uneven terrain. ``myoLeg<Rough|Hilly|Stair>TerrainWalk-v0``
 
 .. image:: images/myoLeg_walk.png
   :width: 200

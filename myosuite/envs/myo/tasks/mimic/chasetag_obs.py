@@ -140,9 +140,9 @@ def chasetag_obs(
     """
     blocks = chasetag_obs_blocks(model, data, opponent_pos, opponent_vel, role_onehot)
     obs = np.concatenate(list(blocks.values())).astype(np.float32)
-    assert obs.shape == (
-        CHASETAG_OBS_DIM,
-    ), f"chasetag_obs produced shape {obs.shape}, expected ({CHASETAG_OBS_DIM},)"
+    assert obs.shape == (CHASETAG_OBS_DIM,), (
+        f"chasetag_obs produced shape {obs.shape}, expected ({CHASETAG_OBS_DIM},)"
+    )
     return obs
 
 

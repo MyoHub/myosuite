@@ -86,3 +86,19 @@ def test_wrapper_fatigues_only_the_given_muscles() -> None:
     assert (u.data.ctrl[listed] < plain.unwrapped.data.ctrl[listed]).all()
     env.close()
     plain.close()
+
+
+def test_stage_slows_relaxation_without_fatigue() -> None:
+    """The documented reference for fatigue effects is MF = 0, not the env without the stage."""
+    activation = {}
+    for name, wrap in (("plain", lambda env: env), ("fatigue", FatigueWrapper)):
+        env = wrap(make_env("myoArmReachFixed-v0", normalize_act=False))
+        env.reset(seed=0)
+        nu = env.unwrapped.model.nu
+        for excitation, steps in ((1.0, 12), (0.0, 1)):
+            for _ in range(steps):
+                env.step(np.full(nu, excitation, dtype=np.float32))
+        activation[name] = env.unwrapped.data.act[0]
+        env.close()
+    assert activation["plain"] == pytest.approx(0.45, abs=0.01)
+    assert activation["fatigue"] == pytest.approx(0.63, abs=0.01)

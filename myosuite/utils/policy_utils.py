@@ -7,7 +7,9 @@
 
 from __future__ import annotations
 
+import tempfile
 import time as timer
+from collections.abc import Callable
 from pathlib import Path
 from sys import platform
 from typing import Any
@@ -15,6 +17,56 @@ from typing import Any
 import numpy as np
 
 from myosuite.utils.prompt_utils import Prompt, prompt
+from myosuite.utils.sb3_sweep import solved_from_info
+
+#: Offset between training seeds and evaluation episode seeds.
+EVAL_SEED_OFFSET = 10_000
+
+
+def score_policy(
+    env: Any,
+    act_fn: Callable[[np.ndarray], np.ndarray],
+    *,
+    episodes: int,
+    seed: int,
+) -> dict[str, float]:
+    """Score an ``obs -> action`` callable on seeded episodes of a CPU environment.
+
+    Episode ``i`` is reset with ``seed + EVAL_SEED_OFFSET + i``, so every policy is scored
+    on the same start states.
+
+    Args:
+        env: Gymnasium environment; the caller closes it.
+        act_fn: Maps one observation to one environment action.
+        episodes: Number of episodes (at least 1).
+        seed: Training seed the evaluation seeds derive from.
+
+    Returns:
+        ``mean_return``, ``final_solved_rate`` (solved on the last step),
+        ``any_step_solved_rate`` and ``mean_episode_length``.
+
+    Raises:
+        ValueError: If ``episodes`` is less than 1.
+    """
+    if episodes < 1:
+        raise ValueError(f"episodes must be positive, got {episodes}")
+    results = []
+    for episode in range(episodes):
+        obs, _ = env.reset(seed=seed + EVAL_SEED_OFFSET + episode)
+        total, solved, done = 0.0, [], False
+        while not done:
+            obs, reward, terminated, truncated, info = env.step(act_fn(obs))
+            total += float(reward)
+            solved.append(solved_from_info(info))
+            done = bool(terminated or truncated)
+        results.append((total, solved[-1], any(solved), len(solved)))
+    mean = np.mean(np.asarray(results, dtype=np.float64), axis=0)
+    return {
+        "mean_return": float(mean[0]),
+        "final_solved_rate": float(mean[1]),
+        "any_step_solved_rate": float(mean[2]),
+        "mean_episode_length": float(mean[3]),
+    }
 
 
 def examine_policy(
@@ -26,7 +78,7 @@ def examine_policy(
     render: str | None = None,
     camera_name: str | None = None,
     frame_size: tuple[int, int] = (640, 480),
-    output_dir: str = "/tmp/",
+    output_dir: str | Path | None = None,
     filename: str = "newvid",
     device_id: int = 0,
 ) -> Any:
@@ -60,20 +112,34 @@ def examine_policy(
     from myosuite.logger.grouped_datasets import Trace
     from myosuite.utils.video_io import write_video
 
-    trace = Trace(env.id + "_rollouts")
+    base_env = getattr(env, "unwrapped", env)
+    env_spec = getattr(env, "spec", None) or getattr(base_env, "spec", None)
+    env_id = (
+        getattr(env, "id", None)
+        or getattr(base_env, "id", None)
+        or (env_spec.id if env_spec is not None else "env")
+    )
+    out_dir = Path(tempfile.gettempdir()) if output_dir is None else Path(output_dir)
+
+    trace = Trace(f"{env_id}_rollouts")
     exp_t0 = timer.time()
 
     frames: np.ndarray | None = None
     renderer = None
     if render == "onscreen":
-        env.render_mode = "human"
+        base_env.render_mode = "human"
+        try:
+            env.render_mode = "human"
+        except AttributeError:
+            pass
     elif render == "offscreen":
         from myosuite.viz.mj_renderer import MJRenderer
 
         # env.render() returns None without a render_mode: render offscreen here.
-        renderer = MJRenderer(env.model, env.data)
+        renderer = MJRenderer(base_env.model, base_env.data)
         frames = np.zeros((horizon, frame_size[1], frame_size[0], 3), dtype=np.uint8)
 
+    dt = getattr(base_env, "dt", None)
     try:
         for ep in range(num_episodes):
             ep_t0 = timer.time()
@@ -83,7 +149,7 @@ def examine_policy(
 
             obs, _ = env.reset()
             # reset() returns no info; forward() evaluates the reset state s_0.
-            _, rwd, _, _, env_info = env.forward()
+            _, rwd, _, _, env_info = base_env.forward()
             done = False
             t = 0
             ep_rwd = 0.0
@@ -109,7 +175,7 @@ def examine_policy(
                 trace.append_datums(
                     group_key=group_key,
                     dataset_key_val=dict(
-                        time=t * env.dt if hasattr(env, "dt") else t,
+                        time=t * dt if dt is not None else t,
                         observations=obs,
                         actions=act.copy(),
                         rewards=rwd,
@@ -127,7 +193,7 @@ def examine_policy(
             trace.append_datums(
                 group_key=group_key,
                 dataset_key_val=dict(
-                    time=t * env.dt if hasattr(env, "dt") else t,
+                    time=t * dt if dt is not None else t,
                     observations=obs,
                     actions=np.full(env.action_space.shape, np.nan),
                     rewards=rwd,
@@ -143,7 +209,8 @@ def examine_policy(
             )
 
             if frames is not None:
-                file_name = str(Path(output_dir) / (filename + str(ep) + ".mp4"))
+                out_dir.mkdir(parents=True, exist_ok=True)
+                file_name = str(out_dir / (filename + str(ep) + ".mp4"))
                 if platform == "darwin":
                     write_video(
                         file_name,

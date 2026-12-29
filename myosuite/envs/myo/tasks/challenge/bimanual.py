@@ -23,7 +23,6 @@ from myosuite.envs.myo.tasks.challenge.challenge_common import (
     mean_effort,
     solved_step_count,
 )
-from myosuite.terms.base_action import sigmoid_muscle_activation
 from myosuite.utils import seed_envs
 from myosuite.utils.mujoco_geom_utils import refresh_geom_derived_fields
 from myosuite.physics.quat_math import mat2euler
@@ -195,7 +194,6 @@ class BimanualEnv(MuscleActionMixin, MyoGymnasiumEnv, EzPickle):
             else self.model.actuator_ctrlrange[:, 1].astype(np.float32)
         )
         self.action_space = gym.spaces.Box(act_low, act_high, dtype=np.float32)
-        self.ignore_first_scale = bool(obj_scale_change)
 
     def _center_box_mesh(self) -> None:
         """Express the visual box mesh in the collision box's frame.
@@ -274,6 +272,15 @@ class BimanualEnv(MuscleActionMixin, MyoGymnasiumEnv, EzPickle):
                 obs_vec[4] += 1
         return obs_vec
 
+    def _record_touch_and_force(self) -> None:
+        touching_objects = set(
+            get_touching_objects(self.model, self.data, self.id_info)
+        )
+        self.touch_history.append(touching_objects)
+        current_force = float(self.data.sensordata[0])
+        if current_force > self.max_force:
+            self.max_force = current_force
+
     def _get_obs_dict(self, accessor: CpuEnvAccessor) -> dict[str, np.ndarray]:
         mj_model = self.model
         mj_data = self.data
@@ -293,11 +300,9 @@ class BimanualEnv(MuscleActionMixin, MyoGymnasiumEnv, EzPickle):
         obs_dict["goal_pos"] = self.goal_pos
         obs_dict["elbow_fle"] = mj_data.joint("elbow_flexion").qpos.copy()
         touching_objects = set(get_touching_objects(mj_model, mj_data, self.id_info))
-        self.touch_history.append(touching_objects)
-        current_force = mj_data.sensordata[0]
-        if current_force > self.max_force:
-            self.max_force = current_force
-        obs_dict["max_force"] = np.array([self.max_force])
+        obs_dict["max_force"] = np.array(
+            [max(self.max_force, float(mj_data.sensordata[0]))]
+        )
         obs_dict["touching_body"] = self._obj_label_to_obs(touching_objects)
         obs_dict["palm_pos"] = mj_data.site_xpos[self.palm_sid]
         obs_dict["fin0"] = mj_data.site_xpos[self.fin0]
@@ -363,13 +368,6 @@ class BimanualEnv(MuscleActionMixin, MyoGymnasiumEnv, EzPickle):
         )
         elbow_err = 5 * np.exp(-10 * (obs_dict["elbow_fle"][0] - 1.0) ** 2) - 5
         goal_dis = np.array([[np.abs(np.linalg.norm(obj_pos - goal_pos, axis=-1))]])
-        touching_vec = (
-            obs_dict["touching_body"][0][0]
-            if obs_dict["touching_body"].ndim == 3
-            else obs_dict["touching_body"]
-        )
-        if touching_vec[3] == 1:
-            self.goal_touch += 1
         rwd_dict = collections.OrderedDict(
             (
                 ("reach_dist", reach_dist + np.log(reach_dist + 1e-6)),
@@ -383,10 +381,10 @@ class BimanualEnv(MuscleActionMixin, MyoGymnasiumEnv, EzPickle):
                 ("goal_dist", goal_dis),
                 (
                     "solved",
-                    goal_dis < self.proximity_th
+                    bool(goal_dis < self.proximity_th)
                     and self.goal_touch >= self.TARGET_GOAL_TOUCH,
                 ),
-                ("done", self._get_done(obj_pos[-1])),
+                ("done", self._get_done(obj_pos[-1], obs_dict)),
             )
         )
         rwd_dict["dense"] = np.sum(
@@ -394,36 +392,18 @@ class BimanualEnv(MuscleActionMixin, MyoGymnasiumEnv, EzPickle):
         )
         return rwd_dict
 
-    def _get_done(self, z):
-        if self.obs_dict["time"] > MAX_TIME:
-            return 1
+    def _get_done(self, z: float, obs_dict: dict[str, np.ndarray] | None = None) -> int:
+        # The MAX_TIME limit is a truncation (TimeLimit, max_episode_steps), not an end.
+        target_obs = (
+            obs_dict if obs_dict is not None else getattr(self, "obs_dict", None)
+        )
         if z < 0.3:
-            self.obs_dict["time"] = MAX_TIME
+            if target_obs is not None:
+                target_obs["time"] = np.array([MAX_TIME])
             return 1
         if hasattr(self, "rwd_dict") and self.rwd_dict and self.rwd_dict["solved"]:
             return 1
         return 0
-
-    def _process_controls(self, action: np.ndarray) -> np.ndarray:
-        ctrl = np.asarray(action, dtype=np.float64).copy()
-        ctrl = np.clip(ctrl, self.action_space.low, self.action_space.high)
-        if self.normalize_act:
-            robotic_act_ind = self.model.actuator_dyntype != mujoco.mjtDyn.mjDYN_MUSCLE
-            ctrl[robotic_act_ind] = (
-                np.mean(self.model.actuator_ctrlrange[robotic_act_ind], axis=-1)
-                + ctrl[robotic_act_ind]
-                * (
-                    self.model.actuator_ctrlrange[robotic_act_ind, 1]
-                    - self.model.actuator_ctrlrange[robotic_act_ind, 0]
-                )
-                / 2.0
-            )
-            if self.model.na > 0:
-                ctrl[self._muscle_act_ind] = sigmoid_muscle_activation(
-                    ctrl[self._muscle_act_ind], np
-                )
-        ctrl = self._run_ctrl_stages(ctrl)
-        return ctrl
 
     def _place_pillars(self) -> None:
         """Move the start/goal pillars to this episode's sampled positions."""
@@ -431,11 +411,12 @@ class BimanualEnv(MuscleActionMixin, MyoGymnasiumEnv, EzPickle):
             if mocap_id >= 0:
                 self.data.mocap_pos[mocap_id] = getattr(self, attr)
 
-    def get_metrics(self, paths: list, successful_steps: int = 5) -> dict[str, float]:
+    def get_metrics(self, paths: list, successful_steps: int = 1) -> dict[str, float]:
         """Success rate, time, effort, peak force and goal distance (legacy ``bimanual_v0``).
 
-        A path succeeds if it was solved on more than ``successful_steps`` steps and
-        its contact history has no :class:`ContactTrajIssue`.
+        A path succeeds if it was solved on at least ``successful_steps`` steps and
+        its contact history has no :class:`ContactTrajIssue`. The episode ends on
+        the step after the first solved one, so a path has at most 2 solved steps.
 
         Args:
             paths: Rollouts whose ``env_infos`` stack the per-step ``obs_dict``
@@ -448,7 +429,7 @@ class BimanualEnv(MuscleActionMixin, MyoGymnasiumEnv, EzPickle):
         """
         score = np.mean(
             [
-                solved_step_count(p) > successful_steps
+                solved_step_count(p) >= successful_steps
                 and evaluate_contact_trajectory(_touch_history(p)) is None
                 for p in paths
             ]
@@ -506,13 +487,11 @@ class BimanualEnv(MuscleActionMixin, MyoGymnasiumEnv, EzPickle):
             self.model.geom_friction[self.obj_gid] = self.np_random.uniform(
                 **self.obj_friction_range
             )
-        if self.obj_scale_range and not self.ignore_first_scale:
+        if self.obj_scale_range:
             obj_scales = self.np_random.uniform(**self.obj_scale_range) + 1
             self.model.geom(self.obj_gid).size = self.obj_size0 * obj_scales
             self._scale_obj_mesh(obj_scales)
             obj_edited = True
-        else:
-            self.ignore_first_scale = False
         if obj_edited:  # new mass or size: inertia, bounds, mj_setConst constants
             refresh_geom_derived_fields(self.model, self._mj_spec, (self.obj_bid,))
         self._run_reset_stages()
@@ -529,9 +508,11 @@ class BimanualEnv(MuscleActionMixin, MyoGymnasiumEnv, EzPickle):
         self.data.qpos[object_qpos_adr : object_qpos_adr + 3] = (
             self.start_pos + np.array([0, 0, 0.1])
         )
+        self._project_joint_couplings()
         mujoco.mj_forward(self.model, self.data)
         self.init_obj_z = self.data.site_xpos[self.obj_sid][-1]
         self.init_palm_z = self.data.site_xpos[self.palm_sid][-1]
+        self._record_touch_and_force()
         self._accessor = CpuEnvAccessor(self.model, self.data, self._ctrl_dt)
         self.obs_dict = self._get_obs_dict(self._accessor)
         obs = self._obs_dict_to_vec(self.obs_dict)
@@ -543,8 +524,16 @@ class BimanualEnv(MuscleActionMixin, MyoGymnasiumEnv, EzPickle):
         n_frames = int(self._ctrl_dt / self.model.opt.timestep)
         self.data.ctrl[:] = ctrl
         self._step_physics(n_frames)
+        self._record_touch_and_force()
         self._accessor = CpuEnvAccessor(self.model, self.data, self._ctrl_dt)
         self.obs_dict = self._get_obs_dict(self._accessor)
+        touching_vec = (
+            self.obs_dict["touching_body"][0][0]
+            if self.obs_dict["touching_body"].ndim == 3
+            else self.obs_dict["touching_body"]
+        )
+        if touching_vec[3] == 1:
+            self.goal_touch += 1
         self.rwd_dict = self.get_reward_dict(self.obs_dict)
         obs, reward, terminated, truncated, info = self._finalize_step(
             self.obs_dict, self.rwd_dict
@@ -666,11 +655,12 @@ class IdInfo:
 
 
 def get_touching_objects(model, data, id_info: IdInfo):
-    for con in data.contact:
-        if model.geom(con.geom1).bodyid == id_info.manip_body_id:
-            yield body_id_to_label(model.geom(con.geom2).bodyid, id_info)
-        elif model.geom(con.geom2).bodyid == id_info.manip_body_id:
-            yield body_id_to_label(model.geom(con.geom1).bodyid, id_info)
+    # Iterating data.contact itself takes 0.1 ms: mujoco ends it with a C++ exception.
+    for body1, body2 in model.geom_bodyid[data.contact.geom].tolist():
+        if body1 == id_info.manip_body_id:
+            yield body_id_to_label(body2, id_info)
+        elif body2 == id_info.manip_body_id:
+            yield body_id_to_label(body1, id_info)
 
 
 def body_id_to_label(body_id, id_info: IdInfo):

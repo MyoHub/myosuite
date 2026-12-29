@@ -15,7 +15,7 @@ import myosuite.utils.video_io as video_io
 import myosuite.viz.mj_renderer as mj_renderer
 from myosuite.utils import gym
 from myosuite.utils.path_utils import evaluate_success
-from myosuite.utils.policy_utils import examine_policy
+from myosuite.utils.policy_utils import EVAL_SEED_OFFSET, examine_policy, score_policy
 from myosuite import make_env
 
 pytestmark = pytest.mark.tier1
@@ -143,3 +143,36 @@ def test_myo_env_observations_match_logged_obs_dict() -> None:
         expected = env._obs_dict_to_vec({k: v[t] for k, v in obs_dict.items()})
         np.testing.assert_allclose(obs, expected.astype(np.float32), atol=1e-6)
     env.close()
+
+
+def test_score_policy_seeds_episodes_and_separates_final_from_any_step_success() -> (
+    None
+):
+    class _Env(_CounterEnv):
+        """Solved from the third step on, except on the last step of odd seeds."""
+
+        def __init__(self) -> None:
+            super().__init__()
+            self.seeds: list[int] = []
+
+        def reset(self, seed: int) -> tuple[np.ndarray, dict]:
+            self.seeds.append(seed)
+            return super().reset()
+
+        def step(self, act: np.ndarray) -> tuple[np.ndarray, float, bool, bool, dict]:
+            obs, reward, terminated, truncated, info = super().step(act)
+            if terminated and self.seeds[-1] % 2:
+                info["solved"] = False
+            return obs, reward, terminated, truncated, info
+
+    env = _Env()
+    scores = score_policy(env, lambda obs: np.zeros(2), episodes=2, seed=4)
+    assert env.seeds == [4 + EVAL_SEED_OFFSET, 5 + EVAL_SEED_OFFSET]
+    assert scores == {
+        "mean_return": 15.0,
+        "final_solved_rate": 0.5,
+        "any_step_solved_rate": 1.0,
+        "mean_episode_length": 5.0,
+    }
+    with pytest.raises(ValueError, match="episodes"):
+        score_policy(env, lambda obs: np.zeros(2), episodes=0, seed=4)

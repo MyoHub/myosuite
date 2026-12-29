@@ -38,12 +38,12 @@ def test_link_definitions_close_each_release_in_increasing_order() -> None:
         tail = [
             int(_DEF.match(ln).group(1)) for ln in text[-len(defs) :] if _DEF.match(ln)
         ]
-        assert (
-            tail == defs
-        ), f"{head}: link definitions must be the last lines of the release"
-        assert defs == sorted(
-            defs
-        ), f"{head}: link definitions must be in increasing order"
+        assert tail == defs, (
+            f"{head}: link definitions must be the last lines of the release"
+        )
+        assert defs == sorted(defs), (
+            f"{head}: link definitions must be in increasing order"
+        )
         defined += defs
     assert len(defined) == len(set(defined)), "a link is defined twice"
 
