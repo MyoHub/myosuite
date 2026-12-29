@@ -1946,14 +1946,6 @@ def register_mimic_mjlab_tasks_with_clip(
         reward_mode=reward_mode,
         mimic_reward_weight=mimic_reward_weight,
     )
-    from mjlab.tasks.registry import list_tasks
-
-    if "myoMimicFullbody-v0" not in list_tasks():
-        raise RuntimeError(
-            "Registration of myoMimicFullbody-v0 failed silently. "
-            "Ensure musclemimic_models is installed "
-            "('pip install myosuite[musclemimic]') and the clip is valid."
-        )
 
 
 def _register_mimic_tasks(
@@ -1988,69 +1980,66 @@ def _register_mimic_tasks(
     )
 
     # --- Bimanual ---
-    try:
-        from myosuite.envs.myo.backends.mjlab.configs.musclemimic_bimanual_cfg import (
-            MuscleMimicBimanualCfg,
+    from myosuite.envs.myo.backends.mjlab.configs.musclemimic_bimanual_cfg import (
+        MuscleMimicBimanualCfg,
+    )
+
+    b_cfg = default_mimic_config()
+    b_dict = config_dict.create(**dict(b_cfg))
+    b_spec_probe, _ = build_mimic_bimanual_spec(b_dict)
+    b_mj = b_spec_probe.compile()
+    b_muscles = _muscle_actuator_names(b_mj)
+    b_tendons = _muscle_tendon_names(b_mj)
+    if not b_muscles or not b_tendons:
+        raise RuntimeError(
+            "No muscle actuators or tendons found in the bimanual model. "
+            "Check that musclemimic_models is correctly installed."
         )
 
-        b_cfg = default_mimic_config()
-        b_dict = config_dict.create(**dict(b_cfg))
-        b_spec_probe, _ = build_mimic_bimanual_spec(b_dict)
-        b_mj = b_spec_probe.compile()
-        b_muscles = _muscle_actuator_names(b_mj)
-        b_tendons = _muscle_tendon_names(b_mj)
-        if b_muscles and b_tendons:
+    def _bimanual_spec_fn() -> Any:
+        spec, _ = build_mimic_bimanual_spec(b_dict)
+        return spec
 
-            def _bimanual_spec_fn() -> Any:
-                spec, _ = build_mimic_bimanual_spec(b_dict)
-                return spec
-
-            b_ctrl_dt = float(b_cfg.ctrl_dt)
-            _b_common = dict(
-                entity_name="mimic_bimanual_robot",
-                variant="bimanual",
-                spec_fn=_bimanual_spec_fn,
-                muscle_actuators=b_muscles,
-                tendon_targets=b_tendons,
-                sim_dt=float(b_cfg.sim_dt),
-                ctrl_dt=b_ctrl_dt,
-                max_episode_steps=int(b_cfg.max_episode_steps),
-                clip=clip,
-                use_deepmimic_reward=use_deepmimic_reward,
-                use_lookahead=use_lookahead,
-                use_early_termination=use_early_termination,
-                action_mode=action_mode,
-                mj_model=b_mj,
-                reward_mode=reward_mode,
-                mimic_reward_weight=mimic_reward_weight,
-            )
-            b_train_env = _make_mimic_env_cfg(
-                _task_id="myoMimicBimanual-v0",
-                num_envs=MuscleMimicBimanualCfg.num_envs,
-                **_b_common,
-            )
-            b_play_env = _make_mimic_env_cfg(
-                _task_id="myoMimicBimanual-v0",
-                num_envs=1,
-                **_b_common,
-            )
-            for task_id in ("myoMimicBimanual-v0", "myoMuscleMimicBimanual-v0"):
-                _register_or_replace_mjlab_task(
-                    register_mjlab_task,
-                    task_id=task_id,
-                    env_cfg=b_train_env,
-                    play_env_cfg=b_play_env,
-                    rl_cfg=rl_cfg_fn(),
-                    runner_cls=None,
-                )
-    except Exception as exc:
-        import logging
-
-        logging.getLogger(__name__).warning(
-            "Bimanual mimic registration failed: %s", exc
+    b_ctrl_dt = float(b_cfg.ctrl_dt)
+    _b_common = dict(
+        entity_name="mimic_bimanual_robot",
+        variant="bimanual",
+        spec_fn=_bimanual_spec_fn,
+        muscle_actuators=b_muscles,
+        tendon_targets=b_tendons,
+        sim_dt=float(b_cfg.sim_dt),
+        ctrl_dt=b_ctrl_dt,
+        max_episode_steps=int(b_cfg.max_episode_steps),
+        clip=clip,
+        use_deepmimic_reward=use_deepmimic_reward,
+        use_lookahead=use_lookahead,
+        use_early_termination=use_early_termination,
+        action_mode=action_mode,
+        mj_model=b_mj,
+        reward_mode=reward_mode,
+        mimic_reward_weight=mimic_reward_weight,
+    )
+    b_train_env = _make_mimic_env_cfg(
+        _task_id="myoMimicBimanual-v0",
+        num_envs=MuscleMimicBimanualCfg.num_envs,
+        **_b_common,
+    )
+    b_play_env = _make_mimic_env_cfg(
+        _task_id="myoMimicBimanual-v0",
+        num_envs=1,
+        **_b_common,
+    )
+    for task_id in ("myoMimicBimanual-v0", "myoMuscleMimicBimanual-v0"):
+        _register_or_replace_mjlab_task(
+            register_mjlab_task,
+            task_id=task_id,
+            env_cfg=b_train_env,
+            play_env_cfg=b_play_env,
+            rl_cfg=rl_cfg_fn(),
+            runner_cls=None,
         )
 
-    # --- Full body --- (errors propagate so the caller can report them)
+    # --- Full body ---
     from myosuite.envs.myo.backends.mjlab.configs.musclemimic_fullbody_cfg import (
         MuscleMimicFullbodyCfg,
     )
@@ -2120,43 +2109,30 @@ def _register_or_replace_mjlab_task(
     rl_cfg: Any,
     runner_cls: Any,
 ) -> None:
-    """Register a task, replacing an existing MJLab registry entry if needed.
+    """Register a task, replacing an earlier entry of the mjlab registry.
 
-    MJLab's public registration function is append-only.  Notebooks and
-    scripts can first bootstrap random-mode tasks and later register clip-mode
-    tasks under the same ids; replacing the private registry entry keeps that
-    workflow idempotent while preserving the normal error path for non-MJLab
-    registries or unrelated failures.
+    mjlab's registration function is append-only.  Notebooks and scripts can
+    first register random-mode tasks and later clip-mode tasks under the same
+    ids.
     """
-    already_registered_exc: ValueError | None = None
-    try:
-        register_mjlab_task(
-            task_id=task_id,
-            env_cfg=env_cfg,
-            play_env_cfg=play_env_cfg,
-            rl_cfg=rl_cfg,
-            runner_cls=runner_cls,
-        )
-        return
-    except ValueError as exc:
-        if "already registered" not in str(exc):
-            raise
-        already_registered_exc = exc
-
-    assert already_registered_exc is not None
     import mjlab.tasks.registry as registry
 
-    registry_dict = getattr(registry, "_REGISTRY", None)
-    task_cfg_cls = getattr(registry, "_TaskCfg", None)
-    if (
-        register_mjlab_task is not getattr(registry, "register_mjlab_task", None)
-        or registry_dict is None
-        or task_cfg_cls is None
-        or task_id not in registry_dict
-    ):
-        raise already_registered_exc
+    from myosuite.envs.myo.backends.mjlab.tasks.registration import (
+        register_myosuite_mjlab_task,
+    )
 
-    registry_dict[task_id] = task_cfg_cls(env_cfg, play_env_cfg, rl_cfg, runner_cls)
+    if register_mjlab_task in (
+        registry.register_mjlab_task,
+        register_myosuite_mjlab_task,
+    ):
+        registry._REGISTRY.pop(task_id, None)
+    register_mjlab_task(
+        task_id=task_id,
+        env_cfg=env_cfg,
+        play_env_cfg=play_env_cfg,
+        rl_cfg=rl_cfg,
+        runner_cls=runner_cls,
+    )
 
 
 # ---------------------------------------------------------------------------
