@@ -19,7 +19,7 @@ concurrency:
 # 1. Version changes happen before this workflow through the normal dev -> main
 #    PR/CI flow. This workflow never changes main or dev.
 # 2. A manual dispatch releases exactly the version already committed on main.
-# 3. It validates main/dev parity, builds the exact version, creates/reuses its
+# 3. It checks that main has not moved, builds the exact version, creates/reuses its
 #    tag on the main commit, creates the GitHub Release for that tag (generated
 #    notes), publishes to PyPI, then verifies that exact version.
 
@@ -81,20 +81,13 @@ jobs:
     - name: Install build tooling
       run: pip install build setuptools wheel
 
-    - name: Verify release source is current main and matches dev
+    - name: Verify release source is current main
       run: |
-        git fetch origin main dev --tags
+        git fetch origin main --tags
         main_sha=$(git rev-parse origin/main)
-        main_tree=$(git rev-parse origin/main^{tree})
-        dev_tree=$(git rev-parse origin/dev^{tree})
 
         if [ "$GITHUB_SHA" != "$main_sha" ]; then
           echo "::error::main moved after this release was dispatched. Re-run from the latest main."
-          exit 1
-        fi
-
-        if [ "$main_tree" != "$dev_tree" ]; then
-          echo "::error::main and dev do not contain the same files. Promote dev -> main before releasing."
           exit 1
         fi
 
@@ -162,18 +155,12 @@ jobs:
           NEW_TAG: ${{ needs.get_next_version.outputs.new_tag }}
           GH_TOKEN: ${{ github.token }}
         run: |
-          git fetch origin main dev --tags
+          git fetch origin main --tags
           main_sha=$(git rev-parse origin/main)
-          main_tree=$(git rev-parse origin/main^{tree})
-          dev_tree=$(git rev-parse origin/dev^{tree})
           head_sha=$(git rev-parse HEAD)
 
           if [ "$GITHUB_SHA" != "$main_sha" ]; then
             echo "::error::main moved while the release was building. Re-run from the latest main."
-            exit 1
-          fi
-          if [ "$main_tree" != "$dev_tree" ]; then
-            echo "::error::main and dev diverged while the release was building."
             exit 1
           fi
 
