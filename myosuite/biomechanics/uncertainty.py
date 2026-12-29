@@ -35,9 +35,9 @@ from dataclasses import dataclass
 
 import mujoco
 import numpy as np
-from myo_sim.physics.muscle_strength import scale_muscle_strength
 from scipy import signal
 
+from myosuite.core.muscle_conditions import scale_muscle_strength
 from myosuite.biomechanics.inverse_dynamics import clip_kinematics
 from myosuite.biomechanics.static_optimization import (
     StaticOptimizationConfig,

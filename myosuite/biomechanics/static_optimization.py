@@ -63,9 +63,9 @@ from typing import Any, Literal, get_args
 import mujoco
 import numpy as np
 import piqp
-from myo_sim.physics.muscle_strength import peak_force
 from scipy import sparse
 
+from myosuite.core.muscle_conditions import peak_force
 from myosuite.biomechanics.inverse_dynamics import required_qfrc
 
 # Constraint forces are optimised in units of this force [N m or N].

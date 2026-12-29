@@ -29,7 +29,8 @@ from myo_sim.physics.fatigue import (  # noqa: F401
     three_cc_r_step,
     torch_three_cc_r_step,
 )
-from myo_sim.physics.muscle_strength import (
+from myo_sim.physics.muscle_strength import (  # noqa: F401
+    peak_force,
     scale_muscle_strength,
     scale_muscle_strength_spec,
 )
