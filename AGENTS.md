@@ -131,6 +131,20 @@ Use these boundaries for new code and small, compatible refactors. Migrations re
 - **Small, compatible migrations.** Extract workflows first, then consolidate shared motion contracts. Preserve serialization and checkpoint compatibility and, with agreement under rule 3, documented public imports (move internal modules without compatibility shims), update callers/docs, and verify numerical behavior. Keep lightweight readers installable without heavy perception stacks; avoid eager heavyweight and private cross-package imports. Test internal dependency boundaries as well as third-party imports.
 - **Separate design decisions.** Broader folder renames, CPU/GPU task co-location, moving PPO presets/entry points, test relocation or wheel exclusions, dependency-extra changes, and MuJoCo/myo-sim upgrades require separate proposals and validation. Preserve current training commands/default runners and the CPU/mjlab contract. Audit all runtime consumers (including reference-motion downloads) before changing extras; measure transitive installs and Python/platform coverage before claiming installation improvements.
 
+### Documentation Placement
+
+Choose the folder by who reads the page. Extend an existing page before adding a new one.
+
+| The page explains | Place |
+|---|---|
+| How to use a feature | `docs/source/`; `docs/source/advanced/` for a specialised feature |
+| How to use an experimental feature | `docs/source/experimental/` |
+| How to build or maintain MyoSuite | `docs/source/developer/` |
+| One training method | its README in `training/<method>/` |
+
+- **Experimental until shown to work.** A new method stays experimental until results on a real task support it, with human data where it claims to reproduce human behavior. Its page says what has been tested and what has not. Until then, do not list it in `library-usage.md` as the approved way.
+- **Keep published addresses.** Moving a page that is part of a release breaks its links, so name the needed redirect in the PR.
+
 ### Workflow
 
 Follow the [agent workflow](docs/source/developer/agent-workflow.md) for the development and review sequence.
