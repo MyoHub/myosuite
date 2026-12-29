@@ -769,8 +769,8 @@ Different positions always produce different cache entries.
 See also
 --------
 
-* :doc:`architecture` — CPU Gymnasium and mjlab GPU backends
-* :doc:`environments` — complete environment listing
+* :doc:`/architecture` — CPU Gymnasium and mjlab GPU backends
+* :doc:`/environments` — complete environment listing
 * ``myosuite/core/model_builder.py`` — source
 * ``myosuite/core/model_recipes.py`` — built-in recipes
 * ``myosuite/tests/test_model_builder.py`` — unit tests

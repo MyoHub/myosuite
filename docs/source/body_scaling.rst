@@ -227,6 +227,9 @@ Limits
   Here a child body's position, which includes that offset, scales with the
   parent's. They agree when the offset is zero or the two factors are equal; at
   MyoLeg's knee, femur and tibia factors of 1.05 and 1.0 differ by 0.32 mm.
+* Anisotropic scaling can move a muscle onto another branch of its wrapping path. ``myo_sim``'s
+  ``scale_report(...).skipped`` lists these tendons with ``changes its path``. Their peak force is kept, but the
+  force in the default pose can differ. Read the report before comparing policies between bodies.
 * The world body is not scaled: a free root keeps its horizontal position, and
   only the root height of each pose changes (see the rules).
 * A motion clip fits one body size: retarget clips against the scaled model.

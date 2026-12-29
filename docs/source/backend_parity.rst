@@ -98,9 +98,4 @@ Remaining conversion blockers and the acceptance criteria for further validation
 are tracked in `#563 <https://github.com/MyoHub/myosuite/issues/563>`_.
 
 The separate manual trajectory diagnostic, matched CPU/CUDA measurements, source
-identity maps and upstream fixes are recorded in :doc:`newton_validation`.
-
-.. toctree::
-   :hidden:
-
-   newton_validation
+identity maps and upstream fixes are recorded in :doc:`experimental/newton_validation`.
