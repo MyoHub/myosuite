@@ -73,6 +73,6 @@ don't get an entry here.
 
 - `myosuite.terms.distribution_reward` rewards a policy for reproducing the distribution of a movement feature.
   `DistributionMatchingWrapper` adds it to a CPU env and `mdp.DistributionMatchingReward` to an mjlab task. See
-  [distribution-matching-reward.md](distribution-matching-reward.md).
+  [distribution-matching-reward.md](../experimental/distribution-matching-reward.md).
 - Why: tracking rewards reproduce one reference movement, so the simulated movements lack the variability of human
   ones (#946).

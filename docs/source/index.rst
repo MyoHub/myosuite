@@ -98,6 +98,12 @@ Choose your path
 
 .. toctree::
    :maxdepth: 1
+   :caption: Experimental Features
+
+   experimental/distribution-matching-reward
+
+.. toctree::
+   :maxdepth: 1
    :caption: Developer Guide
 
    Overview <developer/index>
@@ -113,7 +119,6 @@ Choose your path
    developer/deployment-manifests
    developer/training-guidelines
    developer/agent-workflow
-   developer/distribution-matching-reward
    developer/log
 
 .. toctree::
