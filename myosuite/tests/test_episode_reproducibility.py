@@ -103,5 +103,5 @@ def test_first_episode_equals_a_later_episode(env_id: str) -> None:
     "env_id", [_param(i) for i in _ids() if i not in set(_tier1_ids())]
 )
 def test_first_episode_equals_a_later_episode_all_ids(env_id: str) -> None:
-    """The same for every other registered id (nightly)."""
+    """The same for every other registered id (manual runs)."""
     _check(env_id)

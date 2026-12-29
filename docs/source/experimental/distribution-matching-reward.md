@@ -4,6 +4,11 @@ A reward that is largest when the distribution of a movement feature in the simu
 for example a human one, so that the policy reproduces the spread of the movement. Imitation by tracking
 (`mimic_reward.py`) reproduces one reference movement.
 
+> **Experimental.** The reward may change or be removed. So far it has been the only reward in a toy problem and on
+> the elbow angle of `myoElbowPose1D6MRandom-v0`, with artificial targets ([#946](https://github.com/MyoHub/myosuite/issues/946)).
+> No results are recorded there for training together with a task reward or against recorded human data. The method
+> comes from work on exploration (Lee et al. 2019, below), not from a study of human movement.
+
 ## The reward
 
 For a feature `x` (a joint angle, a head velocity), a target density `p*` and the policy's own density `q`:

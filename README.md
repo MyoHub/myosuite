@@ -22,7 +22,7 @@
 
 ## Run your first simulation
 
-Install MyoSuite with Python 3.11 or newer (3.10 to 3.14 are supported). This example needs no GPU or display. Until 3.2.0 is released, [install from source](#install-from-source).
+Install MyoSuite with Python 3.11 or newer (3.10 to 3.14 are supported). This example needs no GPU or display.
 
 ```bash
 python -m pip install "myosuite>=3.2.0"
@@ -245,8 +245,8 @@ The motion data behind MuscleMimic comes from [AMASS](https://amass.is.tue.mpg.d
 KIT subset (Mandery et al., 2015, 2016) provides the locomotion clips, retargeted with GMR (Araújo et al., 2025). The
 retargeted datasets are for non-commercial research under the AMASS license and ask you to cite AMASS and MuscleMimic.
 
-Further papers use or build on MyoSuite: MyoSim (ICRA 2022), MyoDex (ICML 2023), SAR (RSS 2023), MyoChallenge 2022,
-DEP-RL (ICLR 2023), Lattice (NeurIPS 2023), MyoInteract (DIS 2026, a GUI framework for prototyping
+Further papers use or build on MyoSuite: MyoSim (ICRA 2022), MyoDex (ICML 2023), SAR (RSS 2023), MyoChallenge 2022
+and 2025, DEP-RL (ICLR 2023), Lattice (NeurIPS 2023), MyoInteract (DIS 2026, a GUI framework for prototyping
 biomechanical HCI tasks on top of MyoSuite) and the Virtual Gait Lab for testing prosthetics with simulated
 users (IEEE T-MRB 2026). The sources behind the models, the muscle fatigue model, the
 controllers and the motion data are collected in [`docs/source/references.rst`](docs/source/references.rst) (page

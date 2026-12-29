@@ -832,10 +832,10 @@ class TestMjlabMimicIntegration:
             )
 
 
-def test_make_env_mjlab_fallback_applies_num_envs_override(
+def test_make_env_mjlab_applies_num_envs_override(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Fallback mjlab path must map num_envs override into cfg.scene.num_envs."""
+    """The ``num_envs`` override reaches ``cfg.scene.num_envs``."""
     import sys
 
     from myosuite import make_env
@@ -847,10 +847,10 @@ def test_make_env_mjlab_fallback_applies_num_envs_override(
     captured: dict[str, Any] = {}
 
     class _ManagerBasedRlEnv:
-        def __init__(self, cfg: Any, device: str, **overrides: Any) -> None:
+        def __init__(self, cfg: Any, device: str, sentinel_override: int = 0) -> None:
             captured["cfg"] = cfg
             captured["device"] = device
-            captured["overrides"] = overrides
+            captured["sentinel_override"] = sentinel_override
 
     fake_envs = types.ModuleType("mjlab.envs")
     fake_envs.ManagerBasedRlEnv = _ManagerBasedRlEnv
@@ -879,7 +879,7 @@ def test_make_env_mjlab_fallback_applies_num_envs_override(
 
     assert captured["cfg"].scene.num_envs == 20
     assert captured["device"] == "cpu"
-    assert captured["overrides"] == {"sentinel_override": 123}
+    assert captured["sentinel_override"] == 123
 
 
 @pytest.mark.skipif(

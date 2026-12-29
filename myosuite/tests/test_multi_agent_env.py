@@ -25,6 +25,8 @@ from myosuite.envs.multi_agent_modular_env import (
     ModularMultiAgentTaskEnv,
 )
 from myosuite import make_env
+from myosuite.utils.checkpoint_manifest import contract_from_env
+from myosuite.utils.deployment_manifest import env_deployment_manifest
 
 pytestmark = pytest.mark.tier1
 
@@ -279,6 +281,16 @@ def test_single_agent_wrapper_reset_and_step():
     assert obs.shape == (2,)
     assert isinstance(reward, float)
     env.close()
+
+
+def test_manifests_record_the_control_step() -> None:
+    env = ModularMultiAgentSingleAgentWrapper(
+        ModularMultiAgentTaskEnv(DummyMultiAgentConfig())
+    )
+    timing = env_deployment_manifest(env)["timing"]
+    assert timing["control_dt"] == pytest.approx(0.01)
+    assert timing["decimation"] == 5
+    assert contract_from_env(env)["ctrl_dt"] == pytest.approx(0.01)
 
 
 def test_register_task_routes_multi_agent():
