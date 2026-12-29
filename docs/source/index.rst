@@ -83,7 +83,6 @@ Choose your path
 
    architecture
    environments
-   model_builder
    body_scaling
    backend_parity
    fatigue_validation
@@ -95,12 +94,15 @@ Choose your path
 
    suite
    blender_rendering
+   advanced/deployment-manifests
 
 .. toctree::
    :maxdepth: 1
    :caption: Experimental Features
 
+   experimental/model_builder
    experimental/distribution-matching-reward
+   experimental/newton_validation
 
 .. toctree::
    :maxdepth: 1
@@ -111,12 +113,10 @@ Choose your path
    developer/repository-map
    developer/engineering-standards
    developer/library-usage
-   developer/scaling-migration
    developer/adding-a-new-task
    developer/writing-term-functions
    developer/mjlab-design-guide
    developer/cross-backend-contract
-   developer/deployment-manifests
    developer/training-guidelines
    developer/agent-workflow
    developer/log
