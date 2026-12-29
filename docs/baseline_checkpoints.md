@@ -410,7 +410,7 @@ MuJoCo Warp 3.11 uses another friction direction for steep capsules on a plane
 ([mujoco_warp#1949](https://github.com/google-deepmind/mujoco_warp/issues/1949), fixed in 4.1.0). MyoSuite requires
 MuJoCo Warp below 4, so its twins keep this direction for now.
 
-`load_policy` refuses `model_555.pt` and `model_4087.pt` in the new scene, because their `manifest.json` records the
+In 3.3.0, `load_policy` refuses `model_555.pt` and `model_4087.pt` in the new scene, because their `manifest.json` records the
 model with both grounds (`allow_provenance_mismatch=True` overrides this). `find_checkpoint` and
 `scripts/eval_mjlab_policy.py` give no warning for the three policies.
 
