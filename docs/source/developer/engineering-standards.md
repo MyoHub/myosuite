@@ -77,6 +77,10 @@ class ReachEnvV0(CtrlStageHost, MyoGymnasiumEnv, EzPickle):   # CtrlStageHost: r
     def reset_task(self, np_random): ...          # sample per-episode targets
 ```
 
+Declare every option in the signature. `MyoGymnasiumEnv` raises `TypeError` for an option
+that no `__init__` of the class declares, so an option that is only read from `**kwargs` is
+rejected.
+
 Register it in the suite's `__init__.py`:
 
 ```python
@@ -170,7 +174,7 @@ domain):
 | `base_event.py` | Reset / event functions |
 | `base_termination.py` | Termination terms |
 | `mimic_obs.py`, `mimic_reward.py` | MuscleMimic-specific terms |
-| `distribution_reward.py` | Distribution-matching reward (Gaussian-mixture target `p*`, online estimate `q`) |
+| `distribution_reward.py` | Experimental distribution-matching reward (Gaussian-mixture target `p*`, online estimate `q`) |
 | `multiplayer/` | Multi-agent (chase-tag) terms |
 
 `ObsSpec.keys` entry `"foo"` resolves to `foo_obs`; `RewardSpec.terms` entry

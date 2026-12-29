@@ -187,8 +187,10 @@ loading the policy on another body:
 The manifest records the ``scales``, ``total_mass`` and a digest of the compiled
 model. A scale file is recorded by its name and content hash, not by its path.
 If the env has ``features`` that edit the model, pass ``env=env`` to both functions
-instead of the scales. The digest hashes the model's numbers but not its file paths, so it
-matches across folders and machines with the same MuJoCo version. With another version
+instead of the scales. The digest covers the numbers of the model and ignores its file paths. It
+matches across folders and machines with the same MuJoCo version, platform and type of CPU. On
+another platform or type of CPU, the check can report another body for the same subject,
+because the last digits differ. With another MuJoCo version
 the bodies cannot be compared: the check warns, or raises with ``strict=True``. A checkpoint whose subject's digest differs
 from the env's raises with ``strict=True``. This includes a subject checkpoint
 on the nominal body, and the reverse. Without ``strict``, it warns and returns
@@ -227,6 +229,9 @@ Limits
   Here a child body's position, which includes that offset, scales with the
   parent's. They agree when the offset is zero or the two factors are equal; at
   MyoLeg's knee, femur and tibia factors of 1.05 and 1.0 differ by 0.32 mm.
+* Anisotropic scaling can move a muscle onto another branch of its wrapping path. ``myo_sim``'s
+  ``scale_report(...).skipped`` lists these tendons with ``changes its path``. Their peak force is kept, but the
+  force in the default pose can differ. Read the report before comparing policies between bodies.
 * The world body is not scaled: a free root keeps its horizontal position, and
   only the root height of each pose changes (see the rules).
 * A motion clip fits one body size: retarget clips against the scaled model.
@@ -256,5 +261,5 @@ subject digest and deployment model provenance. ``test_body_scaling_skin.py``
 checks segment-local skin scaling and the fidelity of ``.skn``/GLB exports.
 
 Remaining work is tracked in issues:
-`OpenSim biomechanical validation <https://github.com/MyoHub/myosuite/issues/560>`__
+`subject scaling in the registered tasks and policy entry points <https://github.com/MyoHub/myosuite/issues/561>`__
 and `optional estimation/retargeting adapters <https://github.com/MyoHub/myosuite/issues/562>`__.

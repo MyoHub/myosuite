@@ -6,8 +6,10 @@
 
 ```
 myosuite/          # core package (see below)
-docs/source/       # Sphinx documentation (quickstarts, environment reference, API)
-docs/source/developer/         # this developer wiki
+docs/source/       # Sphinx documentation for users (quickstarts, environment reference, API)
+docs/source/advanced/          # user guides to advanced features
+docs/source/experimental/      # user guides to experimental features
+docs/source/developer/         # this guide: how to build and maintain MyoSuite
 scripts/           # training, evaluation and rendering CLIs (train_mjlab, train_sb3, eval_mjlab_policy, render_blender), parity baselines
 training/          # self-contained training projects with their own pyproject.toml, outside the package (chasetag_teacher/, dynsyn/, sac/, supermimic/; shared off-policy code in common/); see training-guidelines.md
 tutorials/         # notebooks (1.x-5.x) and their companion files in files/X.Y/
@@ -72,7 +74,7 @@ guaranteed long-term.)
 | Add/change CPU env registration | `myosuite/core/registry.py` + the suite `__init__.py` |
 | Add/change model composition | `myosuite/core/model_builder.py`, `model_recipes.py` |
 | Add/change a term function | `myosuite/terms/base_*.py` |
-| Add/change biomechanics math | `myosuite/physics/` |
+| Add/change shared numerical helpers (quaternions, fatigue, joint couplings) | `myosuite/physics/` |
 | Analyse a motion (IK, ID, static optimization, CMC), retarget motion data (SMPL+H), muscle effort of rollouts | `myosuite/biomechanics/` |
 | Add a CPU env (MyoGymnasiumEnv) | `envs/myo/tasks/basic/<effector>/` or `challenge/` |
 | Add the matched mjlab GPU task | `envs/myo/backends/mjlab/tasks/<family>/` (twins of CPU envs), `register_mjlab_*.py` (special tasks) |

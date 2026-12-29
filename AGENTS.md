@@ -131,6 +131,20 @@ Use these boundaries for new code and small, compatible refactors. Migrations re
 - **Small, compatible migrations.** Extract workflows first, then consolidate shared motion contracts. Preserve serialization and checkpoint compatibility and, with agreement under rule 3, documented public imports (move internal modules without compatibility shims), update callers/docs, and verify numerical behavior. Keep lightweight readers installable without heavy perception stacks; avoid eager heavyweight and private cross-package imports. Test internal dependency boundaries as well as third-party imports.
 - **Separate design decisions.** Broader folder renames, CPU/GPU task co-location, moving PPO presets/entry points, test relocation or wheel exclusions, dependency-extra changes, and MuJoCo/myo-sim upgrades require separate proposals and validation. Preserve current training commands/default runners and the CPU/mjlab contract. Audit all runtime consumers (including reference-motion downloads) before changing extras; measure transitive installs and Python/platform coverage before claiming installation improvements.
 
+### Documentation Placement
+
+Choose the folder by who reads the page. Extend an existing page before adding a new one.
+
+| The page explains | Place |
+|---|---|
+| How to use a feature | `docs/source/`; `docs/source/advanced/` for a specialised feature |
+| How to use an experimental feature | `docs/source/experimental/` |
+| How to build or maintain MyoSuite | `docs/source/developer/` |
+| One training method | its README in `training/<method>/` |
+
+- **Experimental until shown to work.** A new method stays experimental until results on a real task support it, with human data where it claims to reproduce human behavior. Its page says what has been tested and what has not. Until then, do not list it in `library-usage.md` as the approved way.
+- **Keep published addresses.** Moving a page that is part of a release breaks its links, so name the needed redirect in the PR.
+
 ### Workflow
 
 Follow the [agent workflow](docs/source/developer/agent-workflow.md) for the development and review sequence.
@@ -150,7 +164,7 @@ Follow the [agent workflow](docs/source/developer/agent-workflow.md) for the dev
   - Enforced by the `no-model-weights` pre-commit hook. The three legacy tutorial checkpoints it exempts are to be migrated; don't add to that list.
 - **Branching and CI.** Branch from `dev` and open PRs against `dev`.
   - Isolated or agent worktrees may start from `main`, so create the branch from `dev` explicitly.
-  - CI runs only for non-draft pull requests into `main` and `dev`, so a draft or a PR stacked on another branch runs nothing; the one exception is `docs`, which also runs for PRs into `docs/motion-biomechanics-agent-guidelines`. `pre-commit` runs on every such PR; `docs` runs when `docs/`, `myosuite/`, `pyproject.toml` or `.github/workflows/docs.yml` change; the Core tests skip docs, markdown, `training/` and tooling-config changes. Run the Verification block below locally before pushing.
+  - CI runs only for non-draft pull requests into `main` and `dev`, so a draft or a PR stacked on another branch runs nothing. `pre-commit` runs on every such PR; `docs` runs when `docs/`, `myosuite/`, `pyproject.toml` or `.github/workflows/docs.yml` change; the Core tests skip docs, markdown, `training/` and tooling-config changes. Run the Verification block below locally before pushing.
   - Check [the Python workflow](.github/workflows/python-app.yml) for current triggers, test selection and platforms. For stacked PRs and standalone training changes, verify which jobs actually ran.
 - **Parity baselines.** Regenerate (`scripts/generate_parity_baselines.py --env-id <id>`) only the envs your change intentionally alters.
   - Use one reproducible reference for exact trajectory comparisons, generated with the package versions CI resolves (otherwise a locally generated reference fails in CI). Record the platform, Python and resolved dependency versions with the generation command so the reference can be recreated. Test other supported configurations against meaningful invariants (e.g. applied controls and termination conditions). Investigate drift before proposing a reference change. Do not add per-version or per-platform baseline sets. CI installs with `uv pip install -e ".[...]"` and sets `UV_NO_SYNC=true` so tests and tutorial subprocesses keep that fresh resolution. Its dependency report records the tested versions; `uv.lock` is not used for this job.

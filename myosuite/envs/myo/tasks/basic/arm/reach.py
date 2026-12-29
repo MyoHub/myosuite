@@ -6,6 +6,7 @@
 from __future__ import annotations
 
 import collections
+from collections.abc import Callable
 from typing import Any
 
 import mujoco
@@ -75,6 +76,8 @@ class ReachEnvV0(CtrlStageHost, MyoGymnasiumEnv, EzPickle):
         weighted_reward_keys: dict[str, float] = DEFAULT_RWD_KEYS_AND_WEIGHTS,
         normalize_act: bool = True,
         frame_skip: int = 10,
+        model_recipe: str | None = None,
+        edit_fn: Callable[[mujoco.MjSpec], None] | None = None,
         **kwargs: Any,
     ) -> None:
         MyoGymnasiumEnv.__init__(
@@ -94,12 +97,12 @@ class ReachEnvV0(CtrlStageHost, MyoGymnasiumEnv, EzPickle):
             weighted_reward_keys=weighted_reward_keys,
             normalize_act=normalize_act,
             frame_skip=frame_skip,
+            model_recipe=model_recipe,
+            edit_fn=edit_fn,
             **kwargs,
         )
 
         # ── Load model ─────────────────────────────────────────────────────
-        model_recipe = kwargs.pop("model_recipe", None)
-        edit_fn = kwargs.pop("edit_fn", None)
         if model_recipe is not None:
             self._model_recipe = model_recipe
             self.model, self._mj_spec = build_from_recipe(model_recipe, edit_fn=edit_fn)

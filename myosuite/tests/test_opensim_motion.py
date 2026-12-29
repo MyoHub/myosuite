@@ -7,16 +7,19 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from pathlib import Path
 
 import mujoco
 import numpy as np
 import pytest
+from myo_sim import load_model
 from scipy.spatial.transform import Rotation
 
 from myosuite import make_env
 from myosuite.biomechanics.opensim_motion import (
     GROUND_Y_UP,
+    RAJAGOPAL2016_OFFSETS,
     opensim_motion_to_qpos,
     read_opensim_motion,
 )
@@ -254,6 +257,35 @@ def test_subject01_walk_lands_on_its_own_markers(myoleg: mujoco.MjModel) -> None
     assert np.mean(lateral) < 4 and np.max(lateral) < 8
     assert np.mean(heading) < 3 and np.max(heading) < 5
     assert np.std(offset, axis=0).max() < 0.025
+
+
+@pytest.mark.parametrize(
+    ("offsets", "neutral"),
+    [(RAJAGOPAL2016_OFFSETS, 90.0), (None, 0.0)],
+    ids=["Rajagopal2016", "MyoFullBody"],
+)
+def test_forearms_follow_the_zero_of_the_source_model(
+    offsets: Mapping[str, float] | None, neutral: float, tmp_path: Path
+) -> None:
+    """The thumbs point outwards in full supination and forward in neutral."""
+    model = load_model("myofullbody")
+    rows = np.array([[0.0, neutral - 90.0, neutral - 90.0], [0.01, neutral, neutral]])
+    path = _write(tmp_path / "f.mot", "", ["time", "pro_sup_r", "pro_sup_l"], rows)
+    clip = opensim_motion_to_qpos(
+        model, read_opensim_motion(path), root_body=None, offsets=offsets
+    )
+    data = mujoco.MjData(model)
+    thumb = np.empty((2, 2, 3))  # little finger to thumb: x forward, z right
+    for t, q in enumerate(clip.qpos):
+        data.qpos[:] = q
+        mujoco.mj_kinematics(model, data)
+        axes = data.body("pelvis").xmat.reshape(3, 3)
+        for i, side in enumerate("rl"):
+            first, fifth = data.body(f"firstmc_{side}"), data.body(f"fifthmc_{side}")
+            across = first.xpos - fifth.xpos
+            thumb[t, i] = across @ axes / np.linalg.norm(across)
+    np.testing.assert_allclose(thumb[0, :, 2], [0.8, -0.8], atol=0.1)
+    np.testing.assert_allclose(thumb[1, :, 0], [0.8, 0.8], atol=0.1)
 
 
 def test_a_wrong_knee_convention_is_reported(

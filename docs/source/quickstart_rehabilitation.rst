@@ -283,7 +283,7 @@ biological models, so its Open Source Leg and exoskeleton models
 pins a MyoSuite 2.x release and needs its own Python environment.
 
 To add a device of your own to a MyoSuite model, attach its XML file to a body with ``attach_spec``, see
-:doc:`model_builder`.
+:doc:`experimental/model_builder`.
 
 
 Sports Tasks

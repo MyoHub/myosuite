@@ -327,7 +327,7 @@ Body, joint, DoF, tendon, wrap, equality and sensor counts, mass and the measure
 solver options agree. Every muscle is retained and all length ranges agree at
 the configured tolerance (the largest absolute range difference is 1.49e-8 m).
 Authored inputs preserve the scene meshes; the normalized diagnostic still
-removes binary mesh geoms, as described in :doc:`backend_parity`.
+removes binary mesh geoms, as described in :doc:`/backend_parity`.
 
 The strict conversion command still exits with status 1. Raw body, joint and site
 names change, and static muscle forces exceed the narrow default bounds

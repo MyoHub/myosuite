@@ -101,6 +101,31 @@ def test_readme_blocks_parse_and_import_existing_names() -> None:
     )  # raises: the adapter needs the mimic site names
 
 
+def test_readme_blocks_use_existing_module_attributes() -> None:
+    """``import module as name`` followed by ``name.attribute`` names something real."""
+    missing: list[str] = []
+    for block in re.findall(
+        r"```python\n(.*?)```", _README.read_text(encoding="utf-8"), re.S
+    ):
+        nodes = list(ast.walk(ast.parse(block)))
+        modules = {
+            alias.asname: importlib.import_module(alias.name)
+            for node in nodes
+            if isinstance(node, ast.Import)
+            for alias in node.names
+            if alias.asname and importlib.util.find_spec(alias.name.split(".")[0])
+        }
+        missing.extend(
+            f"{modules[node.value.id].__name__}.{node.attr}"
+            for node in nodes
+            if isinstance(node, ast.Attribute)
+            and isinstance(node.value, ast.Name)
+            and node.value.id in modules
+            and not hasattr(modules[node.value.id], node.attr)
+        )
+    assert not missing
+
+
 def test_readme_import_check_handles_absent_optional_dep(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
