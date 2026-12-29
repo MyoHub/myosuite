@@ -77,7 +77,7 @@ shape but different meaning. Export tests must compare actions from raw observat
 ### Deployment provenance
 
 New checkpoint manifests can carry a `deployment` section; ONNX exports made with `--env` write
-`<policy>.onnx.manifest.json`. See [Deployment manifests](deployment-manifests.md) for the API and explicit metadata.
+`<policy>.onnx.manifest.json`. See [Deployment manifests](../advanced/deployment-manifests.md) for the API and explicit metadata.
 It records exact physical identity (including compiled assets and solver/contact options), separately from the
 kinematic clip fingerprint, plus byte hashes, I/O, timing, normalization and runtime versions. Missing units/history
 remain unknown. A hash match establishes identity, not training quality or browser portability.
