@@ -22,6 +22,9 @@ from myosuite.integrations.musclemimic import fullbody_native_playback as native
 
 pytestmark = pytest.mark.tier2
 
+# The ``playback`` fixture stubs this method; one test needs the real one.
+_POLICY_RUN = native.FullbodyLocalPolicyPlaybackRunner.run
+
 _XML = """
 <mujoco>
   <option timestep="0.002"/>
@@ -117,16 +120,9 @@ def test_replay_runs_only_on_request(
 
 
 def test_onnx_policy_video_plays_at_the_control_rate(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    playback: dict[str, Any], monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     """One frame per control step: the video rate is 1 / (timestep * frame_skip)."""
-    from myosuite.core import trajectory_io
-    from myosuite.integrations.musclemimic import (
-        fullbody_local_policy,
-        fullbody_model,
-    )
-
-    model = mujoco.MjModel.from_xml_string(_XML)
 
     class _Runner:
         frame_skip = 5
@@ -135,11 +131,11 @@ def test_onnx_policy_video_plays_at_the_control_rate(
             pass
 
         def action_for(self, data, clip, frame_idx) -> np.ndarray:
-            return np.zeros(model.nu)
+            return np.zeros(0)
 
-        def step(self, m, d, action) -> None:
+        def step(self, model, data, action) -> None:
             for _ in range(self.frame_skip):
-                mujoco.mj_step(m, d)
+                mujoco.mj_step(model, data)
 
     class _Renderer:
         def __init__(self, *args: Any, **kwargs: Any) -> None:
@@ -170,33 +166,22 @@ def test_onnx_policy_video_plays_at_the_control_rate(
     )
     written: list[dict[str, str]] = []
     monkeypatch.setitem(sys.modules, "onnx", onnx_stub)
-    monkeypatch.setattr(
-        fullbody_model,
-        "compile_mimic_fullbody_mjmodel",
-        lambda cfg: (model, None, None),
-    )
-    monkeypatch.setattr(trajectory_io, "resolve_motion_path", lambda ref: ref)
-    monkeypatch.setattr(
-        trajectory_io, "load_motion_clip", lambda *a, **kw: _clip(model)
-    )
-    monkeypatch.setattr(trajectory_io, "expand_motion_clip_to_model", lambda c, m: c)
-    monkeypatch.setattr(fullbody_local_policy, "FullbodyObsAdapter", lambda **kw: None)
-    monkeypatch.setattr(fullbody_local_policy, "OnnxPolicyRunner", _Runner)
+    monkeypatch.setattr(native.FullbodyLocalPolicyPlaybackRunner, "run", _POLICY_RUN)
+    monkeypatch.setattr(native, "FullbodyObsAdapter", lambda **kw: None)
+    monkeypatch.setattr(native, "OnnxPolicyRunner", _Runner)
     monkeypatch.setattr(native, "side_tracking_camera", lambda m, c: None)
     monkeypatch.setattr(mujoco, "Renderer", _Renderer)
     monkeypatch.setattr(
-        cli, "write_video", lambda path, frames, outputdict: written.append(outputdict)
+        native,
+        "write_video",
+        lambda path, frames, outputdict: written.append(outputdict),
     )
     onnx_file = tmp_path / "policy.onnx"
     onnx_file.write_bytes(b"")
+    out = str(tmp_path / "out.mp4")
 
-    code = cli._mjlab_onnx_main(
-        onnx_path=str(onnx_file),
-        motion_path="clip.npz",
-        path_ref=None,
-        record=True,
-        record_path=str(tmp_path / "out.mp4"),
-        n_steps=3,
+    code = cli.main(
+        _argv(playback["ckpt"], "--onnx", str(onnx_file), "--record_path", out)
     )
 
     assert code == 0

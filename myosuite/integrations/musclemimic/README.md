@@ -280,19 +280,8 @@ path (per-env GPU→CPU copy, `mj_forward`, `FullbodyObsAdapter`) for debugging
 and parity checks; pass `env_indices=range(env.num_envs)` to get one action per
 env instead of broadcasting env 0's.
 
-The CLI's `--onnx` option runs the CPU MuJoCo loop instead (no warp):
-
-```bash
-uv run myosuite-musclemimic-fullbody-eval \
-  --backend mjlab \
-  --path hf://amathislab/mm-10m-2 \
-  --motion_path KIT/314/walking_medium09_poses \
-  --onnx mm-10m-2.onnx
-```
-
-`--path` is optional but recommended — it provides the `goal_params` metadata
-needed to correctly initialise `FullbodyObsAdapter` (lookahead steps, site
-list, etc.).  Without it, adapter defaults are used.
+From the CLI, an ONNX policy plays with CPU MuJoCo in the native player: see
+[Using the ONNX policy for playback and recording](#using-the-onnx-policy-for-playback-and-recording).
 
 **Programmatic usage:**
 
