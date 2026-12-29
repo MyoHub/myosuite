@@ -95,7 +95,12 @@ Choose your path
 
    suite
    blender_rendering
-   distribution-matching-reward
+
+.. toctree::
+   :maxdepth: 1
+   :caption: Experimental Features
+
+   experimental/distribution-matching-reward
 
 .. toctree::
    :maxdepth: 1

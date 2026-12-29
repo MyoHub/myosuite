@@ -93,7 +93,7 @@ Changes since **v3.1.0** (2026-11-11).
   reproducing the variability of a target, given as a mean and covariance, a Gaussian mixture or samples.
   `DistributionMatchingWrapper` adds it to a CPU env and `mdp.DistributionMatchingReward` to an mjlab task. No registered
   env uses it, and no results with a task reward or human data are recorded yet. See
-  `docs/source/distribution-matching-reward.md`.
+  `docs/source/experimental/distribution-matching-reward.md`.
 
 ### Changed
 
