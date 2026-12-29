@@ -35,9 +35,9 @@ from dataclasses import dataclass
 
 import mujoco
 import numpy as np
+from myo_sim.physics.muscle_strength import scale_muscle_strength
 from scipy import signal
 
-from myosuite.core.muscle_conditions import _peak_force
 from myosuite.biomechanics.inverse_dynamics import clip_kinematics
 from myosuite.biomechanics.static_optimization import (
     StaticOptimizationConfig,
@@ -191,16 +191,7 @@ def perturbed_model(
         The perturbed copy.
     """
     m = copy.deepcopy(model)
-    muscle = m.actuator_gaintype == mujoco.mjtGain.mjGAIN_MUSCLE
-    passive = muscle & (m.actuator_biastype == mujoco.mjtBias.mjBIAS_MUSCLE)
-    bias = m.actuator_biasprm[:, 2].copy()
-    auto = passive & (bias < 0)
-    bias[auto] = m.actuator_biasprm[auto, 3] / np.maximum(
-        m.actuator_acc0[auto], mujoco.mjMINVAL
-    )
-    strength = _lognormal(rng, config.strength_cv, m.nu)
-    m.actuator_gainprm[muscle, 2] = _peak_force(m)[muscle] * strength[muscle]
-    m.actuator_biasprm[passive, 2] = bias[passive] * strength[passive]
+    scale_muscle_strength(m, _lognormal(rng, config.strength_cv, m.nu))
     moving = m.body_weldid != 0
     mass = _lognormal(rng, config.mass_cv, m.nbody)
     m.body_mass[moving] *= mass[moving]
