@@ -17,10 +17,14 @@ commit 8a6244b, ``src/muscle_supermimic/tasks/tracking/mdp/commands.py``.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+import copy
+import functools
 import re
+from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
+import mujoco
+import numpy as np
 import torch
 from mjlab.managers.command_manager import CommandTerm, CommandTermCfg
 
@@ -29,10 +33,13 @@ from myosuite.envs.myo.tasks.mimic.tracking.config import MimicTaskCfg
 from myosuite.envs.myo.tasks.mimic.tracking.models import ModelInfo, model_cfg
 from myosuite.envs.myo.tasks.mimic.tracking.motion import MotionLib, load_motion_lib
 from myosuite.terms import mimic_track as mt
+from myosuite.viz.ghost_body_viz import GhostBodyViz
+from myosuite.viz.site_marker_viz import SiteMarkerViz
 
 if TYPE_CHECKING:
     from mjlab.entity import Entity
     from mjlab.envs import ManagerBasedRlEnv
+    from mjlab.viewer.debug_visualizer import DebugVisualizer
 
 
 def bin_ema(
@@ -417,6 +424,44 @@ class MotionCommand(CommandTerm):
     def _update_metrics(self) -> None:
         pass
 
+    # ------------------------------------------------------------------ drawing
+    @functools.cached_property
+    def _ghost_model(self) -> mujoco.MjModel:
+        """The scene model reduced to its bone meshes in the ghost color."""
+        m = copy.deepcopy(self._env.sim.mj_model)
+        bones = np.isin(m.geom_bodyid, self.robot.indexing.body_ids.cpu().numpy())
+        bones &= m.geom_type == mujoco.mjtGeom.mjGEOM_MESH
+        m.geom_matid[:] = -1
+        m.geom_rgba[:] = GhostBodyViz.skeleton_rgba
+        # mjlab's browser viewer draws every geom whose alpha is above 0
+        m.geom_rgba[~bones, 3] = 0.0
+        m.tendon_group[:] = m.site_group[:] = mujoco.mjNGROUP - 1  # hidden by default
+        return m
+
+    def _debug_vis_impl(self, visualizer: DebugVisualizer) -> None:
+        """Draw the reference body and its tracked body positions at frame ``f``."""
+        envs = list(visualizer.get_env_indices(self.num_envs))
+        if not envs:
+            return
+        f = self.f[envs].clamp(max=self.motion.num_frames - 1)
+        (p, quat, _, _), q, _ = self._reference_state(f)
+        origins, idx = self._env.scene.env_origins[envs], self.robot.indexing
+        qpos = torch.zeros(len(envs), self._ghost_model.nq, device=self.device)
+        qpos[:, idx.free_joint_q_adr] = torch.cat((p + origins, quat), -1)
+        qpos[:, idx.joint_q_adr] = q
+        targets = self.motion.frames["body_pos"][f] + origins[:, None]
+        for env, pose, points in zip(envs, qpos.cpu().numpy(), targets.cpu().numpy()):
+            visualizer.add_ghost_mesh(
+                pose,
+                self._ghost_model,
+                alpha=GhostBodyViz.skeleton_rgba[3],
+                label=f"ghost_{env}",
+            )
+            for point in points:
+                visualizer.add_sphere(
+                    point, SiteMarkerViz.sphere_radius, SiteMarkerViz.rgba
+                )
+
 
 @dataclass(kw_only=True)
 class MotionCommandCfg(CommandTermCfg):
@@ -427,6 +472,7 @@ class MotionCommandCfg(CommandTermCfg):
     entity_name: str = "robot"
     touch_sensor_name: str = "foot_touch"
     resampling_time_range: tuple[float, float] = (1.0e9, 1.0e9)
+    debug_vis: bool = True
 
     def build(self, env: ManagerBasedRlEnv) -> MotionCommand:
         return MotionCommand(self, env)
