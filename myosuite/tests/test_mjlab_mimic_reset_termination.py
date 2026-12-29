@@ -819,7 +819,7 @@ def test_sar_model_registers_the_body_that_it_fits(variant: str) -> None:
 def test_second_sar_registration_replaces_the_first(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, task_registry: dict[str, Any]
 ) -> None:
-    """Tutorial 5.5 registers random targets, then a clip: the clip was dropped."""
+    """After random targets, the registration of a clip was dropped."""
     from mjlab.tasks.registry import load_env_cfg, register_mjlab_task
 
     from myosuite.envs.myo.backends.mjlab import mimic_mjlab_env as mimic
