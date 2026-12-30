@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import pickle
 import re
+import warnings
 from collections.abc import Callable, Sequence
 from pathlib import Path
 from typing import Any
@@ -344,6 +345,7 @@ def load_policy(
         strict: Raise instead of falling back to a random policy.
         allow_provenance_mismatch: Explicitly override new deployment provenance
             mismatches after review. A present manifest is checked even if strict=False.
+            With *strict*, an unrecorded body (see *Raises*) then only warns.
         current_deployment: Actual configured deployment for custom I/O or references.
 
     Returns:
@@ -353,7 +355,8 @@ def load_policy(
     Raises:
         FileNotFoundError: *strict* and the checkpoint does not exist.
         ValueError: *strict* and the checkpoint is not an SB3 ``.zip`` or RSL-RL
-            ``.pt``/run directory, or its spaces do not match *env*.
+            ``.pt``/run directory, its spaces do not match *env*, or it records no body
+            and *env* is scaled to a subject (a warning without *strict*).
     """
 
     def random_policy(_obs: np.ndarray) -> np.ndarray:
@@ -390,7 +393,11 @@ def load_policy(
                 )
                 return random_policy
             checkpoint = any_ckpts[-1]
-    from myosuite.utils.deployment_manifest import validate_policy_manifest
+    from myosuite.utils.checkpoint_manifest import check_contract
+    from myosuite.utils.deployment_manifest import (
+        recorded_deployment,
+        validate_policy_manifest,
+    )
 
     validate_policy_manifest(
         checkpoint,
@@ -398,6 +405,24 @@ def load_policy(
         current=current_deployment,
         allow_mismatch=allow_provenance_mismatch,
     )
+    base = getattr(env, "unwrapped", env)
+    if (
+        getattr(base, "subject", None) is not None
+        and recorded_deployment(checkpoint) is None
+    ):
+        must_match = strict and not allow_provenance_mismatch
+        if base.spec is not None:
+            # A checkpoint that records no body counts as trained on the nominal one.
+            check_contract(base.spec.id, checkpoint.parent, env=env, strict=must_match)
+        else:
+            message = (
+                f"{checkpoint} has no deployment manifest, and the scaled env has no "
+                "spec (a copied env loses it), so their bodies cannot be compared. "
+                "Load the policy with the env that make_env returned."
+            )
+            if must_match:
+                raise ValueError(message)
+            warnings.warn(message, stacklevel=2)
     if checkpoint.suffix == ".zip":  # Stable-Baselines3
         try:
             model = load_sb3_model(checkpoint)
