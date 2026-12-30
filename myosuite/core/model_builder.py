@@ -824,7 +824,7 @@ class ModelBuilder:
         """Scale muscle peak forces to simulate sarcopenia.
 
         Args:
-            force_scale: Fraction of original peak force to retain (0–1).
+            force_scale: Factor on the active and passive peak force; positive.
 
         Returns:
             Self, for method chaining.
