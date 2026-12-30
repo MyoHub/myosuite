@@ -27,6 +27,7 @@ from mjlab.sim import SimulationCfg
 
 from myosuite.core.config import TaskConfig
 from myosuite.envs.myo.backends.mjlab.mjlab_env_base import normalize_mjlab_env_ids
+from myosuite.biomechanics.effort import muscle_saturation_bounds
 from myosuite.terms.base_action import sigmoid_muscle_activation
 
 if TYPE_CHECKING:  # pragma: no cover
@@ -251,6 +252,15 @@ class MyoMuscleActivationAction(ActionTerm):
             )
         if self.cfg.pre_physics_fn is not None:
             self.cfg.pre_physics_fn(self._env)
+
+    def muscle_action_bounds(self) -> tuple[torch.Tensor, float, float]:
+        """Policy actions of the muscles and their saturation bounds."""
+        clips = {"sigmoid": None, "direct": (-1.0, 1.0), "excitation": (0.0, 1.0)}
+        lo, hi = muscle_saturation_bounds(
+            sigmoid=self.cfg.action_mode == "sigmoid",
+            clip=clips[self.cfg.action_mode],
+        )
+        return self._raw_actions, lo, hi
 
     def apply_actions(self) -> None:
         self._entity.set_tendon_effort_target(

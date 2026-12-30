@@ -67,6 +67,7 @@ from typing import TYPE_CHECKING, Any
 
 import numpy as np
 
+from myosuite.biomechanics.effort import muscle_saturation_bounds
 from myosuite.core.trajectory_io import MotionClip
 from myosuite.envs.myo.backends.mjlab.mjlab_env_base import (
     MjlabEntityAccessor,
@@ -1713,6 +1714,9 @@ def _make_mimic_env_cfg(
     from myosuite.envs.myo.backends.mjlab.tasks.cpu_reference import (
         musclemimic_mujoco_cfg,
     )
+    from myosuite.envs.myo.backends.mjlab.tasks.mdp.saturation import (
+        add_muscle_saturation_metric,
+    )
     from myosuite.envs.myo.backends.mjlab.tasks.mdp.terminations import (
         SYNC_TERM,
         sync_forward,
@@ -1868,7 +1872,9 @@ def _make_mimic_env_cfg(
         env_cfg_kwargs["events"] = events
     if variant == "fullbody":  # the bimanual body has no pelvis: keep mjlab's camera
         env_cfg_kwargs["viewer"] = mimic_viewer_cfg(entity_name)
-    return ManagerBasedRlEnvCfg(**env_cfg_kwargs)
+    env_cfg = ManagerBasedRlEnvCfg(**env_cfg_kwargs)
+    add_muscle_saturation_metric(env_cfg)
+    return env_cfg
 
 
 # ---------------------------------------------------------------------------
@@ -2285,6 +2291,11 @@ class SARMuscleActivationAction(_SARActionTermBase):
         with with_no_grad:
             self._processed_actions[:] = self._sar(self._raw_actions)
 
+    def muscle_action_bounds(self) -> tuple[Any, float, float]:
+        """Muscle excitations (the policy acts on synergies) and saturation bounds."""
+        lo, hi = muscle_saturation_bounds(sigmoid=False)
+        return self._processed_actions, lo, hi
+
     def apply_actions(self) -> None:
         """Write muscle activations as the effort targets of the muscle tendons."""
         self._entity.set_tendon_effort_target(
@@ -2699,6 +2710,9 @@ def _make_directional_sar_env_cfg(
     from myosuite.envs.myo.backends.mjlab.register_mjlab_tasks import (
         _XmlWrappedActuatorCfg,
     )
+    from myosuite.envs.myo.backends.mjlab.tasks.mdp.saturation import (
+        add_muscle_saturation_metric,
+    )
     from myosuite.envs.myo.backends.mjlab.tasks.cpu_reference import (
         musclemimic_mujoco_cfg,
     )
@@ -2775,7 +2789,7 @@ def _make_directional_sar_env_cfg(
         episode_length_s as _cpu_episode_length_s,
     )
 
-    return ManagerBasedRlEnvCfg(
+    env_cfg = ManagerBasedRlEnvCfg(
         scene=scene_cfg,
         decimation=decimation,
         episode_length_s=_cpu_episode_length_s(
@@ -2788,6 +2802,8 @@ def _make_directional_sar_env_cfg(
         sim=SimulationCfg(mujoco=musclemimic_mujoco_cfg("fullbody", timestep=sim_dt)),
         viewer=mimic_viewer_cfg(entity_name),
     )
+    add_muscle_saturation_metric(env_cfg)
+    return env_cfg
 
 
 def register_directional_walk_sar(
