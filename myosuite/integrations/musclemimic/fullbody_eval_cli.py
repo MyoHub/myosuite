@@ -584,47 +584,22 @@ def _mjlab_play_main(argv: list[str]) -> int:
 
     logging.basicConfig(level=logging.WARNING if _known.quiet else logging.INFO)
 
+    from myosuite.envs.myo.backends.mjlab.register_mjlab_tasks import (
+        bootstrap_myosuite_mjlab_registry,
+        register_mjlab_tasks,
+    )
+
     # If --motion_path given, register Mimic tasks in trajectory mode so
     # mjlab play's NativeMujocoViewer tracks the clip's reference targets.
-    try:
-        from myosuite.envs.myo.backends.mjlab.register_mjlab_tasks import (
-            register_mjlab_tasks,
+    if _known.motion_path:
+        from myosuite.core.trajectory_io import resolve_motion_path
+
+        bootstrap_myosuite_mjlab_registry(
+            clip_path=resolve_motion_path(_known.motion_path)
         )
-
-        if _known.motion_path:
-            from myosuite.core.trajectory_io import (
-                load_motion_clip,
-                resolve_motion_path,
-            )
-            from myosuite.envs.myo.backends.mjlab.mimic_mjlab_env import (
-                register_mimic_mjlab_tasks_with_clip,
-            )
-            from mjlab.tasks.registry import register_mjlab_task as _rmt
-            from myosuite.envs.myo.backends.mjlab.register_mjlab_tasks import (
-                _elbow_ppo_runner_cfg,
-            )
-
-            try:
-                motion_file = resolve_motion_path(_known.motion_path)
-                clip = load_motion_clip(motion_file, expected_nq=89, expected_nv=88)
-                register_mimic_mjlab_tasks_with_clip(
-                    _rmt, _elbow_ppo_runner_cfg, clip=clip
-                )
-                logger.info(
-                    "Registered trajectory mode with clip: %s", _known.motion_path
-                )
-            except Exception as err:
-                logger.warning(
-                    "Could not load --motion_path %r (%s); "
-                    "falling back to random-target mode.",
-                    _known.motion_path,
-                    err,
-                )
-                register_mjlab_tasks()
-        else:
-            register_mjlab_tasks()
-    except Exception as err:
-        logger.warning("Task registration failed (may already be registered): %s", err)
+        logger.info("Registered trajectory mode with clip: %s", _known.motion_path)
+    else:
+        register_mjlab_tasks()
 
     # Resolve --path to a mjlab-compatible --checkpoint if possible.
     # --path may reference an Orbax/JAX checkpoint (hf://... or local dir).
