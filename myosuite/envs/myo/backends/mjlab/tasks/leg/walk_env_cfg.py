@@ -31,9 +31,9 @@ from myosuite.envs.myo.backends.mjlab.tasks.leg.terrain import add_terrain
 from myosuite.envs.myo.backends.mjlab.tasks.leg.stand_env_cfg import (
     _NCONMAX,
     _NJMAX,
-    hide_terrain,
 )
 from myosuite.envs.myo.tasks.basic.leg.walk import LegWalkEnvV0
+from myosuite.utils.spec_processing import hide_terrain
 
 ENTITY = "robot"
 # LegTerrainEnvV0 ends the episode when the centre of mass is < 0.61 m above the feet.
