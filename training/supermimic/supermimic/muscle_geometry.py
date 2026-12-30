@@ -365,8 +365,14 @@ class MuscleGeometry:
         return L, Ld
 
     def _wrap(self, x0, x1, gpos, gR, side):
-        """util_misc.wrap for every site-geom-site triple: (wrap length or -1, 3D tangent points in world)."""
-        r = self.geom_radius[self.tri_g].expand(x0.shape[:-1])
+        """util_misc.wrap for every site-geom-site triple: (wrap length or -1, 3D tangent points in world).
+
+        Solved in float64. In float32 a short arc can turn into a full circle, and the Newton solve of
+        inside wraps stops early.
+        """
+        dtype = x0.dtype
+        x0, x1, gpos, gR, side = (v.double() for v in (x0, x1, gpos, gR, side))
+        r = self.geom_radius[self.tri_g].expand(x0.shape[:-1]).double()
         gRt = gR.transpose(-1, -2)
         p0, p1, sp = mv3(gRt, x0 - gpos), mv3(gRt, x1 - gpos), mv3(gRt, side - gpos)
         cyl = self.tri_cyl.expand(r.shape).unsqueeze(-1)
@@ -417,7 +423,7 @@ class MuscleGeometry:
         wl = torch.where(c & (wl >= 0), _sqrt(wl * wl + (z1 - z0) ** 2), wl)
         w0 = mv3(gR, res0) + gpos
         w1 = mv3(gR, res1) + gpos
-        return wl, w0, w1
+        return wl.to(dtype), w0.to(dtype), w1.to(dtype)
 
     def force(
         self, L: torch.Tensor, Ld: torch.Tensor, act: torch.Tensor
