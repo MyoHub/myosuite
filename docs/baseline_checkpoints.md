@@ -150,19 +150,21 @@ models have the same sizes, options and geom contact settings (contype, conaffin
 margin); the TableTennis envs' total mass differs by 0.2 g. The dynamics differ in these places:
 
 - **Muscle paths.** MuJoCo 4 chooses the side of a tendon wrap by a new rule. `myo-sim` 0.3 moves three side sites, so
-  `LAT2` and `SUP` keep their MuJoCo 3 path in all sampled postures and `TMAJ` at the default pose. `BIClong`, `DELT1`, `LAT3` and
-  `TMAJ` still differ in up to 5 % of random postures, where their paths already jump on MuJoCo 3. Nine CPU envs do not
-  get these side sites, because their bodies do not come from `myo-sim`. `myoChallengeBimanual-v0` and its `myoSarc` and
-  `myoFati` variants use the arm bundled with MyoSuite. If `musclemimic_models` is installed,
-  `myoFullBodyDirectional-v0`, `myoFullBodyWaypoint-v0`, `myoMimicFullbody-v0`, `myoMuscleMimicFullbody-v0`,
-  `myoMimicBimanual-v0` and `myoMuscleMimicBimanual-v0` use its bodies, and so do their mjlab tasks, the SAR tasks and
-  the MJX versions. Without that package, these six envs use the bodies of `myo-sim`, where the three muscles keep their
-  paths as described above. With the other bodies, `TMAJ` is at least 14.8 mm and `LAT2` 12.8 mm shorter on MuJoCo 4.2
-  than on 3.11 in all 300 sampled postures, and `SUP` is up to 34.5 mm shorter in 11 to 13 % of them. In the bundled
-  arm, `BIClong` also has another length in 20 % of these postures (up to 100 mm shorter), `INFSP` in 6 % (up to 99 mm)
-  and `BICshort` in 4 % (up to 27 mm) (#905). All leg muscle paths are identical on 3.11 and 4.2 in 3,000 random
-  postures of `myoLegWalk-v0` that respect the coupled joints. Setting the knee without its coupled kneecap joints, as
-  in the raw `qpos0`, shifts `recfem_r` and `recfem_l` by 171 mm.
+  `LAT2` and `SUP` keep their MuJoCo 3 path in all sampled postures and `TMAJ` at the default pose. `BIClong`, `DELT1`,
+  `LAT3` and `TMAJ` still differ in up to 5 % of random postures, where their paths already jump on MuJoCo 3. Nine CPU
+  envs do not get these side sites, because their bodies do not come from `myo-sim`. `myoChallengeBimanual-v0` and its
+  `myoSarc` and `myoFati` variants use the arm bundled with MyoSuite. Since 3.3.0 this arm has the side sites of
+  `myo-sim` 0.3 for `LAT2` and `TMAJ`: `LAT2` keeps its MuJoCo 3 path in 2,000 random postures, and `TMAJ` differs in
+  1.5 % of them (up to 32 mm). If `musclemimic_models` is installed, `myoFullBodyDirectional-v0`,
+  `myoFullBodyWaypoint-v0`, `myoMimicFullbody-v0`, `myoMuscleMimicFullbody-v0`, `myoMimicBimanual-v0` and
+  `myoMuscleMimicBimanual-v0` use its bodies, and so do their mjlab tasks, the SAR tasks and the MJX versions. Without
+  that package, these six envs use the bodies of `myo-sim`, where the three muscles keep their paths as described above.
+  With the bodies of `musclemimic_models`, `TMAJ` is at least 14.8 mm and `LAT2` 12.8 mm shorter on MuJoCo 4.2 than on
+  3.11 in all 300 sampled postures. With these bodies and the bundled arm, `SUP` is up to 34.5 mm shorter in 11 to 13 %
+  of them. In the bundled arm, `BIClong` also has another length in 20 % of these postures (up to 100 mm shorter),
+  `INFSP` in 6 % (up to 99 mm) and `BICshort` in 4 % (up to 27 mm) (#905). All leg muscle paths are identical on 3.11
+  and 4.2 in 3,000 random postures of `myoLegWalk-v0` that respect the coupled joints. Setting the knee without its
+  coupled kneecap joints, as in the raw `qpos0`, shifts `recfem_r` and `recfem_l` by 171 mm.
 - **Contacts.** Capsule-heightfield contacts are computed differently. For a foot capsule on the rough terrain,
   rebuilt standalone at one state, the contact distance is -1.486 mm on 3.11 and +0.006 mm on 4.0.1; the vertical
   clearance of the capsule above MuJoCo's triangulation of the same terrain, an upper bound on the true distance, is

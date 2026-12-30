@@ -13,6 +13,12 @@ All notable changes to this project are documented in this file.
   `make_env(env_id, seed=...)` now seeds every single-agent env. The `ModularTaskEnv` ids, `myoMimicFullbody-v0`,
   `myoMimicBimanual-v0` and `myoFullBodyDirectional-v0` ignored the seed until a reset passed one.
 
+### Fixed
+
+* **Two shoulder muscles of the bundled arm keep their path on MuJoCo 4.** MuJoCo 4 chooses the side of a tendon wrap by a
+  new rule, which shortened `TMAJ` by 14.8 mm and `LAT2` by 12.8 mm in `myoChallengeBimanual-v0` and its `myoSarc` and
+  `myoFati` variants. Their side sites now have the positions of `myo-sim` 0.3. On MuJoCo 3 nothing changes.
+
 ## [3.2.0]
 
 Release date and downloads: [v3.2.0 on GitHub](https://github.com/MyoHub/myosuite/releases/tag/v3.2.0).

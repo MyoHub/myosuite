@@ -226,7 +226,7 @@
                                 <site name="TMAJ_TMAJ-P1" pos="0.00998 -0.05419 -0.00568"/>
                                 <site name="TMAJ_TMAJ-P2" pos="-0.00625597 -0.049991 -0.0159345"/>
                                 <site name="LAT_TMAJ2hh_sphere_TMAJ_2_sidesite" pos="-0.0129153 -0.0208485 -0.0110803"/>
-                                <site name="TMAJ_LAThum_cylinder_TMAJ_1_sidesite" pos="0.0707 0.0257 0.0645"/>
+                                <site name="TMAJ_LAThum_cylinder_TMAJ_1_sidesite" pos="-0.005755 -0.043457 0.006894"/>
                                 <site name="PECM1_PECM1-P1" pos="0.01169 -0.04191 0.0078"/>
                                 <site name="PECM1_PECM1-P2" pos="0.0210522 -0.01996 0.00793506"/>
                                 <site name="PEC1hh_ellipsoid_PECM1_2_sidesite" pos="0.00259407 -0.0252892 -0.00394296" rgba="1 0 0 0"/>
@@ -244,7 +244,7 @@
                                 <site name="LAT2_LAT2-P1" pos="0.00968 -0.04071 -0.00611"/>
                                 <site name="LAT2_LAT2-P2" pos="-0.00769792 -0.0421159 -0.0156065"/>
                                 <site name="LAT_TMAJ2hh_sphere_LAT2_2_sidesite" pos="-0.0157083 -0.017011 -0.0250469" rgba="1 0 0 0"/>
-                                <site name="TMAJ_LAThum_cylinder_LAT2_1_sidesite" pos="0.0707 0.0257 0.0645"/>
+                                <site name="TMAJ_LAThum_cylinder_LAT2_1_sidesite" pos="-0.004875 -0.043498 0.007317"/>
                                 <site name="LAT3_LAT3-P1" pos="0.01208 -0.03922 -0.00416"/>
                                 <site name="LAT3_LAT3-P2" pos="-0.0116777 -0.0435673 -0.0143472"/>
                                 <site name="LAT_TMAJ2hh_sphere_LAT3_2_sidesite" pos="-0.014069 -0.0219399 -0.00787017"/>
