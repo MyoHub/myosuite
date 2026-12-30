@@ -18,8 +18,8 @@ Prosthesis Co-Manipulation
 
 A :ref:`myoArm` model and a Modular Prosthetic Limb (`MPL <https://www.jhuapl.edu/work/projects-and-missions/revolutionizing-prosthetics/research>`__)
 involved in moving an object between two tables with a handover. This task requires delicate coordination of the
-object without dropping it or destroying it (maximum force on the object for success), and a mandatory handover between
-the MyoArm and the MPL to move the objects between two locations.
+object without dropping it or destroying it (maximum force on the object for success), and a mandatory handover from
+the MyoArm to the MPL to move the objects between two locations.
 
 
 .. image:: images/MyoChallenge24_manip.png
@@ -32,8 +32,10 @@ Objective
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
 
-Move the object between two locations with a handover between a hand and a prosthesis. The task parameters will be randomized to provide a comprehensive
-test to the controller's performance. The randomization will include but not limited to: object type, object weight and even friction during each environmental reset.
+Move the object between two locations. The MyoArm picks up the object at the start location and passes it to the MPL, which places it at the goal location. The task parameters will be randomized to provide a comprehensive
+test to the controller's performance. The randomization will include but not limited to: object size, mass and friction during each environmental reset.
+
+Maximum time: 10 s (1000 steps).
 
 
 
@@ -43,7 +45,9 @@ Action Space
 
 
 The action spaces includes two major parts, the :ref:`myoArm` and the `MPL <https://www.jhuapl.edu/work/projects-and-missions/revolutionizing-prosthetics/research>`__.
-Muscles control values for myoArm are given as continuous values between  :math:`[0, 1]`, details on how this value to force mapping take place can be founda at
+Muscles control values for myoArm are given as continuous values between  :math:`[-1, 1]`. The environment maps them with the sigmoid :math:`1 / (1 + exp(-5 (a - 0.5)))` to values between 0.0006 and 0.92.
+With :code:`normalize_act=False`, muscle values are given between :math:`[0, 1]` and prosthesis values in the control ranges of the prosthesis actuators.
+Details on how the muscle value to force mapping takes place can be found at
 this `mujoco doc <https://mujoco.readthedocs.io/en/stable/modeling.html#cmuscle>`__.
 
 The action for the prosthetic hand is controlled in terms of each joint angle. A normalisation is applied such that all joint angle in radiance can be
@@ -62,46 +66,6 @@ During training, participants are encouraged to add new keys to the obs_dict to 
 or directly from the simulator might not be accessible during submission evaluations.
 
 
-.. temporary change backup
-.. +-----------------------------------------+-----------------------------+-----------------+
-.. | **Description**                         |        **Access**           |   **Dimension** |
-.. +-----------------------------------------+-----------------------------+-----------------+
-.. | Time                                    | obs_dict['time']            |  (1x1)          |
-.. +-----------------------------------------+-----------------------------+-----------------+
-.. | Joint positions of myoArm               | obs_dict['myohand_qpos']    | (38x1)          |
-.. +-----------------------------------------+-----------------------------+-----------------+
-.. | Joint velocity of myoArm                | obs_dict['myohand_qvel']    | (38x1)          |
-.. +-----------------------------------------+-----------------------------+-----------------+
-.. | Joint positions of MPL                  | obs_dict['pros_hand_qpos']  | (27x1)          |
-.. +-----------------------------------------+-----------------------------+-----------------+
-.. | Joint velocity of MPL                   | obs_dict['pros_hand_qvel']  | (26x1)          |
-.. +-----------------------------------------+-----------------------------+-----------------+
-.. | Joint positions of object               | obs_dict['object_qpos']     | (7x1)           |
-.. +-----------------------------------------+-----------------------------+-----------------+
-.. | Joint velocity of object                | obs_dict['object_qvel']     | (6x1)           |
-.. +-----------------------------------------+-----------------------------+-----------------+
-.. | Contact information of object           | obs_dict['touching_body']   | (5x1)           |
-.. +-----------------------------------------+-----------------------------+-----------------+
-.. | Starting position                       | obs_dict['start_pos']       | (2x1)           |
-.. +-----------------------------------------+-----------------------------+-----------------+
-.. | Goal position                           | obs_dict['goal_pos']        | (2x1)           |
-.. +-----------------------------------------+-----------------------------+-----------------+
-.. | Muscle activation of myoHand            | obs_dict['act']             | (63x1)          |
-.. +-----------------------------------------+-----------------------------+-----------------+
-.. | Palm location                           | obs_dict['palm_pos']        | (3x1)           |
-.. +-----------------------------------------+-----------------------------+-----------------+
-.. | Finger tip location                     | obs_dict['fin_i']           | (3x5)           |
-.. +-----------------------------------------+-----------------------------+-----------------+
-.. | MPL palm location                       | obs_dict['Rpalm_pos']       | (3x1)           |
-.. +-----------------------------------------+-----------------------------+-----------------+
-.. | Object position                         | obs_dict['obj_pos']         | (3x1)           |
-.. +-----------------------------------------+-----------------------------+-----------------+
-.. | Hand reaching error                     | obs_dict['reach_err']       | (3x1)           |
-.. +-----------------------------------------+-----------------------------+-----------------+
-.. | Hand passing error                      | obs_dict['pass_err']        | (3x1)           |
-.. +-----------------------------------------+-----------------------------+-----------------+
-
-
 +-----------------------------------------+-----------------------------+-----------------+
 | **Description**                         |        **Access**           |   **Dimension** |
 +-----------------------------------------+-----------------------------+-----------------+
@@ -111,7 +75,7 @@ or directly from the simulator might not be accessible during submission evaluat
 +-----------------------------------------+-----------------------------+-----------------+
 | Joint velocity of myoArm                | obs_dict['myohand_qvel']    | (38x1)          |
 +-----------------------------------------+-----------------------------+-----------------+
-| Joint positions of MPL                  | obs_dict['pros_hand_qpos']  | (27x1)          |
+| Joint positions of MPL                  | obs_dict['pros_hand_qpos']  | (26x1)          |
 +-----------------------------------------+-----------------------------+-----------------+
 | Joint velocity of MPL                   | obs_dict['pros_hand_qvel']  | (26x1)          |
 +-----------------------------------------+-----------------------------+-----------------+
@@ -279,14 +243,14 @@ Observation Space
 +-----------------------------------------+-----------------------------+-----------------+
 | Terrain type (see below)                |   obs_dict['terrain']       | (1x1)           |
 +-----------------------------------------+-----------------------------+-----------------+
-| Torso angle                             |                             |                 |
+| Pelvis orientation                      |                             |                 |
 | (quaternion in world frame)             |   obs_dict['torso_angle']   |  (4x1)          |
 +-----------------------------------------+-----------------------------+-----------------+
 | Joint positions                         |                             |                 |
-| (except those from the prosthetic leg)  | obs_dict['internal_qpos']   |  (21x1)         |
+| (except those from the prosthetic leg)  | obs_dict['internal_qpos']   |  (17x1)         |
 +-----------------------------------------+-----------------------------+-----------------+
 | Joint velocities                        |                             |                 |
-| (except those from the prosthetic leg)  | obs_dict['internal_qvel']   | (21x1)          |
+| (except those from the prosthetic leg)  | obs_dict['internal_qvel']   | (17x1)          |
 +-----------------------------------------+-----------------------------+-----------------+
 | Ground reaction forces                  | obs_dict['grf']             |  (2x1)          |
 | (only for biological leg)               |                             |                 |
@@ -301,10 +265,10 @@ Observation Space
 +-----------------------------------------+-----------------------------+-----------------+
 | Muscle forces                           | obs_dict['muscle_force']    | (54x1)          |
 +-----------------------------------------+-----------------------------+-----------------+
-| Model center of mass position           |                             |  (3x1)          |
+| Root position, x and y                  |                             |  (2x1)          |
 | (in world frame)                        |  obs_dict['model_root_pos'] |                 |
 +-----------------------------------------+-----------------------------+-----------------+
-| Model center of mass velocity           |  obs_dict['model_root_vel'] |   (3x1)         |
+| Root velocity, x and y                  |  obs_dict['model_root_vel'] |   (2x1)         |
 | (in world frame)                        |                             |                 |
 +-----------------------------------------+-----------------------------+-----------------+
 | Height map                              |  obs_dict['hfield']         | (100x1)         |
@@ -312,7 +276,14 @@ Observation Space
 
 
 
+The default observation vector has 260 entries: :code:`internal_qpos`, :code:`internal_qvel`, :code:`grf`, :code:`torso_angle`, :code:`model_root_pos`, :code:`model_root_vel`, :code:`muscle_length`, :code:`muscle_velocity`, :code:`muscle_force` and :code:`act`, in this order.
+:code:`time`, :code:`terrain`, :code:`socket_force` and :code:`hfield` are in :code:`obs_dict` only. To add them to the vector, list them in the :code:`obs_keys` argument together with the default keys.
+
 **Description of observations**
+
+    - The joint velocities are multiplied by the control time step (0.005 s).
+
+    - The muscle forces are divided by 1000. Muscle forces and velocities are clipped to [-100, 100].
 
     - Terrain type codes are given as:
 
@@ -398,9 +369,9 @@ Please note that the variation parameters are subject to change in the actual ev
 
 The two environments are :code:`myoChallengeOslRunRandom-v0` and :code:`myoChallengeOslRunFixed-v0` and can be accessed via :code:`env = make_env("myoChallengeOslRunRandom-v0", normalize_act=False)`
 
-The :code:`myoChallengeOslRunFixed-v0` environment is a simplified version of the :code:`myoChallengeOslRunRandom-v0` environment for participants to begin with, with a flat ground, but 100m track
+The :code:`myoChallengeOslRunFixed-v0` environment is a simplified version of the :code:`myoChallengeOslRunRandom-v0` environment for participants to begin with, with a flat ground and a 30 m course
 
-The :code:`myoChallengeOslRunRandom-v0` similarly includes a 100 meters track, with a 20m initial stretch of flat ground, and the remaining 80m of increasingly difficult terrain
+The :code:`myoChallengeOslRunRandom-v0` includes a 104 m track, with a 24 m initial stretch of flat ground, and the remaining 80 m of increasingly difficult terrain
 
 The environment in evaluation will be similar to the :code:`myoChallengeOslRunRandom-v0` environment
 
