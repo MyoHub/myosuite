@@ -7,7 +7,7 @@
     python scripts/mimic/retarget_amass.py /path/to/amass/KIT --trim 3 \
         --body-models /path/to/amass/body_models/smplh --model myofullbody --workers 12
 
-Every ``*_poses.npz`` under the input (a directory or a ``.txt`` list) is fitted in
+Every ``*_poses.npz`` under an input directory, or every file of a ``.txt`` list, is fitted in
 parallel and written, in the layout ``myoMimic-v0``'s motion library reads, to
 ``<out-root>/<dataset>/<path relative to the input>`` (default out-root:
 ``~/.cache/myosuite/mimic/<model>-<myo_sim version>``, dataset: the input folder's
@@ -96,6 +96,13 @@ def choose_workers(requested: int) -> int:
 
 
 def _init(model_name: str, version: str, body_models: str, trim: int) -> None:
+    try:
+        _setup(model_name, version, body_models, trim)
+    except Exception as err:  # raised here, the pool restarts the worker without end
+        _STATE["error"] = f"worker setup: {type(err).__name__}: {err}"
+
+
+def _setup(model_name: str, version: str, body_models: str, trim: int) -> None:
     for var in ("OMP_NUM_THREADS", "MKL_NUM_THREADS", "OPENBLAS_NUM_THREADS"):
         os.environ[var] = "1"
     import warnings  # noqa: PLC0415
@@ -132,6 +139,8 @@ def _twist(
 def _work(job: tuple[str, str, str, dict[str, Any]]) -> dict[str, Any]:
     src, dst, label, curation = job
     s = _STATE
+    if "error" in s:
+        return {"error": s["error"], "source": src}
     rt, model, lmap = s["rt"], s["model"], s["lmap"]
     curation = {"quality_flags": [], **curation}
     try:
@@ -266,6 +275,8 @@ def stamp(root: Path, model_name: str) -> int:
 
 def main(argv: list[str] | None = None) -> int:
     """Retarget a directory or list of AMASS clips; returns the number of failed clips."""
+    from myosuite.biomechanics import retarget_smplh as rs  # noqa: PLC0415
+
     p = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     p.add_argument(
         "input", nargs="?", help="AMASS directory or .txt list of *_poses.npz"
@@ -276,7 +287,7 @@ def main(argv: list[str] | None = None) -> int:
         metavar="DIR",
         help="only record the body's kinematic fingerprint in the clips under DIR",
     )
-    p.add_argument("--model", default="myofullbody")
+    p.add_argument("--model", default="myofullbody", choices=sorted(rs.SMPLH_MAPS))
     p.add_argument(
         "--out-root",
         default="",
@@ -332,9 +343,9 @@ def main(argv: list[str] | None = None) -> int:
             p.error(f"{src} lists no clips")
         base = Path(os.path.commonpath([str(f.parent) for f in files]))
     else:
-        files, base = sorted(src.rglob("*.npz")), src
+        files, base = sorted(src.rglob("*_poses.npz")), src
         if not files:
-            p.error(f"no .npz clips under {src}")
+            p.error(f"no *_poses.npz clips under {src}")
     if args.limit:
         files = files[: args.limit]
     out_root = (
@@ -372,8 +383,6 @@ def main(argv: list[str] | None = None) -> int:
     ]
     summary = rt.summarize(metas) if metas else {"clips": 0, "frames": 0, "fit_ms_per_frame": 0,
                                                   "stats": {}, "flagged": []}  # fmt: skip
-    from myosuite.biomechanics import retarget_smplh as rs  # noqa: PLC0415
-
     lmap = rs.SMPLH_MAPS[args.model]
     summary.update(model=args.model, model_version=version, landmark_map=lmap.name,
                    landmark_map_version=lmap.version, trim=args.trim, out_root=str(out_root / dataset),
@@ -394,4 +403,4 @@ def main(argv: list[str] | None = None) -> int:
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    sys.exit(min(main(), 1))  # a raw count wraps to 0 at 256
