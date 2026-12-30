@@ -154,15 +154,32 @@ mjlab twin builds the same model from the same registration:
   reset to the same pose.
 * Thresholds in metres stay task parameters, for example the fall height
   ``min_height`` (0.8 m). On the CPU, pass it with the scales. On mjlab,
-  ``make_env`` takes only ``scales`` and ``total_mass`` for these envs. Set the
-  height with ``rebuild_twin_cfg(env_id, task_kwargs={"scales": ...,
+  ``make_env`` takes only the task kwargs ``scales`` and ``total_mass`` for these
+  envs. Set the height with ``rebuild_twin_cfg(env_id, task_kwargs={"scales": ...,
   "min_height": ...})`` from ``myosuite.envs.myo.backends.mjlab.tasks.registration``,
-  and build mjlab's ``ManagerBasedRlEnv`` from this config. In ``myoLegWalk-v0``
-  the centre of mass starts at 1.00 m times a whole-body factor, so a factor of
-  0.9 leaves 10 cm before the episode ends as a fall, instead of 20 cm. Below 0.8,
-  it ends on the first step.
+  and build mjlab's ``ManagerBasedRlEnv`` from this config.
 * ``scripts/train_mjlab.py`` has no option for a subject yet. To train one, build
   the task with ``rebuild_twin_cfg(env_id, task_kwargs=...)`` in your own script.
+
+A smaller body starts closer to the fall height. In ``myoLegWalk-v0`` the centre of
+mass starts at about 1.00 m times a whole-body factor, so a factor of 0.9 leaves 10 cm
+before the episode ends as a fall, instead of 20 cm. For any ``scales``, read this
+distance after a reset, before a training run:
+
+.. code-block:: python
+
+    cpu.reset(seed=0)
+    start = cpu.unwrapped.data.subtree_com[0, 2]  # height of the centre of mass
+    print(start - cpu.unwrapped.min_height)  # 0.198 for the nominal body
+
+The centre of mass drops by about 2 mm in the first step. A smaller or negative
+distance ends the episode in that step, for example -7 mm with a whole-body factor of
+0.79. A positive distance can also be too short: a factor of 0.82 leaves 22 mm, and with
+zero actions the episode ends on step 6. Lower ``min_height`` for such a body. The
+nominal limit is 80% of the start height.
+
+The mjlab twin starts at the same height. If you set another ``min_height`` on mjlab,
+pass it to ``cpu`` too.
 
 Mass
 ----
