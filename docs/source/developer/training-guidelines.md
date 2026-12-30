@@ -91,7 +91,7 @@ Put the table and curves in the method's README. Pin the checkpoints and evaluat
 Keep in `myosuite/`:
 
 - environments and tasks
-- default per-task runner configurations registered with their environments through `register_cpu_twins` / `register_mjlab_task` (for example, `myo_ppo_runner_cfg` in `myosuite/envs/myo/backends/mjlab/tasks/rl.py`)
+- default per-task runner configurations registered with their environments through `register_cpu_twins` / `register_myosuite_mjlab_task` (for example, `myo_ppo_runner_cfg` in `myosuite/envs/myo/backends/mjlab/tasks/rl.py`)
 - observation, reward, and termination contracts
 - simulation/backend functionality
 - reusable biomechanical/runtime functionality
