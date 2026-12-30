@@ -58,8 +58,7 @@ jobs:
       fail-fast: false
       # PRs into dev and pushes to dev run Ubuntu 3.11 only; macOS, Windows and Python
       # 3.13 / 3.15 run on release PRs into main, pushes to main and manual runs. CI
-      # starts at 3.11, the recommended default (3.10 stays installable but is not
-      # tested); 3.13 tests the NumPy 2.5+ (>=3.12) wheel line together with mjlab
+      # starts at 3.11, the oldest supported version; 3.13 tests the NumPy 2.5+ (>=3.12) wheel line together with mjlab
       # (<3.14); 3.15 (ONNX-free native CPU path) covers the newest Python. Both run
       # on Linux only, since dependency resolution and Python-level
       # incompatibilities are OS-independent.
