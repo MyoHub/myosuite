@@ -6,6 +6,7 @@
 
 from __future__ import annotations
 
+import mujoco
 import numpy as np
 import pytest
 
@@ -73,3 +74,24 @@ def test_chasetag_repeller_equilibrium_fallback_and_single_keyframe_clamp() -> N
         assert qpos_rand.shape == (fb_env.model.nq,)
     finally:
         fb_env.close()
+
+
+def test_chasetag_start_at_a_patch_border_keeps_feet_out_of_terrain() -> None:
+    env = make_env("myoChallengeChaseTagP2-v0").unwrapped
+    try:
+        env.reset(seed=0)
+        field, terrain = env.heightfield, env.model.geom("terrain").id
+
+        def depth() -> float:
+            mujoco.mj_forward(env.model, env.data)
+            contacts = (c for c in env.data.contact if terrain in c.geom)
+            return max((-c.dist for c in contacts), default=0.0)
+
+        field.hfield.data[:] = 1.0  # the full height everywhere
+        env.data.qpos[:2] = -2.0  # the corner of four patches
+        field.flatten_agent_patch(env.data.qpos)
+        assert depth() > 0.05
+        env._maybe_flatten_agent_patch(env.data.qpos)
+        assert depth() < 0.001
+    finally:
+        env.close()

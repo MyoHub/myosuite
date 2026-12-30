@@ -902,6 +902,12 @@ class ChaseTagEnv(MuscleActionMixin, MyoGymnasiumEnv, EzPickle):
     def _maybe_flatten_agent_patch(self, qpos: np.ndarray) -> None:
         if self.heightfield is not None:
             self.heightfield.flatten_agent_patch(qpos)
+            feet = [
+                self.model.body(f"{part}_{side}").id
+                for part in ("talus", "calcn", "toes")
+                for side in "lr"
+            ]
+            self.heightfield.flatten_patches_under(feet)
             # Runs after this reset's terrain sample, so one upload covers both edits.
             self._upload_hfield_to_renderers(
                 int(self.model.geom_dataid[self.model.geom("terrain").id])
