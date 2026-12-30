@@ -35,6 +35,18 @@ total_mass=...)`` builds a task for that subject, on the CPU and on mjlab.
    measured person has not been shown, the arms have not been compared with OpenSim, and joint stiffness
    and damping are not scaled.
 
+``myo_sim.check_scaled_model(model, reference)`` checks a scaled model against the
+unscaled one: normalised muscle lengths, signs of the moment arms in the default
+pose, and stability and joint couplings in a short simulation:
+
+.. code-block:: python
+
+    from myo_sim import check_scaled_model
+
+    model = scale_model(spec, {"femur_r": 1.08, "tibia_r": (1.0, 0.96, 1.0)})
+    checks = check_scaled_model(model, spec.copy().compile())
+    checks.passed  # False: checks["operating_range"].detail names the muscles
+
 ``scale_model`` never changes the spec it is given. Joints, actuators, sites and
 tendons stay the same, so an env's observation and action spaces do not change.
 
@@ -100,6 +112,20 @@ Rows with NaN (missing markers) are skipped. A fitted factor outside 0.5 to 2 is
 refused, since it usually means millimetres or mismatched points; pass the
 factors directly if they are meant.
 
+For skin markers, pass one pair per segment: two markers that lie far apart. The
+markers of a segment can lie almost on a plane, and noise then dominates the factor
+across it. In a `simulation <https://github.com/MyoHub/myosuite/issues/562#issuecomment-8124725466>`__
+with five markers of the right femur, a true factor of 1.08 and 5 mm of noise
+(standard deviation per axis), 243 of 300 fits with three factors were refused. In the
+other 57, the factor across the plane had a standard deviation of 0.47. The pair with
+the largest distance (0.29 m) gave factors with a mean of 1.080 and a standard
+deviation of 0.024:
+
+.. code-block:: python
+
+    pair = [2, 4]  # rows of the two markers that lie farthest apart
+    scales = {"femur_r": (model_points[pair], measured[pair])}
+
 A subject in an environment
 ---------------------------
 
@@ -127,13 +153,33 @@ mjlab twin builds the same model from the same registration:
 * The reset keyframe keeps its nominal ground clearance, and both backends
   reset to the same pose.
 * Thresholds in metres stay task parameters, for example the fall height
-  ``min_height`` (0.8 m). On the CPU, pass it with the scales. The mjlab
-  backend takes only ``scales`` and ``total_mass`` as task kwargs; any other
-  needs its own registration. In ``myoLegWalk-v0`` the centre of mass starts at
-  1.00 m times a whole-body factor, so a factor of 0.9 leaves 10 cm before the
-  episode ends as a fall, instead of 20 cm. Below 0.8, it ends on the first step.
+  ``min_height`` (0.8 m). On the CPU, pass it with the scales. On mjlab,
+  ``make_env`` takes only the task kwargs ``scales`` and ``total_mass`` for these
+  envs. Set the height with ``rebuild_twin_cfg(env_id, task_kwargs={"scales": ...,
+  "min_height": ...})`` from ``myosuite.envs.myo.backends.mjlab.tasks.registration``,
+  and build mjlab's ``ManagerBasedRlEnv`` from this config.
 * ``scripts/train_mjlab.py`` has no option for a subject yet. To train one, build
   the task with ``rebuild_twin_cfg(env_id, task_kwargs=...)`` in your own script.
+
+A smaller body starts closer to the fall height. In ``myoLegWalk-v0`` the centre of
+mass starts at about 1.00 m times a whole-body factor, so a factor of 0.9 leaves 10 cm
+before the episode ends as a fall, instead of 20 cm. For any ``scales``, read this
+distance after a reset, before a training run:
+
+.. code-block:: python
+
+    cpu.reset(seed=0)
+    start = cpu.unwrapped.data.subtree_com[0, 2]  # height of the centre of mass
+    print(start - cpu.unwrapped.min_height)  # 0.198 for the nominal body
+
+The centre of mass drops by about 2 mm in the first step. A smaller or negative
+distance ends the episode in that step, for example -7 mm with a whole-body factor of
+0.79. A positive distance can also be too short: a factor of 0.82 leaves 22 mm, and with
+zero actions the episode ends on step 6. Lower ``min_height`` for such a body. The
+nominal limit is 80% of the start height.
+
+The mjlab twin starts at the same height. If you set another ``min_height`` on mjlab,
+pass it to ``cpu`` too.
 
 Mass
 ----
@@ -145,6 +191,28 @@ With no named body it is the model's single articulated tree. Static scenery and
 other agents in a composed scene keep their mass. Several articulated trees and
 no named body is an error: name a body of the subject, with a factor of one if
 need be.
+
+Muscle strength
+---------------
+
+Scaling keeps peak muscle force, so a heavier subject is weaker relative to body mass.
+With a factor of 1.18 and ``total_mass=110``, peak force per kilogram is 31.6% lower
+than in the nominal model (75.2 kg). This scales peak force with body mass on the CPU:
+
+.. code-block:: python
+
+    from myo_sim.physics.muscle_strength import scale_muscle_strength, strength_factor_from_body_mass
+
+    nominal = spec.copy().compile()
+    env = make_env("myoLegWalk-v0", scales=inherited_scales(spec, {"root": 1.18}), total_mass=110.0)
+    factor = strength_factor_from_body_mass(110.0, nominal.body_mass.sum())  # 1.46
+    scale_muscle_strength(env.unwrapped.model, factor)
+
+The sum covers the whole model. In a scene with other heavy bodies, sum the bodies of
+the subject only. The change applies to this env only: ``make_env`` has no option for
+strength, and the mjlab twin keeps the nominal forces. ``scales`` and ``total_mass`` do
+not describe strength, so ``write_manifest`` and ``check_contract`` need such an env as
+``env=env``, before its first reset.
 
 Skins
 -----
@@ -210,6 +278,7 @@ Where scale factors come from
   point correspondences. SMPL, SMPL-X, the ``smplx`` package code and AMASS are
   licensed for non-commercial use without redistribution, so MyoSuite does not
   ship them or anything derived from them.
+* **Body height** gives one factor for the whole body and no factor per segment.
 
 Limits
 ------
