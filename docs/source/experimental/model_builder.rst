@@ -173,7 +173,7 @@ Quick reference
 Fragment names
 --------------
 
-The following names are recognised out of the box:
+The following names are recognised out of the box. The DoF column is ``model.nv`` of the fragment alone. It counts coupled joints and the 6 DoF of a free root:
 
 .. list-table::
    :header-rows: 1
@@ -184,9 +184,9 @@ The following names are recognised out of the box:
      - Muscles
      - Description
    * - ``"elbow"``
-     - 2
+     - 1
      - 6
-     - 2-DoF elbow (flexion + supination), 3 flexors + 3 extensors
+     - Elbow flexion, 3 flexors and 3 extensors
    * - ``"finger"``
      - 4
      - 5
@@ -194,27 +194,26 @@ The following names are recognised out of the box:
    * - ``"hand"``
      - 23
      - 39
-     - Full myoHand — 29 bones, 23 joints
+     - Full myoHand: 29 bones, 23 joints
    * - ``"arm"``
-     - 27
+     - 38
      - 63
-     - Full myoArm — shoulder through fingertips
+     - Full myoArm: shoulder through fingertips, 27 independent DoF
    * - ``"leg"``
-     - 20
+     - 28
      - 80
-     - Full myoLeg — hip, knee, ankle, 80-muscle model
+     - Both legs of myoLeg: hip, knee, ankle and toes, 14 independent DoF
    * - ``"osl"``
-     - —
-     - —
-     - Leg + Open Source Leg (OSL) prosthesis
+     - 29
+     - 54
+     - Both legs with a free root, the right one with the Open Source Leg (OSL) prosthesis and its two motors
    * - ``"torso"``
      - 18
-     - 210
-     - Lumbar spine / torso (210-muscle model)
-   * - ``"body"``
-     - —
-     - —
-     - Full-body scaffold
+     - 216
+     - Lumbar spine, 3 independent DoF
+
+The full body has no fragment name. Start from it with
+``ModelBuilder.from_spec(myo_sim.load_spec("myofullbody"))``.
 
 A part of your own, for example an assistive device, has no name in this list. Load its XML file and attach it with
 ``attach_spec``. Its body keeps the position from the file, relative to the parent body. Every named element of the file,
@@ -641,7 +640,7 @@ For the most common configurations, pre-built recipes are registered via
    model, spec = build_from_recipe("elbow_sarcopenia")   # 50 % muscle force
    model, spec = build_from_recipe("hand_standard")
    model, spec = build_from_recipe("full_arm")           # shoulder + elbow + hand
-   # Locomotion: make_env("myoLegWalk-v0") (walk_standard duplicates leg/OSL meshes)
+   model, spec = build_from_recipe("walk_standard")      # both legs, the right one with the OSL
 
 Hand models and the thumb joint order
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
