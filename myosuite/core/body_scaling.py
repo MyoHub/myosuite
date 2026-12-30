@@ -2,7 +2,11 @@
 #
 # This source code is licensed under the Apache 2 license found in the
 # LICENSE file in the root directory of this source tree.
-"""Subject scaling with the rules of ``myo_sim.scaling``."""
+"""Subject scaling with the rules of ``myo_sim.scaling``.
+
+``scale_body_mass`` and ``shift_body_com`` of :mod:`myo_sim.physics.body_mass`, which
+edit the masses of a compiled subject, are re-exported here.
+"""
 
 from __future__ import annotations
 
@@ -13,6 +17,7 @@ from typing import Any
 import mujoco
 import numpy as np
 from myo_sim import scaling
+from myo_sim.physics.body_mass import scale_body_mass, shift_body_com  # noqa: F401
 
 Scales = Mapping[str, Any] | str | os.PathLike[str]
 
