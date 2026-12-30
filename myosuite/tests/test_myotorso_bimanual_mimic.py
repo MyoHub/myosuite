@@ -12,6 +12,7 @@ from pathlib import Path
 import mujoco
 import pytest
 
+import myosuite
 from myosuite.integrations.musclemimic.bimanual_model import (
     default_mimic_config,
 )
@@ -53,6 +54,42 @@ def test_myotorso_bimanual_mimic_spec_compiles() -> None:
     assert mujoco.mj_name2id(m, mujoco.mjtObj.mjOBJ_JOINT, "pelvis_x") < 0
     assert mujoco.mj_name2id(m, mujoco.mjtObj.mjOBJ_JOINT, "hip_flexion_r") < 0
     assert mujoco.mj_name2id(m, mujoco.mjtObj.mjOBJ_BODY, "femur_r") >= 0
+
+
+def test_myotorso_bimanual_mimic_build_survives_a_concurrent_build(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A second build between preparing and loading the first must not break it.
+
+    Processes building at once interleave this way. No temporary file may be added.
+    """
+    require_musclemimic_models()
+    from musclemimic_models import get_xml_path
+
+    legs = Path(get_xml_path("myofullbody")).parents[1] / "leg" / "assets"
+    arm = Path(myosuite.__file__).parent / "envs" / "myo" / "assets" / "arm"
+
+    def temporary_files() -> set[Path]:
+        return {*legs.glob("_tmp_*"), *arm.glob("*_myotorso_bimanual_host.xml")}
+
+    # A killed build may have left some before this test.
+    before = temporary_files()
+    pending = [True]
+    # Both loaders, so the test holds for either way of loading.
+    for name in ("from_file", "from_string"):
+
+        def load(*args, _load=getattr(mujoco.MjSpec, name), **kwargs):
+            if pending:
+                pending.clear()
+                build_myotorso_bimanual_mimic_spec(_config())
+            return _load(*args, **kwargs)
+
+        monkeypatch.setattr(mujoco.MjSpec, name, staticmethod(load))
+
+    spec, _ = build_myotorso_bimanual_mimic_spec(_config())
+    spec.compile()
+    assert not pending, "the second build never ran"
+    assert temporary_files() <= before
 
 
 def test_myotorso_bimanual_mimic_native_spec_compiles() -> None:
