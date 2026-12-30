@@ -49,11 +49,13 @@ def retarget(
     in a frame are left out of that frame; a frame without any mapped marker
     keeps the neighbouring pose.
 
-    The marker error and the sole height are recorded for every frame. With a
-    free root joint, the whole clip is then shifted vertically by one offset so
-    that its lowest sole point touches ``z = 0``. The sole is the collision
+    With a free root joint, the whole clip is shifted vertically by one offset
+    so that its lowest sole point touches ``z = 0``. The sole is the collision
     geometry of the root's tree (the feet of a standing model) or, if given,
-    *ground_sites*. A fixed-base model is not shifted.
+    *ground_sites*. A model with a fixed base or without a sole is not shifted.
+    The marker error and the sole height of every frame are recorded after the
+    shift, so the error includes it. With ``ground_sites=[]`` nothing is shifted
+    and the marker error is the residual of the fit.
 
     Example::
 
