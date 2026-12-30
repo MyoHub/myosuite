@@ -3,19 +3,32 @@
 # This source code is licensed under the Apache 2 license found in the
 # LICENSE file in the root directory of this source tree.
 
-"""Residual reduction recovers mass properties from known loads."""
+"""Residual reduction recovers mass properties and removes injected errors."""
 
 from __future__ import annotations
+
+import copy
 
 import mujoco
 import numpy as np
 import pytest
+from scipy.integrate import solve_ivp
+from scipy.spatial.transform import Rotation
 
-from myosuite.biomechanics.inverse_dynamics import ClipKinematics
+from myosuite import make_env
+from myosuite.biomechanics.inverse_dynamics import ClipKinematics, inverse_dynamics
 from myosuite.biomechanics.residual_reduction import (
     MAX_COM_SHIFT,
+    ResidualReductionConfig,
     adjust_mass_properties,
+    foot_slip,
+    residual_reduction,
 )
+from myosuite.biomechanics.static_optimization import (
+    StaticOptimizationConfig,
+    StaticOptimizationError,
+)
+from myosuite.physics.joint_coupling import JointCouplings, project_joint_couplings
 
 pytestmark = pytest.mark.tier1
 
@@ -138,6 +151,187 @@ def test_mass_centre_shift_is_limited_and_optional() -> None:
     np.testing.assert_array_equal(neither.residual_after, neither.residual_before)
 
 
+def test_root_change_and_fixed_load_points() -> None:
+    """Inconsistent loads move and turn the root. The change is reported in the world
+    frame, and the loads keep acting at their points in the world."""
+    model = _torso()
+    kin, loads = _supported_motion(model)
+    loads[:, _ROOT] += [5.0, -3.0, 4.0, 0.3, -0.2, 0.25]
+    config = ResidualReductionConfig(
+        adjust_mass=False, adjust_com=False, residual_fraction=0.3, root_kp=400.0
+    )
+    res = residual_reduction(model, kin, external_qfrc=loads, config=config)
+    moved = res.kinematics
+    start, end = (
+        Rotation.from_quat(np.roll(k.qpos[:, _QUAT], -1, axis=1)) for k in (kin, moved)
+    )
+    shift, turn = res.root_change[:, :3], res.root_change[:, 3:]
+    assert np.abs(shift).max() > 0.002 and np.abs(turn).max() > 0.01
+    np.testing.assert_allclose(shift, (moved.qpos - kin.qpos)[:, _POS], atol=1e-12)
+    np.testing.assert_allclose(turn, (end * start.inv()).as_rotvec(), atol=1e-7)
+
+    data = mujoco.MjData(model)
+    tau = inverse_dynamics(model, moved.qpos, moved.qvel, moved.qacc)
+    for t in range(0, len(tau), 40):
+        data.qpos[:] = moved.qpos[t]
+        mujoco.mj_fwdPosition(model, data)
+        load, applied = loads[t, _ROOT], np.zeros(model.nv)
+        moment = start[t].apply(load[3:])
+        point = kin.qpos[t, _POS]
+        mujoco.mj_applyFT(model, data, load[:3], moment, point, _TORSO_ID, applied)
+        r = (tau[t] - applied)[_ROOT]
+        expected = np.r_[r[:3], end[t].apply(r[3:])]
+        np.testing.assert_allclose(res.residual_after[t], expected, atol=1e-6)
+
+
+def test_foot_slip() -> None:
+    """A foot that drifts 4 cm during a stance phase of the input slides by 4 cm, a
+    constant offset does not count as slip."""
+    model = _torso()
+    before = np.tile(model.qpos0, (30, 1))
+    moved = before.copy()
+    moved[:, _POS.start] += 0.01
+    moved[10:20, _POS.start + 1] += np.linspace(0, 0.04, 10)
+    stance = np.zeros(30, int)
+    stance[5:25] = 1
+    shift, slip = foot_slip(model, before, moved, "torso", stance=stance)
+    assert len(shift) == 20 and abs(shift.max() - np.hypot(0.01, 0.04)) < 1e-9
+    np.testing.assert_allclose(slip, [0.04], atol=1e-9)
+    with pytest.raises(ValueError, match="stance must be"):
+        foot_slip(model, before, moved, "torso", stance=np.arange(5, 25))
+
+
+def _bump(
+    time: float | np.ndarray, start: float, width: float
+) -> tuple[np.ndarray, ...]:
+    """A 20 mm bump on the root height with its first two derivatives, all continuous."""
+    w, phase = np.pi / width, np.pi * np.clip((time - start) / width, 0.0, 1.0)
+    sin, cos = np.sin(phase), np.cos(phase)
+    rate = 0.08 * w * sin**3 * cos
+    return 0.02 * sin**4, rate, 0.08 * (w * sin) ** 2 * (3 * cos**2 - sin**2)
+
+
+def _with_bump(
+    kinematics: ClipKinematics, start: float, width: float
+) -> ClipKinematics:
+    k = copy.deepcopy(kinematics)
+    value, rate, acceleration = _bump(np.arange(len(k.qpos)) * 0.01, start, width)
+    k.qpos[:, _POS.start + 2] += value
+    k.qvel[:, _ROOT.start + 2] += rate
+    k.qacc[:, _ROOT.start + 2] += acceleration
+    return k
+
+
+def _falling_motion() -> tuple[mujoco.MjModel, ClipKinematics]:
+    """1 s of a falling torso that swings its limb: no external load acts."""
+    model = _torso()
+    data = mujoco.MjData(model)
+    rec = {k: [] for k in ("qpos", "qvel", "qacc")}
+    for i in range(501):
+        data.ctrl[0] = np.sin(2 * np.pi * 1.3 * data.time)
+        mujoco.mj_forward(model, data)
+        if i % 5 == 0:
+            for k, values in rec.items():
+                values.append(getattr(data, k).copy())
+        mujoco.mj_step(model, data)
+    return model, ClipKinematics(*(np.array(v) for v in rec.values()), 0.01)
+
+
+@pytest.mark.parametrize(
+    ("fraction", "root_kp", "ratio"), [((0.1, 1.0), 100.0, 0.5), (0.05, 25.0, 0.1)]
+)
+def test_residuals_fall_on_an_injected_height_error(
+    fraction: float | tuple[float, float], root_kp: float, ratio: float
+) -> None:
+    """Without contacts the bump needs a residual force; the simulated root departs
+    from it, all else stays. A falling body reveals no mass properties."""
+    model, falling = _falling_motion()
+    kin = _with_bump(falling, 0.2, 0.5)
+    config = ResidualReductionConfig(
+        adjust_mass=True, adjust_com=True, residual_fraction=fraction, root_kp=root_kp
+    )
+    res = residual_reduction(model, kin, config=config)
+    s = res.summary()
+    assert s["force_before_N_max"] > 15.0
+    assert 5.0 < s["root_mm_max"] < 20.0  # departs from the bump, never beyond it
+    assert s["force_after_N_rms"] < ratio * s["force_before_N_rms"]
+    others = np.r_[: _POS.start, _QUAT.stop : model.nq]
+    np.testing.assert_array_equal(res.kinematics.qpos[:, others], kin.qpos[:, others])
+    assert not res.adjustment.identified
+    assert not res.adjustment.com_offset.any() and res.adjustment.mass_change == 0.0
+
+
+@pytest.mark.parametrize("fraction", [0.1, 1.0])
+def test_root_follows_its_equation_of_motion(fraction: float) -> None:
+    """The loads hold the motion without the bump, so the added height ``y`` obeys
+    ``y'' = fraction (b'' + kp (b - y) + 2 sqrt(kp) (b' - y'))`` with the bump ``b``."""
+    model = _torso()
+    motion, loads = _supported_motion(model)
+    kin = _with_bump(motion, 0.4, 0.5)
+    config = ResidualReductionConfig(
+        adjust_mass=False, adjust_com=False, residual_fraction=(fraction, 1.0)
+    )
+    res = residual_reduction(model, kin, external_qfrc=loads, config=config)
+
+    def slope(time: float, y: np.ndarray) -> list[float]:
+        value, rate, acceleration = _bump(time, 0.4, 0.5)
+        pull = config.root_kp * (value - y[0])
+        damping = 2 * np.sqrt(config.root_kp) * (rate - y[1])
+        return [y[1], fraction * (acceleration + pull + damping)]
+
+    time = np.arange(len(kin.qpos)) * 0.01
+    exact = solve_ivp(slope, time[[0, -1]], [0, 0], t_eval=time, max_step=0.01).y[0]
+    height = (res.kinematics.qpos - motion.qpos)[:, _POS.start + 2]
+    np.testing.assert_allclose(height, exact, atol=5e-5)  # [m]
+    if fraction == 1.0:  # nothing is removed, so nothing changes
+        np.testing.assert_allclose(res.kinematics.qpos, kin.qpos, atol=1e-12)
+
+
+def test_measured_loads_correct_the_motion_and_not_the_model() -> None:
+    """The loads belong to the motion without the bump: the root returns towards it.
+    The model is right, so its mass and mass centre barely change."""
+    model = _torso()
+    motion, loads = _supported_motion(model)
+    kin = _with_bump(motion, 0.4, 0.5)
+    config = ResidualReductionConfig(residual_fraction=(0.05, 1.0), root_kp=25.0)
+    res = residual_reduction(model, kin, external_qfrc=loads, config=config)
+    s = res.summary()
+    assert s["force_after_N_rms"] < 0.1 * s["force_before_N_rms"]
+    assert 18.0 < s["root_mm_max"] < 22.0
+    assert 0.0 < abs(res.adjustment.mass_change) < 0.002 * _MASS
+    assert 0.0 < s["com_shift_mm"] < 1.0
+    # Loads next to estimated contacts are no measured ground reactions.
+    contacts = StaticOptimizationConfig(contact_forces=True)
+    config = ResidualReductionConfig(contacts=contacts)
+    res = residual_reduction(model, kin, external_qfrc=loads, config=config)
+    assert res.adjustment.mass_change == 0.0 and not res.adjustment.com_offset.any()
+
+
+@pytest.mark.parametrize("fraction", [0.3, (0.3, 1.0), (1.0, 0.3)])
+def test_fraction_scales_the_force_and_the_moment_about_the_mass_centre(
+    fraction: float | tuple[float, float],
+) -> None:
+    """Frame 0 has no tracking error, so its residuals shrink by the fractions."""
+    model = _torso()
+    kin, loads = _supported_motion(model)
+    loads[:, _ROOT] += [5.0, -3.0, 4.0, 0.7, -0.5, 0.6]  # an inconsistent load
+    config = ResidualReductionConfig(
+        adjust_mass=False, adjust_com=False, residual_fraction=fraction
+    )
+    res = residual_reduction(model, kin, external_qfrc=loads, config=config)
+    data = mujoco.MjData(model)
+    data.qpos[:] = kin.qpos[0]
+    mujoco.mj_fwdPosition(model, data)
+    arm = data.subtree_com[_TORSO_ID] - data.xpos[_TORSO_ID]
+    before, after = res.residual_before[0], res.residual_after[0]
+    np.testing.assert_allclose(before[:3], [-5.0, 3.0, -4.0], atol=1e-6)
+    of_force, of_moment = np.broadcast_to(fraction, 2)
+    np.testing.assert_allclose(after[:3], of_force * before[:3], atol=1e-9)
+    moments = [w[3:] - np.cross(arm, w[:3]) for w in (before, after)]
+    np.testing.assert_allclose(moments[1], of_moment * moments[0], atol=1e-9)
+    assert np.linalg.norm(moments[0]) > 0.5
+
+
 def test_rejects_what_it_cannot_adjust() -> None:
     model = _torso()
     kinematics, loads = _supported_motion(model)
@@ -159,3 +353,62 @@ def test_rejects_what_it_cannot_adjust() -> None:
     )
     with pytest.raises(ValueError, match="no free joint above body 'torso'"):
         adjust_mass_properties(fixed, kinematics, loads)
+
+
+@pytest.mark.parametrize(
+    ("setting", "message"),
+    [
+        ({"residual_fraction": 1.2}, "residual_fraction"),
+        ({"residual_fraction": (0.1, 0.2, 0.3)}, "residual_fraction"),
+        ({"root_kp": -1.0}, "root_kp"),
+        ({"contacts": StaticOptimizationConfig()}, "contact_forces=True"),
+    ],
+)
+def test_rejects_invalid_settings(setting: dict, message: str) -> None:
+    with pytest.raises(ValueError, match=message):
+        ResidualReductionConfig(**setting)
+
+
+def test_reports_unusable_loads() -> None:
+    model = _torso()
+    kinematics, loads = _supported_motion(model)
+    with pytest.raises(ValueError, match="external_qfrc must be"):
+        residual_reduction(model, kinematics, external_qfrc=loads[:-1])
+    loads[:, _ROOT] += [20.0, -10.0, 15.0, 3.0, -2.0, 2.5]
+    config = ResidualReductionConfig(
+        adjust_mass=False, adjust_com=False, residual_fraction=0.1
+    )
+    with pytest.raises(RuntimeError, match="root left the input motion at frame"):
+        residual_reduction(model, kinematics, external_qfrc=loads, config=config)
+
+
+def test_feet_return_to_the_floor() -> None:
+    """A standing MyoLeg whose reference lifts the root 20 mm, feet off the floor:
+    the simulated root stays on the estimated ground reactions."""
+    env = make_env("myoLegWalk-v0")
+    model = copy.deepcopy(env.unwrapped.model)
+    env.close()
+    stand = model.key_qpos[0].copy()
+    stand[2] -= 0.005
+    project_joint_couplings(JointCouplings.from_model(model), stand)
+    time = np.arange(101) * 0.01
+    qpos, qvel, qacc = np.tile(stand, (101, 1)), *np.zeros((2, 101, model.nv))
+    for x, bump in zip((qpos, qvel, qacc), _bump(time, 0.2, 0.6), strict=True):
+        x[:, 2] += bump
+    config = ResidualReductionConfig(body="pelvis", feet=("calcn_r",))
+    res = residual_reduction(
+        model, ClipKinematics(qpos, qvel, qacc, 0.01), config=config
+    )
+    s = res.summary()
+    weight = model.body_mass.sum() * 9.81
+    assert s["force_before_N_max"] > 0.8 * weight
+    assert s["force_after_N_rms"] < 0.2 * s["force_before_N_rms"]
+    assert res.kinematics.qpos[:, 2].max() - stand[2] < 0.015
+    assert s["calcn_r_slip_mm_max"] < 5.0
+    # A frame without a solution must not pass its error on to the later frames.
+    contacts = StaticOptimizationConfig(contact_forces=True, max_iter=1)
+    config = ResidualReductionConfig(body="pelvis", contacts=contacts)
+    with pytest.raises(StaticOptimizationError, match="frame 0: .*iterations"):
+        residual_reduction(model, ClipKinematics(qpos, qvel, qacc, 0.01), config=config)
+    # Estimated contacts: the mass and the mass centre are kept.
+    assert res.adjustment.mass_change == 0.0 and not res.adjustment.com_offset.any()
