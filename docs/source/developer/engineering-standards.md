@@ -111,8 +111,11 @@ Read [mjlab-design-guide.md](mjlab-design-guide.md) and
   `make_leg_walk_env_cfg` for `myoLegWalk-v0`) and registers its ids, including the Sarc/Fati/Reaf
   variants, with `register_cpu_twins(env_ids, env_cfg_fn, rl_cfg_fn)`. The observation groups are
   `actor` and `critic`.
-- **Special tasks** (Table Tennis, ChaseTag, MuscleMimic): hand-written configs registered with
-  `register_mjlab_task(...)` in `envs/myo/backends/mjlab/register_mjlab_*.py` and `mimic_mjlab_env.py`.
+- **Special tasks** (not twins of a CPU env): a hand-written config in
+  `envs/myo/backends/mjlab/tasks/<family>/`, registered with `register_myosuite_mjlab_task(...)` from
+  `tasks/registration.py`. Import the family package in `tasks/__init__.py`. The existing Table Tennis,
+  ChaseTag and MuscleMimic configs are in `register_mjlab_tabletennis.py`, `register_mjlab_tasks.py` and
+  `mimic_mjlab_env.py` in `envs/myo/backends/mjlab/`; do not add files of this kind.
   Table Tennis and ChaseTag use a single flat `policy` group, which the runner config maps to the
   actor and critic (`obs_groups={"actor": ("policy",), "critic": ("policy",)}`).
 - Size the MuJoCo-Warp constraint buffers (`njmax`/`nconmax`) for the task's contact load.
@@ -148,7 +151,7 @@ Read [mjlab-design-guide.md](mjlab-design-guide.md) and
 | Backend | Status | Role | Base | Registered via |
 |---|---|---|---|---|
 | CPU (Gymnasium) | supported | playback / fine-tune / debug | `myosuite.envs.gymnasium_env.MyoGymnasiumEnv` subclass | `registry.register_env(...)` |
-| mjlab (Warp) | supported | parallel GPU training | mjlab `ManagerBasedRlEnvCfg` + runner cfg | `register_cpu_twins(...)` (twins of CPU envs, `backends/mjlab/tasks/`) or `register_mjlab_task(...)` (`register_mjlab_*.py`) |
+| mjlab (Warp) | supported | parallel GPU training | mjlab `ManagerBasedRlEnvCfg` + runner cfg | `register_cpu_twins(...)` (twins of CPU envs) or `register_myosuite_mjlab_task(...)` (special tasks), both in `backends/mjlab/tasks/` |
 | MJX (JAX) | experimental | parallel GPU training | `envs/myo/backends/mjx/` env classes (JAX/brax) | `register_task(..., backends={"mjx"})` from a `TaskConfig` |
 | CPU via `ModularTaskEnv` | experimental | data-driven CPU (elbow and leg directional refs) | generic `ModularTaskEnv` from a `TaskConfig` (runs the muscle stages) | `register_task(..., backends={"cpu"})` |
 
@@ -200,9 +203,9 @@ parity is mostly a matter of using the same terms on both sides.
    `_run_reset_stages` in `reset`); see [cross-backend-contract.md](cross-backend-contract.md).
 
 **2. Matched mjlab GPU config (when you need parallel training):**
-6. Add a `ManagerBasedRlEnvCfg` + PPO runner config under the **same `env_id`**: for a twin of a basic
-   CPU env, an env-config function in `backends/mjlab/tasks/<family>/` registered with
-   `register_cpu_twins`; for a special task, `register_mjlab_task` in `backends/mjlab/register_mjlab_*.py`
+6. Add a `ManagerBasedRlEnvCfg` + PPO runner config under the **same `env_id`** in
+   `backends/mjlab/tasks/<family>/`. Register a twin of a basic CPU env with `register_cpu_twins`, and a
+   special task with `register_myosuite_mjlab_task`
    (set `njmax`/`nconmax` — see the GPU section above).
 7. Honour [cross-backend-contract.md](cross-backend-contract.md) (obs order/scale, action mapping,
    `ctrl_dt`) and add a CPU↔mjlab parity test so the two cannot drift. To make the
