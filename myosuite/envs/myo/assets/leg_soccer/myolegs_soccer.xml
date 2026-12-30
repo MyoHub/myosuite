@@ -46,7 +46,7 @@
     </asset>
 
     <worldbody>
-        <geom name="terrain" type="hfield" hfield="terrain" pos="0 0 -0.005" conaffinity="1" contype="1" rgba=".9 .9 .9 1"/>
+        <geom name="terrain" type="hfield" hfield="terrain" pos="0 0 -0.005" conaffinity="0" contype="0" rgba=".9 .9 .9 1"/>
 
     <!-- <camera name="side_view" pos="-3 0 2.25" xyaxes="0 -1 0 1 0 2" mode="trackcom"/> -->
         <camera name="goal_view" pos="37.376 6.759 4.363" xyaxes="-0.676 -0.737 -0.000 0.308 -0.283 0.908"/>
