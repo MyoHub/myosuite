@@ -69,6 +69,42 @@ class TestLegDirectionalRegistry:
             env.close()
 
 
+def test_chase_tag_vs_leg_scene_collides_with_one_ground() -> None:
+    """The host model's own floor and height field must not collide per agent."""
+    import mujoco
+
+    from myosuite.envs.myo.tasks.challenge.chase_tag_vs.chase_tag_vs_config import (
+        ChaseTagVsConfig,
+    )
+    from myosuite.envs.myo.tasks.challenge.chase_tag_vs.chase_tag_vs_model import (
+        build_chase_tag_vs_model,
+    )
+
+    model, _, _ = build_chase_tag_vs_model(ChaseTagVsConfig())
+    ground_types = (mujoco.mjtGeom.mjGEOM_PLANE, mujoco.mjtGeom.mjGEOM_HFIELD)
+    grounds = [
+        model.geom(i).name
+        for i in range(model.ngeom)
+        if model.geom_type[i] in ground_types
+        and (model.geom_contype[i] or model.geom_conaffinity[i])
+    ]
+    assert grounds == ["floor"]
+
+
+def test_chase_tag_vs_rejects_a_ground_that_the_scene_does_not_have(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A renamed ground must not collide again without a message."""
+    from myosuite.envs.myo.tasks.challenge.chase_tag_vs import chase_tag_vs_model as m
+    from myosuite.envs.myo.tasks.challenge.chase_tag_vs.chase_tag_vs_config import (
+        ChaseTagVsConfig,
+    )
+
+    monkeypatch.setattr(m, "_LEG_HIDE_GEOMS", ("a2_floor",))
+    with pytest.raises(RuntimeError, match="a2_floor"):
+        m.build_chase_tag_vs_model(ChaseTagVsConfig())
+
+
 class TestFullBodyChaseTagRegistry:
     """Smoke tests for myoChallengeChaseTagFBP2-v0 (full-body vs. scripted opponent)."""
 
