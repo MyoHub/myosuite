@@ -19,8 +19,7 @@ ModelBuilder *(experimental)*
 ``ModelBuilder`` is the programmatic interface for composing MuJoCo MJCF models
 in MyoSuite.  It records a **lazy recipe** — fragment attachments, object
 placements, and transform functions — and compiles everything into a
-``(MjModel, MjSpec)`` pair on the first call to :meth:`build`.
-Results are content-hashed and cached, so identical recipes compile only once.
+``(MjModel, MjSpec)`` pair on each call to :meth:`build`.
 
 .. contents:: Contents
    :local:
@@ -53,7 +52,7 @@ XML directly for anything in this list.
    * - Cube-map / grid-layout textures
      - Soccer ball, Die faces
    * - Aerodynamic fluid coefficients (``fluidcoef``)
-     - TableTennis (ping-pong ball drag)
+     - TableTennis (ping-pong ball)
    * - Mirrored body assembly
      - TableTennis (left arm via spec processing)
    * - Heightfield terrain
@@ -231,6 +230,37 @@ assets included, needs a name that the model does not have yet:
        .attach_spec(mujoco.MjSpec.from_file("brace.xml"), name="brace", parent="tibia_r")
        .build()
    )
+
+
+A body in your own scene
+------------------------
+
+To put a ``myo_sim`` body into your own MJCF scene, load the scene with ``from_xml_file`` or ``from_xml_string`` and
+attach the body with ``attach_spec``. ``myofullbody`` has a ground plane, the geom ``floor``. Delete it if your scene
+has a ground of its own. Otherwise the model has two ground planes, or ``build()`` raises an error if both are called
+``floor``. The ``<option>`` of the scene, for example the timestep, applies to the model:
+
+.. code-block:: python
+
+   import myo_sim
+   from myosuite.core.model_builder import ModelBuilder
+
+   SCENE = """
+   <mujoco>
+     <worldbody>
+       <geom name="floor" type="plane" size="5 5 0.1"/>
+       <geom name="crate" type="box" pos="1 0 0.25" size="0.25 0.25 0.25"/>
+       <body name="door" pos="2 0 1">
+         <joint name="door_hinge" type="hinge" axis="0 0 1"/>
+         <geom type="box" pos="0 0.4 0" size="0.02 0.4 1"/>
+       </body>
+     </worldbody>
+   </mujoco>
+   """
+
+   body = myo_sim.load_spec("myofullbody")
+   body.delete(body.geom("floor"))  # the scene brings its own floor
+   model, spec = ModelBuilder.from_xml_string(SCENE).attach_spec(body, name="myofullbody").build()
 
 
 Positioning objects
@@ -485,8 +515,8 @@ TableTennis (``myoChallengeTableTennisP2-v0``)
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
 Right arm + ping-pong ball + table / net / paddle as mesh bodies with textures.
-**Missing:** mirrored left arm (requires spec processing); ball aerodynamic drag
-(``fluidcoef``); contact zone sites on own/opponent halves; immobilised legs.
+**Missing:** mirrored left arm (requires spec processing); ellipsoid fluid model of the ball
+(``fluidcoef``, set it with :ref:`apply_transform <apply-transform>`); contact zone sites on own/opponent halves; immobilised legs.
 
 .. code-block:: python
 
@@ -531,15 +561,36 @@ Right arm + ping-pong ball + table / net / paddle as mesh bodies with textures.
        .build()
    )
 
-``MjsGeom`` has no ``fluidcoef`` field. Use the registered environment for
-the full aerodynamic ball, or set drag via a custom XML include:
+For the ellipsoid fluid model, set ``geom.fluid_ellipsoid`` and ``geom.fluid_coefs`` in
+:ref:`apply_transform <apply-transform>`. MuJoCo computes fluid forces only with a nonzero ``option.density`` or
+``option.viscosity``. ``myoChallengeTableTennisP2-v0`` has both at zero, so its ball has no drag. A nonzero value also
+acts on the other bodies of the model:
 
 .. code-block:: python
 
-   from myosuite import make_env
+   import mujoco
+   from myosuite.core.model_builder import ModelBuilder
 
-   env = make_env("myoChallengeTableTennisP2-v0")
-   env.close()
+   def add_ball_drag(spec):
+       ball = spec.geom("pingpong")
+       ball.fluid_ellipsoid = 1
+       ball.fluid_coefs = [0.235, 0.25, 0.0, 1.0, 1.0]  # fluidcoef of the challenge XML
+       spec.option.density = 1.225  # air, kg/m^3
+       return spec
+
+   model, spec = (
+       ModelBuilder()
+       .add_free_body(
+           "pingpong",
+           pos=[0.0, -0.35, 1.5],
+           geom_type=mujoco.mjtGeom.mjGEOM_SPHERE,
+           geom_size=[0.02, 0, 0],
+           rgba=[0.9, 0.9, 0.9, 1.0],
+           mass=0.0027,
+       )
+       .apply_transform(add_ball_drag)
+       .build()
+   )
 
 Relocate (``myoChallengeRelocateP2-v0``)
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
@@ -753,17 +804,14 @@ those of the muscles.
 Caching
 -------
 
-``build()`` caches the compiled model by a SHA-256 hash of:
+``build()`` composes and compiles a new model on every call. It caches nothing, so you can edit the returned model and
+spec.
 
-* fragment file contents + parent body name
-* per-fragment ``pos`` and ``quat``
-* per-free-body ``pos``, ``quat``, ``geom_size``, ``rgba``, ``geom_type``, ``mass``, ``condim``
-* per-mesh-body mesh file bytes + texture file bytes + ``scale``, ``pos``, ``quat``
-* timestep and contact settings
-* number of registered transforms
-
-Identical recipes always return the same cached ``(MjModel, MjSpec)`` object.
-Different positions always produce different cache entries.
+:func:`~myosuite.core.model_builder.build_from_recipe` caches specs within a process. It keeps a spec from the second
+build with the same recipe, ``edit_fn``, working directory and keyword arguments, and compiles a private copy of it on
+every call. The cache does not see changes to the files that a recipe reads. After you edit a model file in a running
+process, call :func:`~myosuite.core.model_builder.clear_spec_caches`. The environment variable
+``MYOSUITE_SPEC_CACHE=0`` turns the cache off.
 
 
 See also
