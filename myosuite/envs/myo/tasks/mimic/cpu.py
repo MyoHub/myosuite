@@ -29,6 +29,11 @@ from myosuite.integrations.musclemimic.model_versions import resolve_models_vers
 from myosuite.physics.quat import quat_yaw
 from myosuite.terms.base_action import sigmoid_muscle_activation
 from myosuite.terms.base_obs import joint_pos_obs, joint_vel_obs, muscle_act_obs
+from myosuite.terms.base_reward import (
+    locomotion_solved,
+    locomotion_streak,
+    locomotion_sustained,
+)
 from myosuite.terms.mimic_obs import resolve_mimic_site_ids
 from myosuite.terms.mimic_reward import (
     MimicTrackingConfig,
@@ -218,6 +223,11 @@ class MuscleMimicFullbodyDirectionalEnv(_MuscleMimicCpuBase):
     episode reset, then held fixed for the episode. The agent observes it as a
     2-D unit vector appended to the standard kinematic obs.
 
+    The success flags are those of the leg walks: ``on_target`` is
+    :func:`~myosuite.terms.base_reward.locomotion_solved` of the step, and ``solved``
+    needs it on every control step of the last second. With a ``target_speed`` below
+    ``LOCOMOTION_VEL_TOL`` (0.5 m/s), standing still is on target too.
+
     Registered as ``myoFullBodyDirectional-v0``.
     """
 
@@ -280,6 +290,7 @@ class MuscleMimicFullbodyDirectionalEnv(_MuscleMimicCpuBase):
         self._w_act_smooth = w_act_smooth
         self._w_survival = w_survival
         self._prev_act: np.ndarray | None = None
+        self._on_target_steps = 0
         self._upright_pelvis_z = upright_pelvis_z
         self._fall_pelvis_z = fall_pelvis_z
 
@@ -497,6 +508,9 @@ class MuscleMimicFullbodyDirectionalEnv(_MuscleMimicCpuBase):
             + self._w_survival * survival_r
             - 5.0 * overspeed_penalty
         )
+        vel_error = float(np.linalg.norm(cur_vel3 - target_vel3))
+        on_target = bool(locomotion_solved(np, vel_error, not upright))
+        streak = locomotion_streak(self._on_target_steps, on_target)
         return {
             "gait_jpos": jpos_r,
             "gait_jvel": jvel_r,
@@ -504,12 +518,32 @@ class MuscleMimicFullbodyDirectionalEnv(_MuscleMimicCpuBase):
             "survival": survival_r,
             "dense": dense,
             "sparse": heading_r_gated,
-            "solved": heading_r_gated > 0.8,
+            "solved": bool(locomotion_sustained(streak, self._ctrl_dt)),
+            "on_target": on_target,
             "done": fell,
         }
 
+    def step(
+        self, action: np.ndarray, **kwargs: Any
+    ) -> tuple[np.ndarray, float, bool, bool, dict[str, Any]]:
+        """Advance one control step and count it if it was on target.
+
+        Args:
+            action: Muscle controls, clipped to the action space.
+            **kwargs: Ignored compatibility kwargs.
+
+        Returns:
+            Tuple of (obs, reward, terminated, truncated, info).
+        """
+        result = super().step(action, **kwargs)
+        self._on_target_steps = locomotion_streak(
+            self._on_target_steps, result[-1]["on_target"]
+        )
+        return result
+
     def reset_task(self, np_random: np.random.Generator) -> dict[str, Any]:
         self._prev_act = None
+        self._on_target_steps = 0
         if self._angle_override is not None:
             angle = float(self._angle_override)
         else:
