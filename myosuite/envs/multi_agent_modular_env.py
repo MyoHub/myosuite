@@ -81,7 +81,6 @@ class ModularMultiAgentTaskEnv(gym.Env):
             raise ValueError(f"Unknown offscreen scene: {self.render_scene}")
 
         self.model, self.data, self._meta = task_config.build_model()
-        self._spec: mujoco.MjSpec | None = task_config.build_spec()
         self._n_substeps: int = task_config.n_substeps
         self._ctrl_dt = float(self.model.opt.timestep * self._n_substeps)
 
@@ -89,7 +88,6 @@ class ModularMultiAgentTaskEnv(gym.Env):
         self._health: dict[str, float] = {a: 0.0 for a in self._agents}
         self._step_count: int = 0
 
-        {a: 0.0 for a in self._agents}
         obs_dims = {
             a: task_config.obs_dim(self.model, self.data, self._meta, a)
             for a in self._agents

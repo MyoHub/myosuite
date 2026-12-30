@@ -801,14 +801,6 @@ class ChaseTagEnv(MuscleActionMixin, MyoGymnasiumEnv, EzPickle):
             [self.data.sensor(n).data[0] for n in self.grf_sensor_names]
         ).copy()
 
-    def _get_angle(self, names: list[str]) -> np.ndarray:
-        return np.array(
-            [
-                self.data.qpos[self.model.jnt_qposadr[self.model.joint(n).id]]
-                for n in names
-            ]
-        )
-
     # ── Terminal / win / lose conditions ─────────────────────────────────────
 
     def _get_done(self, obs_dict: dict) -> int:

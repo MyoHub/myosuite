@@ -496,13 +496,14 @@ class TestWalkEnvReward:
         for key in (
             "vel_reward",
             "done",
-            "solved",
             "cyclic_hip",
             "ref_rot",
             "joint_angle_rew",
             "dense",
         ):
             assert key in result, f"Missing key: {key}"
+        # The envs compute their own success flag.
+        assert "solved" not in result
 
     def test_terminates_on_low_height(self) -> None:
         from myosuite.terms.base_reward import walk_env_reward

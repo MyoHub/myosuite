@@ -116,13 +116,6 @@ class ChaseTagVsTaskConfig(MultiAgentTaskConfig):
 
         return build_chase_tag_vs_model(self._low_level_config())
 
-    def build_spec(self) -> mujoco.MjSpec:
-        from myosuite.envs.myo.tasks.challenge.chase_tag_vs.chase_tag_vs_model import (
-            _build_chase_tag_vs_spec,
-        )
-
-        return _build_chase_tag_vs_spec(self._low_level_config())
-
     @property
     def n_substeps(self) -> int:
         return max(1, round(self.ctrl_dt / self.sim_dt))
@@ -288,13 +281,6 @@ class ChaseTagVsFullbodyTaskConfig(ChaseTagVsTaskConfig):
         )
 
         return build_chase_tag_vs_fullbody_model(self._low_level_config())
-
-    def build_spec(self) -> mujoco.MjSpec:
-        from myosuite.envs.myo.tasks.challenge.chase_tag_vs.chase_tag_vs_model import (
-            _build_chase_tag_vs_fullbody_spec,
-        )
-
-        return _build_chase_tag_vs_fullbody_spec(self._low_level_config())
 
 
 @dataclass

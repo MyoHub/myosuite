@@ -69,18 +69,6 @@ class MultiAgentTaskConfig(ABC):
             pre-computed index cache (e.g. a task-specific ``ModelMeta``).
         """
 
-    def build_spec(self) -> mujoco.MjSpec | None:
-        """Build and return the combined MjSpec without compiling.
-
-        Used by the export pipeline to obtain an XML-serialisable spec for
-        programmatically-built models.  Override in task configs that have a
-        spec builder; the default returns ``None``.
-
-        Returns:
-            :class:`mujoco.MjSpec` if supported, else ``None``.
-        """
-        return None
-
     @property
     @abstractmethod
     def n_substeps(self) -> int:
