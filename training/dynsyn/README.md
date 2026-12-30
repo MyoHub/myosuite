@@ -41,12 +41,12 @@ there.
 ## Install
 
 ```bash
-pip install "myosuite[mjlab]"   # or, from a checkout: pip install -e ".[mjlab]"
-pip install "git+https://github.com/MyoHub/myosuite.git@v3.1.0#subdirectory=training/dynsyn"
+pip install "myosuite[mjlab]==3.2.0"   # or, from a checkout: pip install -e ".[mjlab]"
+pip install "git+https://github.com/MyoHub/myosuite.git@v3.2.0#subdirectory=training/dynsyn"
 ```
 
-The project needs a MyoSuite that has `myosuite.utils.action_map`, so install MyoSuite from the
-same branch first.
+The project needs MyoSuite 3.2 or newer. Install both from the same release or from the same
+checkout.
 
 ## Use
 

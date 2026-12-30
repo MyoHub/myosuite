@@ -10,9 +10,9 @@ readme = "README.md"
 requires-python = ">=3.10,<3.14"
 license = "Apache-2.0"
 license-files = ["LICENSE", "NOTICE-muscle-supermimic.txt", "LICENSE-*.txt"]
-# Consumes MyoSuite's myoMimic-v0 task through make_env; install MyoSuite first (from the same checkout or branch).
+# Consumes MyoSuite's myoMimic-v0 task through make_env; the runner needs myosuite.utils.deployment_manifest (3.2.0).
 dependencies = [
-    "myosuite[mjlab]",
+    "myosuite[mjlab]>=3.2",
     "torch>=2.13",
     "mjlab>=1.6",
     "mujoco-warp>=3.11,<4",
