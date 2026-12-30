@@ -428,9 +428,9 @@ The manifests of `myoLegWalk-v0`, `myoLegRoughTerrainWalk-v0`, `myoLegHillyTerra
 
 Write these manifests again if a new MyoSuite version changes `major.minor`, the `myo_sim` version or the model of one of these envs. Set the MyoSuite version and install the new `myo_sim` first. Evaluate the policies again. Then call `write_manifest("<dir>/checkpoints/<env_id>", "<env_id>", success=..., steps=..., note=...)` for each of them, upload the files and tag the commit. `python scripts/write_checkpoint_manifests.py <dir>` is for a checkout without manifests. It writes a manifest into each folder with `model_*.pt`. It replaces an existing manifest, whose `steps` and `note` are then lost. The new manifest of a registered env also records the compiled model.
 
-**Repository layout (planned for 3.2).** Every published file follows the structure the repo started with: a policy or
+**Repository layout (planned).** Every published file follows the structure the repo started with: a policy or
 model lives in `checkpoints/<id>/` with its `manifest.json`, and its evaluation video in `evals/eval_<id>.mp4`.
 `<id>` is the env id, or `<env_id>-<variant>` when one env has several published policies (as in
 `checkpoints/myoMimicFullbody-v0-walking_medium06/`). Files published for 3.1 in separate top-level folders
-(`onnx/`, `directional/`, `supermimic/`) move into this structure in 3.2; the `v3.1` / `v3.1.0` tags keep the 3.1
-paths for installs of that release.
+(`onnx/`, `directional/`, `supermimic/`) have not moved yet: the `v3.2` / `v3.2.0` tags keep the paths of `v3.1` /
+`v3.1.0`.
