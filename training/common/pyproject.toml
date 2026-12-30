@@ -7,7 +7,7 @@ name = "myosuite-training"
 version = "0.1.0"
 description = "Shared vector-env adapter, replay buffer, evaluation and PPO benchmark helpers for MyoSuite training methods"
 readme = "README.md"
-requires-python = ">=3.10"
+requires-python = ">=3.11"
 license = { file = "LICENSE" }
 # Uses myosuite.utils.{policy_utils,sb3_sweep,export_onnx,onnx_checkpoint,checkpoint_manifest,deployment_manifest};
 # install MyoSuite from the same checkout (or dev) first.

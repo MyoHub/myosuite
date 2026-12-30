@@ -105,7 +105,7 @@ The ownership (`myo_sim` vs MyoSuite) and minimum-change rules live in [REVIEW.m
 - No commented-out dead code, unused imports, or silent `except: pass`.
 - Keep comments and docstrings minimal: say why, not what the code already shows.
 - Type hints on all signatures. Google-style docstrings on all public APIs.
-- Python 3.10+. PEP 8. `pathlib.Path` over `os.path`.
+- Python 3.11+. PEP 8. `pathlib.Path` over `os.path`.
 - No `myo_` prefix on new modules or classes inside the package — it's redundant.
 
 ### Package Boundaries and Motion Analysis

@@ -28,7 +28,7 @@ Before any new class, function, or wrapper:
 
 ## Python Standards
 
-- Python 3.10+. PEP 8. `pathlib.Path` over `os.path`.
+- Python 3.11+. PEP 8. `pathlib.Path` over `os.path`.
 - Type hints on all signatures. Google-style docstrings on all public APIs.
 - `@dataclass` for structured config — never raw `dict` or `ConfigDict` in new code.
 - No commented-out code, unused imports, or mutable default arguments.
