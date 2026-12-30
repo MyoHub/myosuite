@@ -9,6 +9,11 @@
 5. **Retire temporary aliases.** For documented public imports, warn with `DeprecationWarning`, name the replacement and removal version, and record both in the changelog. Test that only legacy imports warn. Remove aliases in the next release after deprecation unless maintainers agree to a longer window.
 6. **Test observable behavior.** Exercise the supported configurations that motivate the change. A mocked version string alone cannot establish compatibility.
 7. **Keep evidence concise.** Show the reproduction and checks. Explain non-obvious design decisions and scientific assumptions where they matter.
+8. **Prepare a fix for every issue you encounter.** This covers defects in MyoSuite and in its upstream packages (e.g. `myo_sim`, MuJoCo, mjlab), whether you develop MyoSuite or only use it. Do not stop at a workaround or a note.
+   1. **Reproduce it.** Write a minimal example that others can run, as the [bug-fix rules](#core-team-pr-review-and-merge-policy) require. If you cannot reproduce the problem, report it as a question, not as a bug.
+   2. **Create the issue first,** in the repository that owns the defect. Search open and closed issues and PRs, and add to an existing one instead of opening a duplicate. Include the example, expected and actual behavior, and versions. Report security vulnerabilities privately.
+   3. **Then prepare the PR.** Link the issue, include the example with its result before and after the fix, and add a regression test where practical. Keep the fix separate from your current task. If rule 3 or the review gates require prior agreement, ask for it in the issue and wait before implementing.
+   4. **Let a person open the PR.** [REVIEW.md](REVIEW.md) requires this for MyoSuite: push the branch and hand over the PR text. Upstream, create the issue and the PR only if that project allows contributions from agents, and follow its contribution and CLA rules. If it does not, or if you lack access, hand the prepared text and patch to the person you work for.
 
 ## Code Review Rules
 
