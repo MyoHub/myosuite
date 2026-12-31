@@ -16,7 +16,7 @@ mesh names do not collide with the bimanual arm package.
 
 Legs use ``myolegs_chain`` geoms / bodies but **all leg DOFs are stripped**
 (``<joint/>`` lines removed) so shanks/feet are rigidly welded to the pelvis.
-The temp host drops table-tennis ``full_body`` *xy* offset and **π yaw** so
+The generated host drops table-tennis ``full_body`` *xy* offset and **π yaw** so
 the figure matches Mimic world axes (incoming targets advance along
 ``+Y``). It also removes ``pelvis_x`` / ``pelvis_y`` slide joints and their
 actuators (no horizontal root translation).
@@ -27,7 +27,6 @@ Requires ``musclemimic_models`` (same as :func:`resolve_mimic_bimanual_xml`).
 from __future__ import annotations
 
 import re
-import tempfile
 from pathlib import Path
 
 import mujoco
@@ -63,6 +62,11 @@ _TORSO_ASSETS_HOST_INCLUDE = (
 _HEAD_ASSETS_HOST_INCLUDE = (
     '<include file="../myo_sim/head/assets/myohead_simple_assets.xml"/>'
 )
+
+# Bones-only leg files the host includes. MuJoCo reads them from memory, so a
+# build writes nothing into an installed package.
+_LEGS_INCLUDE = "myolegs_chain_bones_only.xml"
+_LEG_ASSETS_INCLUDE = "myolegs_assets_bones_only.xml"
 
 
 def _musclemimic_model_file(*relative_parts: str) -> Path:
@@ -144,20 +148,19 @@ def _myoarm_bimanual_assets_xml() -> Path:
     return _musclemimic_model_file("arm", "assets", "myoarm_bimanual_assets.xml")
 
 
-def _materialize_myotorso_bimanual_host_xml() -> tuple[Path, Path, Path]:
-    """Write temp host MJCF and bones-only leg chain; return both paths.
+def _myotorso_bimanual_host_xml() -> tuple[str, dict[str, bytes]]:
+    """Return the host MJCF and the bones-only leg files it includes.
 
     Same layout as ``myotorso_arm_chain_host.xml``, but torso/head/leg asset
     includes point at ``musclemimic_models`` (same stack as
     ``myofullbody.xml``), plus bimanual arm assets and
-    ``myotorso_bimanual_chain.xml``. Legs use a
-    temp copy of mmc ``myolegs_chain.xml`` with all leg ``<joint/>`` lines
-    removed.  Also strips ``pelvis_x`` / ``pelvis_y`` and their actuators, and
-    sets ``full_body`` to ``pos="0 0 0.95"`` without the table-tennis π yaw.
+    ``myotorso_bimanual_chain.xml``. Legs use mmc ``myolegs_chain.xml`` with all
+    leg ``<joint/>`` lines removed. Also strips ``pelvis_x`` / ``pelvis_y`` and
+    their actuators, and sets ``full_body`` to ``pos="0 0 0.95"`` without the
+    table-tennis π yaw.
 
     Returns:
-        ``(tmp_host_path, tmp_legs_path, tmp_leg_assets_path)``. Caller deletes
-        all three after load.
+        ``(host_xml, include)``, the arguments of ``mujoco.MjSpec.from_string``.
 
     Raises:
         ImportError: If ``musclemimic_models`` is not installed.
@@ -213,26 +216,12 @@ def _materialize_myotorso_bimanual_host_xml() -> tuple[Path, Path, Path]:
         1,
     )
 
-    leg_assets_dir = _musclemimic_model_file(
-        "leg", "assets", "myolegs_assets.xml"
-    ).parent
-    tmp_legs = leg_assets_dir / "_tmp_myolegs_chain_bones_only.xml"
-    tmp_legs.write_text(_myolegs_chain_bones_only_xml_text(), encoding="utf-8")
-    tmp_leg_assets = leg_assets_dir / "_tmp_myolegs_assets_bones_only.xml"
-    tmp_leg_assets.write_text(
-        _myolegs_assets_bones_only_xml_text(),
-        encoding="utf-8",
-    )
     legs_assets_inc = '<include file="../myo_sim/leg/assets/myolegs_assets.xml"/>'
     host_src = host_src.replace(
-        legs_assets_inc,
-        f'<include file="{tmp_leg_assets.resolve().as_posix()}"/>',
-        1,
+        legs_assets_inc, f'<include file="{_LEG_ASSETS_INCLUDE}"/>', 1
     )
     host_src = host_src.replace(
-        _MYOLEGS_CHAIN_HOST_INCLUDE,
-        f'<include file="{tmp_legs.resolve().as_posix()}"/>',
-        1,
+        _MYOLEGS_CHAIN_HOST_INCLUDE, f'<include file="{_LEGS_INCLUDE}"/>', 1
     )
 
     # ``myotorso_arm_chain_host`` offsets ``full_body`` for the table-tennis
@@ -279,19 +268,10 @@ def _materialize_myotorso_bimanual_host_xml() -> tuple[Path, Path, Path]:
         )
     host_src = host_src.replace(_PELVIS_ACTUATOR_BLOCK, "", 1)
 
-    tmp_host = tempfile.NamedTemporaryFile(
-        mode="w",
-        suffix="_myotorso_bimanual_host.xml",
-        dir=str(arm_dir),
-        delete=False,
-        encoding="utf-8",
-    )
-    tmp_host.write(host_src)
-    tmp_host.flush()
-    tmp_host_path = Path(tmp_host.name)
-    tmp_host.close()
-
-    return tmp_host_path, tmp_legs, tmp_leg_assets
+    return host_src, {
+        _LEGS_INCLUDE: _myolegs_chain_bones_only_xml_text().encode(),
+        _LEG_ASSETS_INCLUDE: _myolegs_assets_bones_only_xml_text().encode(),
+    }
 
 
 def build_native_myotorso_bimanual_mimic_spec(
@@ -371,13 +351,8 @@ def build_myotorso_bimanual_mimic_spec(
 def _load_myotorso_bimanual(
     config: config_dict.ConfigDict,
 ) -> tuple[mujoco.MjSpec, str]:
-    tmp_host, tmp_legs, tmp_leg_assets = _materialize_myotorso_bimanual_host_xml()
-    try:
-        spec = mujoco.MjSpec.from_file(tmp_host.as_posix())
-    finally:
-        tmp_host.unlink(missing_ok=True)
-        tmp_legs.unlink(missing_ok=True)
-        tmp_leg_assets.unlink(missing_ok=True)
+    host_xml, include = _myotorso_bimanual_host_xml()
+    spec = mujoco.MjSpec.from_string(host_xml, include=include)
 
     apply_mimic_bimanual_spec_edits(
         spec,

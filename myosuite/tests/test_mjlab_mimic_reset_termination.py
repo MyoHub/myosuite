@@ -801,6 +801,95 @@ def test_a_broken_bimanual_model_stops_the_registration(
             )
 
 
+@pytest.mark.parametrize("variant", ["bimanual", "fullbody"])
+def test_sar_model_registers_the_body_that_it_fits(variant: str) -> None:
+    from myosuite.envs.myo.backends.mjlab import mimic_mjlab_env as mimic
+
+    n_muscles = len(mimic._muscle_actuator_names(_variant(variant)[2]))
+    registered = _registered_cfgs(
+        mimic._register_mimic_sar_tasks,
+        rl_cfg_fn=lambda: None,
+        sar_model=_synergy_model(n_muscles),
+        clip=None,
+    )
+    body = variant.capitalize()
+    assert set(registered) == {f"myoMimic{body}-SAR-v0", f"myoMuscleMimic{body}-SAR-v0"}
+
+
+def test_second_sar_registration_replaces_the_first(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, task_registry: dict[str, Any]
+) -> None:
+    """After random targets, the registration of a clip was dropped."""
+    from mjlab.tasks.registry import load_env_cfg, register_mjlab_task
+
+    from myosuite.envs.myo.backends.mjlab import mimic_mjlab_env as mimic
+    from myosuite.integrations.musclemimic import sar_extraction
+
+    model = _synergy_model(len(mimic._muscle_actuator_names(_variant("fullbody")[2])))
+    monkeypatch.setattr(sar_extraction, "load_synergy_model", lambda _dir: model)
+    args = (register_mjlab_task, lambda: None, tmp_path)
+    for clip, bonus in ((None, 0.2), (_synthetic_clip("fullbody", n_frames=10), 0.5)):
+        mimic.register_mimic_mjlab_tasks_with_sar(*args, clip=clip)
+        mimic.register_directional_walk_sar(*args, alive_bonus=bonus)
+    mimic_cfg = load_env_cfg("myoMimicFullbody-SAR-v0")
+    assert "clip_phase" in mimic_cfg.observations["policy"].terms
+    walk_cfg = load_env_cfg("myoFullBodyWalkSAR-v0")
+    assert walk_cfg.rewards["alive"].weight == 0.5
+
+
+def test_directional_sar_registration_raises_for_a_model_of_another_body(
+    tmp_path: Path,
+) -> None:
+    """The muscle-count error was logged at DEBUG and no task was registered."""
+    from myosuite.envs.myo.backends.mjlab import mimic_mjlab_env as mimic
+
+    pytest.importorskip("sklearn")
+    from myosuite.integrations.musclemimic.sar_extraction import (
+        extract_synergies,
+        save_synergy_model,
+    )
+
+    activations = np.random.default_rng(0).random((100, 20))
+    save_synergy_model(extract_synergies(activations, n_synergies=4), tmp_path)
+    with pytest.raises(ValueError, match="20 muscles"):
+        _registered_cfgs(
+            mimic.register_directional_walk_sar,
+            rl_cfg_fn=lambda: None,
+            sar_dir=tmp_path,
+        )
+
+
+def test_eval_cli_plays_the_clip_with_the_mimic_runner(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, task_registry: dict[str, Any]
+) -> None:
+    """The elbow task's runner was registered, which cannot load a mimic checkpoint."""
+    import mjlab.scripts.play as play
+    from mjlab.tasks.registry import load_rl_cfg
+
+    from myosuite.envs.myo.backends.mjlab import mimic_mjlab_env as mimic
+    from myosuite.integrations.musclemimic import fullbody_eval_cli
+
+    runners: list[Any] = []
+    monkeypatch.setattr(
+        play, "main", lambda: runners.append(load_rl_cfg("myoMimicFullbody-v0"))
+    )
+    clip = _clip_file(tmp_path / "clip.npz", 10)
+    args = ["--backend", "mjlab", "--motion_path", str(clip)]
+    assert fullbody_eval_cli.main(args) == 0
+    assert runners == [mimic.default_mimic_clip_on_policy_runner_cfg()]
+
+
+def test_eval_cli_raises_for_a_clip_it_cannot_register(
+    tmp_path: Path, task_registry: dict[str, Any]
+) -> None:
+    """It announced random targets, and ``mjlab play`` then rejected the task id."""
+    from myosuite.integrations.musclemimic import fullbody_eval_cli
+
+    clip = _clip_file(tmp_path / "no_sites.npz", 10, with_sites=False)
+    with pytest.raises(ValueError, match="site_xpos"):
+        fullbody_eval_cli.main(["--backend", "mjlab", "--motion_path", str(clip)])
+
+
 # ---------------------------------------------------------------------------
 # Root assumptions: a fixed base (bimanual) has no root, qpos[:7] are hinge angles
 # ---------------------------------------------------------------------------

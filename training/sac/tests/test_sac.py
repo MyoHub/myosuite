@@ -235,10 +235,8 @@ def test_cpu_smoke_and_standalone_onnx_playback(tmp_path: Path) -> None:
 
 @pytest.mark.tier2
 def test_sac_cli_entrypoint_exits_zero(tmp_path: Path) -> None:
-    try:
-        import tomllib
-    except ModuleNotFoundError:  # pragma: no cover - Python 3.10
-        tomllib = pytest.importorskip("tomli")  # type: ignore[assignment]
+    import tomllib
+
     from myosuite_sac.train import cli
 
     pyproject = _SAC_ROOT / "pyproject.toml"

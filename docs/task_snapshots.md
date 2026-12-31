@@ -39,8 +39,15 @@ here, also has one.)
 
 - **MSK model**: `myolegs_with_torso` — 80-muscle bipedal leg+torso model, 16 bodies.
 - **Task**: forward walking. `LegWalkEnvV0.get_reward_dict` uses the shared
-  `walk_env_reward` term, dominated by `vel_reward` (weight 5.0) — forward CoM
-  velocity tracking, with `solved` when `vel_reward >= 1.0`.
+  `walk_env_reward` term with the weights `vel_reward` 5 (CoM velocity in x and y),
+  `cyclic_hip` -10, `ref_rot` 10, `joint_angle_rew` 5 and `done` -100. `solved` is true
+  when the walker is upright and within 0.5 m/s of the target velocity on every step of
+  the last second.
+- **Reset**: the CPU argument `reset_type` is `"init"` (default, keyframe 2 with its velocity),
+  `"random"` (keyframe 2 or 3 with its velocity and noise of std 0.02 on `qpos`, except root
+  height and orientation; coupled joints then follow their couplings) or `"none"` (keyframe 0,
+  zero velocity). The mjlab twin supports `"init"` only.
+- **Observation `feet_heights`**: heights of the left and right talus (ankle) body origins.
 - **Dims**: obs `(403,)`, action `(80,)`, `na=80`, `nu=80`.
 - **Backends**: CPU (`LegWalkEnvV0`) + mjlab GPU twin.
 

@@ -61,7 +61,7 @@ import gymnasium as gym
 import mujoco
 import numpy as np
 
-import myosuite  # noqa: F401  (registers the envs)
+from myosuite import make_env
 from myosuite.core.model_recipes import materialize_recipe_xml
 from myosuite.utils.asset_path_resolver import (
     _anchor_to_model_dir,
@@ -118,16 +118,20 @@ def _slug(model: str) -> str:
 def authored_xml(model: str, workdir: Path) -> Path:
     """Return the MJCF MyoSuite loads for *model*.
 
+    The leg envs move the height field ``terrain`` of their MJCF away from the floor
+    when they start, so a copy of the MJCF gets the env's position.
+
     Args:
         model: A registered env id, or ``musclemimic:<name>`` for a
             ``musclemimic_models`` XML.
-        workdir: Directory for the XML of recipe-built models.
+        workdir: Directory for the XML of recipe-built models and of such copies.
 
     Returns:
         Path of the MJCF.
 
     Raises:
-        ValueError: If the env edits a ``model_path`` model (not supported).
+        ValueError: If the env edits a ``model_path`` model or fills its height field
+            (not supported).
     """
     if model.startswith(_MUSCLEMIMIC):
         from musclemimic_models import get_xml_path
@@ -140,7 +144,21 @@ def authored_xml(model: str, workdir: Path) -> Path:
         return materialize_recipe_xml(recipe, dest, edit_fn=kwargs.get("edit_fn"))
     if kwargs.get("edit_fn") is not None:
         raise ValueError(f"{model} edits its model_path model; not supported.")
-    return resolve_model_xml_path(kwargs["model_path"])
+    source = resolve_model_xml_path(kwargs["model_path"])
+    tree = ET.parse(source)
+    terrain = tree.find("worldbody/geom[@name='terrain']")
+    if terrain is None:
+        return source
+    with contextlib.closing(make_env(model)) as env:
+        env.reset(seed=0)
+        used, loaded = env.unwrapped.model, mujoco.MjModel.from_xml_path(str(source))
+        if not np.array_equal(used.hfield_data, loaded.hfield_data):
+            raise ValueError(f"{model} fills its height field; not supported.")
+        terrain.set("pos", " ".join(map(str, used.geom("terrain").pos)))
+    _anchor_to_model_dir(tree.getroot(), source.parent)
+    dest = workdir / f"{_slug(model)}.authored.xml"
+    tree.write(dest, encoding="utf-8")
+    return dest
 
 
 def normalized_xml(source: Path, dest: Path) -> Path:
