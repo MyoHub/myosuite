@@ -6,9 +6,9 @@ build-backend = "setuptools.build_meta"
 name = "myosuite-dynsyn"
 version = "0.1.0"
 description = "DynSyn muscle synergies (He et al., ICML 2024) for PPO on MyoSuite tasks"
-requires-python = ">=3.10"
-# Imports myosuite.utils.action_map; install MyoSuite from the same checkout (or dev) first.
-dependencies = ["myosuite[mjlab]", "mujoco", "numpy", "torch", "tyro"]
+requires-python = ">=3.11"
+# Imports myosuite.utils.action_map.
+dependencies = ["myosuite[mjlab]>=3.2", "mujoco", "numpy", "torch", "tyro"]
 
 [project.optional-dependencies]
 test = ["pytest"]

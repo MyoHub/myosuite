@@ -211,7 +211,11 @@ The myoTorso mujoco musculoskeletal (MSK) model is generated from the `Constrain
 
 This generated mujoco MSK model has almost identical kinematics, and very similar muscle kinematics (moment arms) and kinetic (forces) properties.
 
-The model have 210 actuators and 18 joints. Details of this model can be found on our github repo at `myoTorso <https://github.com/MyoHub/myo_sim/tree/main/myo_sim/models/torso>`__.
+.. note::
+
+   In the OpenSim model, each of the five lumbar levels turns a fraction of the net lumbar rotation. In ``myo_sim`` 0.3.0, the five levels together turn 1.875 times the value of ``flex_extension``, 1.8645 times the value of ``lat_bending`` and 1.1356 times the value of ``axial_rotation``. A target or a reading of these three joints therefore understates the rotation of the trunk against the pelvis, also in the models that include myoTorso, such as ``myofullbody``. See `myo_sim issue 233 <https://github.com/MyoHub/myo_sim/issues/233>`__.
+
+The ``myotorso`` model of ``myo_sim`` has 210 muscles and 18 joints. The torso environments have 216 muscles. Their model also contains the six muscles of ``myotorso_abdomen``: an erector spinae, an internal oblique and an external oblique muscle on each side. Details of this model can be found on our github repo at `myoTorso <https://github.com/MyoHub/myo_sim/tree/main/myo_sim/models/torso>`__.
 
 
  .. image:: images/MyoTorso.png

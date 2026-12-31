@@ -43,8 +43,8 @@ MIT). The full notices are in [`LICENSE`](LICENSE); everything else is MyoSuite 
 
 ## Installation
 
-`myosuite-training` is not on PyPI yet. Install MyoSuite first (same checkout or `dev`), then
-this package, then a method:
+`myosuite-training` is not on PyPI yet. In a checkout, install MyoSuite first, then
+this package, then a method, all from the same commit:
 
 ```bash
 pip install -e .                                   # MyoSuite checkout
@@ -56,15 +56,19 @@ pip install -e "training/common[rl]"               # CPU (Stable-Baselines3)
 pip install -e "training/common[mjlab]"            # GPU (mjlab / RSL-RL)
 ```
 
-Without a checkout, pin MyoSuite and both packages to the same commit (the released
-MyoSuite lacks some of the `myosuite.utils` APIs used here; `require_myosuite_apis()`
-checks them before a run starts):
+Without a checkout, install MyoSuite from PyPI and both packages from the tag of the same
+release:
 
 ```bash
-pip install "myosuite @ git+https://github.com/MyoHub/myosuite.git@<commit>"
-pip install "myosuite-training[torch] @ git+https://github.com/MyoHub/myosuite.git@<commit>#subdirectory=training/common"
-pip install "myosuite-<method> @ git+https://github.com/MyoHub/myosuite.git@<commit>#subdirectory=training/<method>"
+pip install "myosuite==3.2.0"
+pip install "myosuite-training[torch] @ git+https://github.com/MyoHub/myosuite.git@v3.2.0#subdirectory=training/common"
+pip install "myosuite-<method> @ git+https://github.com/MyoHub/myosuite.git@v3.2.0#subdirectory=training/<method>"
 ```
+
+A development version needs MyoSuite from the same commit, because it can use APIs that no
+release has: install `myosuite @ git+https://github.com/MyoHub/myosuite.git@<commit>` and
+use the same `<commit>` in place of `v3.2.0`. `require_myosuite_apis()` checks the APIs before
+a run starts.
 
 `benchmark.py` loads `scripts/train_sb3.py` and `scripts/train_mjlab.py` from a MyoSuite
 checkout: an editable install is found automatically; otherwise pass `--myosuite-root`

@@ -517,8 +517,8 @@ class TableTennisMixedCtrlAction(ActionTerm):
         return self._raw_actions
 
     def process_actions(self, actions: Any) -> None:
-        a = torch.clamp(actions.to(self.device), -1.0, 1.0)
-        self._raw_actions[:] = a
+        self._raw_actions[:] = actions.to(self.device)
+        a = torch.clamp(self._raw_actions, -1.0, 1.0)
         m = self._muscle_mask[None, :].expand_as(a)
         ctrl = torch.where(
             m, sigmoid_muscle_activation(a, torch), self._mid + a * self._half

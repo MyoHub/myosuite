@@ -59,7 +59,6 @@ Usage::
 
 from __future__ import annotations
 
-import logging
 import re
 import weakref
 from collections.abc import Callable
@@ -531,6 +530,24 @@ def _muscle_tendon_names(mj_model: Any) -> tuple[str, ...]:
         if tn:
             names.append(tn)
     return tuple(names)
+
+
+def _compile_muscles(
+    spec: Any, body: str
+) -> tuple[Any, tuple[str, ...], tuple[str, ...]]:
+    """Compile *spec* and return the model with its muscle and tendon names.
+
+    Raises:
+        RuntimeError: If the model has no muscle actuators or no muscle tendons.
+    """
+    model = spec.compile()
+    muscles, tendons = _muscle_actuator_names(model), _muscle_tendon_names(model)
+    if not muscles or not tendons:
+        raise RuntimeError(
+            f"No muscle actuators or tendons found in the {body} model. "
+            "Check that musclemimic_models is correctly installed."
+        )
+    return model, muscles, tendons
 
 
 def _mimic_episode_steps(env: Any) -> Any:
@@ -1993,15 +2010,9 @@ def _register_mimic_tasks(
 
     b_cfg = default_mimic_config()
     b_dict = config_dict.create(**dict(b_cfg))
-    b_spec_probe, _ = build_mimic_bimanual_spec(b_dict)
-    b_mj = b_spec_probe.compile()
-    b_muscles = _muscle_actuator_names(b_mj)
-    b_tendons = _muscle_tendon_names(b_mj)
-    if not b_muscles or not b_tendons:
-        raise RuntimeError(
-            "No muscle actuators or tendons found in the bimanual model. "
-            "Check that musclemimic_models is correctly installed."
-        )
+    b_mj, b_muscles, b_tendons = _compile_muscles(
+        build_mimic_bimanual_spec(b_dict)[0], "bimanual"
+    )
 
     def _bimanual_spec_fn() -> Any:
         spec, _ = build_mimic_bimanual_spec(b_dict)
@@ -2053,15 +2064,9 @@ def _register_mimic_tasks(
 
     f_cfg = default_mimic_fullbody_config()
     f_dict = config_dict.create(**dict(f_cfg))
-    f_spec_probe, _ = build_mimic_fullbody_spec(f_dict)
-    f_mj = f_spec_probe.compile()
-    f_muscles = _muscle_actuator_names(f_mj)
-    f_tendons = _muscle_tendon_names(f_mj)
-    if not f_muscles or not f_tendons:
-        raise RuntimeError(
-            "No muscle actuators or tendons found in the fullbody model. "
-            "Check that musclemimic_models is correctly installed."
-        )
+    f_mj, f_muscles, f_tendons = _compile_muscles(
+        build_mimic_fullbody_spec(f_dict)[0], "fullbody"
+    )
 
     def _fullbody_spec_fn() -> Any:
         spec, _ = build_mimic_fullbody_spec(f_dict)
@@ -2321,7 +2326,7 @@ def register_mimic_mjlab_tasks_with_sar(
     :func:`register_mimic_mjlab_tasks` (no clip) or
     :func:`register_mimic_mjlab_tasks_with_clip` registers.
 
-    Task IDs registered:
+    Task IDs registered, for the body with the SAR model's muscle count:
     * ``myoMimicFullbody-SAR-v0``  /  ``myoMuscleMimicFullbody-SAR-v0``
     * ``myoMimicBimanual-SAR-v0``  /  ``myoMuscleMimicBimanual-SAR-v0``
 
@@ -2336,7 +2341,9 @@ def register_mimic_mjlab_tasks_with_sar(
 
     Raises:
         FileNotFoundError: If *sar_dir* does not contain the expected SAR files.
-        ImportError: If ``torch`` or ``scikit-learn`` or ``joblib`` are missing.
+        ImportError: If ``mjlab``, ``torch``, ``scikit-learn`` or ``joblib`` is missing.
+        RuntimeError: If a body model has no muscle actuators or tendons.
+        ValueError: If neither body has the SAR model's number of muscles.
     """
     from myosuite.integrations.musclemimic.sar_extraction import load_synergy_model
 
@@ -2380,118 +2387,103 @@ def _register_mimic_sar_tasks(
         default_mimic_fullbody_config,
     )
 
-    def _sar(n_muscles: int) -> SARTorchTransform:
-        if sar_model.n_muscles != n_muscles:
-            raise ValueError(
-                f"SAR model has {sar_model.n_muscles} muscles but model has {n_muscles}"
-            )
-        return SARTorchTransform(sar_model.ica, sar_model.pca, sar_model.scaler)
+    transform = SARTorchTransform(sar_model.ica, sar_model.pca, sar_model.scaler)
 
     # Reward weight defaults of the muscle-space entry points:
     # register_mimic_mjlab_tasks_with_clip (clip) / register_mimic_mjlab_tasks.
     mimic_reward_weight = 5.0 if clip is not None else 1.0
 
-    # --- Bimanual ---
-    try:
-        b_cfg = default_mimic_config()
-        b_dict = config_dict.create(**dict(b_cfg))
-        b_spec_probe, _ = build_mimic_bimanual_spec(b_dict)
-        b_mj = b_spec_probe.compile()
-        b_muscles = _muscle_actuator_names(b_mj)
-        b_tendons = _muscle_tendon_names(b_mj)
-        if b_muscles and b_tendons:
-            b_transform = _sar(len(b_muscles))
-
-            def _bimanual_spec_fn() -> Any:
-                spec, _ = build_mimic_bimanual_spec(b_dict)
-                _strip_spec_keyframes(spec)
-                return spec
-
-            _b_common = dict(
-                _task_id="myoMimicBimanual-SAR-v0",
-                entity_name="mimic_bimanual_robot",
-                variant="bimanual",
-                spec_fn=_bimanual_spec_fn,
-                muscle_actuators=b_muscles,
-                tendon_targets=b_tendons,
-                sar_transform=b_transform,
-                sim_dt=float(b_cfg.sim_dt),
-                ctrl_dt=float(b_cfg.ctrl_dt),
-                max_episode_steps=int(b_cfg.max_episode_steps),
-                clip=clip,
-                mj_model=b_mj,
-                mimic_reward_weight=mimic_reward_weight,
-            )
-            b_env = _make_mimic_sar_env_cfg(
-                num_envs=MuscleMimicBimanualCfg.num_envs, **_b_common
-            )
-            b_play_env = _make_mimic_sar_env_cfg(num_envs=1, **_b_common)
-            for task_id in ("myoMimicBimanual-SAR-v0", "myoMuscleMimicBimanual-SAR-v0"):
-                register_mjlab_task(
-                    task_id=task_id,
-                    env_cfg=b_env,
-                    play_env_cfg=b_play_env,
-                    rl_cfg=rl_cfg_fn(),
-                    runner_cls=None,
-                )
-    except Exception as exc:
-        # Bimanual SAR mjlab registration is optional (needs a matching SAR
-        # model + mjlab). Log at debug so the reason is discoverable instead of
-        # the task silently vanishing; don't fail package import.
-        logging.getLogger(__name__).debug(
-            "Skipped bimanual SAR mjlab registration: %s", exc, exc_info=exc
+    b_cfg = default_mimic_config()
+    b_dict = config_dict.create(**dict(b_cfg))
+    b_mj, b_muscles, b_tendons = _compile_muscles(
+        build_mimic_bimanual_spec(b_dict)[0], "bimanual"
+    )
+    f_cfg = default_mimic_fullbody_config()
+    f_dict = config_dict.create(**dict(f_cfg))
+    f_mj, f_muscles, f_tendons = _compile_muscles(
+        build_mimic_fullbody_spec(f_dict)[0], "fullbody"
+    )
+    if sar_model.n_muscles not in (len(b_muscles), len(f_muscles)):
+        raise ValueError(
+            f"SAR model has {sar_model.n_muscles} muscles; the bimanual model has "
+            f"{len(b_muscles)} and the full body {len(f_muscles)}."
         )
+
+    # --- Bimanual ---
+    if sar_model.n_muscles == len(b_muscles):
+
+        def _bimanual_spec_fn() -> Any:
+            spec, _ = build_mimic_bimanual_spec(b_dict)
+            _strip_spec_keyframes(spec)
+            return spec
+
+        _b_common = dict(
+            _task_id="myoMimicBimanual-SAR-v0",
+            entity_name="mimic_bimanual_robot",
+            variant="bimanual",
+            spec_fn=_bimanual_spec_fn,
+            muscle_actuators=b_muscles,
+            tendon_targets=b_tendons,
+            sar_transform=transform,
+            sim_dt=float(b_cfg.sim_dt),
+            ctrl_dt=float(b_cfg.ctrl_dt),
+            max_episode_steps=int(b_cfg.max_episode_steps),
+            clip=clip,
+            mj_model=b_mj,
+            mimic_reward_weight=mimic_reward_weight,
+        )
+        b_env = _make_mimic_sar_env_cfg(
+            num_envs=MuscleMimicBimanualCfg.num_envs, **_b_common
+        )
+        b_play_env = _make_mimic_sar_env_cfg(num_envs=1, **_b_common)
+        for task_id in ("myoMimicBimanual-SAR-v0", "myoMuscleMimicBimanual-SAR-v0"):
+            _register_or_replace_mjlab_task(
+                register_mjlab_task,
+                task_id=task_id,
+                env_cfg=b_env,
+                play_env_cfg=b_play_env,
+                rl_cfg=rl_cfg_fn(),
+                runner_cls=None,
+            )
 
     # --- Full body ---
-    try:
-        f_cfg = default_mimic_fullbody_config()
-        f_dict = config_dict.create(**dict(f_cfg))
-        f_spec_probe, _ = build_mimic_fullbody_spec(f_dict)
-        f_mj = f_spec_probe.compile()
-        f_muscles = _muscle_actuator_names(f_mj)
-        f_tendons = _muscle_tendon_names(f_mj)
-        if f_muscles and f_tendons:
-            f_transform = _sar(len(f_muscles))
+    if sar_model.n_muscles == len(f_muscles):
 
-            def _fullbody_spec_fn() -> Any:
-                spec, _ = build_mimic_fullbody_spec(f_dict)
-                _strip_spec_keyframes(spec)
-                return spec
+        def _fullbody_spec_fn() -> Any:
+            spec, _ = build_mimic_fullbody_spec(f_dict)
+            _strip_spec_keyframes(spec)
+            return spec
 
-            # The compiled model keeps the keyframe the spec_fn strips, so the
-            # entity's initial state is the standing pose, not pelvis z = 0.
-            _f_common = dict(
-                _task_id="myoMimicFullbody-SAR-v0",
-                entity_name="mimic_fullbody_robot",
-                variant="fullbody",
-                spec_fn=_fullbody_spec_fn,
-                muscle_actuators=f_muscles,
-                tendon_targets=f_tendons,
-                sar_transform=f_transform,
-                sim_dt=float(f_cfg.sim_dt),
-                ctrl_dt=float(f_cfg.ctrl_dt),
-                max_episode_steps=int(f_cfg.max_episode_steps),
-                clip=clip,
-                mj_model=f_mj,
-                mimic_reward_weight=mimic_reward_weight,
-            )
-            f_env = _make_mimic_sar_env_cfg(
-                num_envs=MuscleMimicFullbodyCfg.num_envs, **_f_common
-            )
-            f_play_env = _make_mimic_sar_env_cfg(num_envs=1, **_f_common)
-            for task_id in ("myoMimicFullbody-SAR-v0", "myoMuscleMimicFullbody-SAR-v0"):
-                register_mjlab_task(
-                    task_id=task_id,
-                    env_cfg=f_env,
-                    play_env_cfg=f_play_env,
-                    rl_cfg=rl_cfg_fn(),
-                    runner_cls=None,
-                )
-    except Exception as exc:
-        # Full-body SAR mjlab registration is optional (see bimanual note above).
-        logging.getLogger(__name__).debug(
-            "Skipped full-body SAR mjlab registration: %s", exc, exc_info=exc
+        # The compiled model keeps the keyframe the spec_fn strips, so the
+        # entity's initial state is the standing pose, not pelvis z = 0.
+        _f_common = dict(
+            _task_id="myoMimicFullbody-SAR-v0",
+            entity_name="mimic_fullbody_robot",
+            variant="fullbody",
+            spec_fn=_fullbody_spec_fn,
+            muscle_actuators=f_muscles,
+            tendon_targets=f_tendons,
+            sar_transform=transform,
+            sim_dt=float(f_cfg.sim_dt),
+            ctrl_dt=float(f_cfg.ctrl_dt),
+            max_episode_steps=int(f_cfg.max_episode_steps),
+            clip=clip,
+            mj_model=f_mj,
+            mimic_reward_weight=mimic_reward_weight,
         )
+        f_env = _make_mimic_sar_env_cfg(
+            num_envs=MuscleMimicFullbodyCfg.num_envs, **_f_common
+        )
+        f_play_env = _make_mimic_sar_env_cfg(num_envs=1, **_f_common)
+        for task_id in ("myoMimicFullbody-SAR-v0", "myoMuscleMimicFullbody-SAR-v0"):
+            _register_or_replace_mjlab_task(
+                register_mjlab_task,
+                task_id=task_id,
+                env_cfg=f_env,
+                play_env_cfg=f_play_env,
+                rl_cfg=rl_cfg_fn(),
+                runner_cls=None,
+            )
 
 
 def _make_mimic_sar_env_cfg(
@@ -2834,6 +2826,9 @@ def register_directional_walk_sar(
 
     Raises:
         FileNotFoundError: If *sar_dir* does not exist.
+        ImportError: If ``mjlab``, ``torch``, ``scikit-learn`` or ``joblib`` is missing.
+        RuntimeError: If a body model has no muscle actuators or tendons.
+        ValueError: If the SAR model has another number of muscles.
 
     Note:
         Silently exits if ``musclemimic_models`` is not installed.
@@ -2858,55 +2853,47 @@ def register_directional_walk_sar(
 
     sar_model = load_synergy_model(sar_dir)
 
-    try:
-        f_cfg = default_mimic_fullbody_config()
-        f_dict = config_dict.create(**dict(f_cfg))
-        f_spec_probe, _ = build_mimic_fullbody_spec(f_dict)
-        f_mj = f_spec_probe.compile()
-        f_muscles = _muscle_actuator_names(f_mj)
-        f_tendons = _muscle_tendon_names(f_mj)
-        if not (f_muscles and f_tendons):
-            return
-        if sar_model.n_muscles != len(f_muscles):
-            raise ValueError(
-                f"SAR model has {sar_model.n_muscles} muscles "
-                f"but the fullbody model has {len(f_muscles)}.  "
-                "Re-extract synergies using the same fullbody model."
-            )
-        f_transform = SARTorchTransform(sar_model.ica, sar_model.pca, sar_model.scaler)
+    f_cfg = default_mimic_fullbody_config()
+    f_dict = config_dict.create(**dict(f_cfg))
+    f_mj, f_muscles, f_tendons = _compile_muscles(
+        build_mimic_fullbody_spec(f_dict)[0], "fullbody"
+    )
+    if sar_model.n_muscles != len(f_muscles):
+        raise ValueError(
+            f"SAR model has {sar_model.n_muscles} muscles "
+            f"but the fullbody model has {len(f_muscles)}.  "
+            "Re-extract synergies using the same fullbody model."
+        )
+    f_transform = SARTorchTransform(sar_model.ica, sar_model.pca, sar_model.scaler)
 
-        def _spec_fn() -> Any:
-            spec, _ = build_mimic_fullbody_spec(f_dict)
-            _strip_spec_keyframes(spec)
-            return spec
+    def _spec_fn() -> Any:
+        spec, _ = build_mimic_fullbody_spec(f_dict)
+        _strip_spec_keyframes(spec)
+        return spec
 
-        env_cfg = _make_directional_sar_env_cfg(
-            _task_id="myoFullBodyWalkSAR-v0",
-            entity_name="fullbody_walk_robot",
-            spec_fn=_spec_fn,
-            muscle_actuators=f_muscles,
-            tendon_targets=f_tendons,
-            sar_transform=f_transform,
-            sim_dt=float(f_cfg.sim_dt),
-            ctrl_dt=float(f_cfg.ctrl_dt),
-            max_episode_steps=int(f_cfg.max_episode_steps),
-            target_vel=target_vel,
-            alive_bonus=alive_bonus,
-            act_reg_weight=act_reg_weight,
-            mj_model=f_mj,
-        )
-        register_mjlab_task(
-            task_id="myoFullBodyWalkSAR-v0",
-            env_cfg=env_cfg,
-            play_env_cfg=env_cfg,
-            rl_cfg=rl_cfg_fn(),
-            runner_cls=None,
-        )
-    except Exception as exc:
-        # myoFullBodyWalkSAR mjlab registration is optional (needs SAR model + mjlab).
-        logging.getLogger(__name__).debug(
-            "Skipped myoFullBodyWalkSAR-v0 mjlab registration: %s", exc, exc_info=exc
-        )
+    env_cfg = _make_directional_sar_env_cfg(
+        _task_id="myoFullBodyWalkSAR-v0",
+        entity_name="fullbody_walk_robot",
+        spec_fn=_spec_fn,
+        muscle_actuators=f_muscles,
+        tendon_targets=f_tendons,
+        sar_transform=f_transform,
+        sim_dt=float(f_cfg.sim_dt),
+        ctrl_dt=float(f_cfg.ctrl_dt),
+        max_episode_steps=int(f_cfg.max_episode_steps),
+        target_vel=target_vel,
+        alive_bonus=alive_bonus,
+        act_reg_weight=act_reg_weight,
+        mj_model=f_mj,
+    )
+    _register_or_replace_mjlab_task(
+        register_mjlab_task,
+        task_id="myoFullBodyWalkSAR-v0",
+        env_cfg=env_cfg,
+        play_env_cfg=env_cfg,
+        rl_cfg=rl_cfg_fn(),
+        runner_cls=None,
+    )
 
 
 def default_mimic_clip_on_policy_runner_cfg(**kwargs) -> Any:

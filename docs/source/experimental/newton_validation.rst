@@ -5,13 +5,15 @@ Newton remains an external compatibility experiment. MyoSuite supports CPU
 MuJoCo and mjlab; these measurements do not register another backend or establish
 policy playback or training compatibility.
 
-Released Newton 1.9.0 (2026-12-24)
-----------------------------------
+Newton 1.9.0 (released 2026-12-10, validated 2026-12-24 and 2026-12-27)
+-----------------------------------------------------------------------
 
 ``newton==1.9.0`` was validated on Linux, Python 3.12, ``warp-lang==1.20.1``,
 ``mujoco-core==4.1.0``, ``mujoco-warp==4.1.0`` and ``musclemimic_models==1.0.6``. The CUDA
 trajectories ran with the same package versions on Windows 11 and an NVIDIA GeForce RTX
-4070 series GPU (16 GB).
+4070 series GPU (16 GB). The ``Leg`` rows were repeated on 2026-12-27 with the same package
+versions, on CPU and CUDA of a Windows 11 PC with an NVIDIA GeForce RTX 5090, after the
+correction of the probe described below.
 
 **Conversion.** All twelve authored and normalized cases convert, as with 1.8.0: every
 muscle, tendon, wrap, joint equality and muscle length range is kept. The static muscle
@@ -53,10 +55,10 @@ force differences fall to at most 0.00067 N.
      - 0.000487
    * - Leg
      - Pass
-     - 1.50e-6
-     - 0.0146
-     - 1.22e-6
-     - 0.00596
+     - 1.23e-6
+     - 0.00546
+     - 1.61e-6
+     - 0.00806
    * - Full body
      - Fail
      - 2.97e-4
@@ -111,12 +113,12 @@ all six models pass on CPU MuJoCo, and the ``Full body`` errors fall to 1.69e-6 
      - 2.15e-5
      - 0.0238
    * - Leg
-     - Fail
-     - 0.00585
-     - 40.4
-     - Fail
-     - 0.0108
-     - 39.2
+     - Pass
+     - 2.53e-5
+     - 0.0288
+     - Pass
+     - 2.53e-5
+     - 0.0300
    * - Full body
      - Fail
      - 2.98e-4
@@ -135,13 +137,29 @@ all six models pass on CPU MuJoCo, and the ``Full body`` errors fall to 1.69e-6 
 The branch (commit ``d0e35e40``) is based on Newton main and uses ``mujoco-core`` and ``mujoco-warp`` 4.2.0, so the
 two CUDA columns differ in more than the centre of mass. The parent commit of the correction
 (``ec0c3c9a``), run with the same packages, fails on ``Full body`` with 2.99e-4 and 2.71 N, so
-the correction itself removes that error. ``Leg`` first exceeds the force
-bound at steps 43 and 44, at the capsule--hfield contact of the foot. MuJoCo-Warp 4.1.0 and
-4.2.0 without Newton, run on the CPU device, also exceed it at step 44 from the default
-pose. With contacts disabled, 4.2.0 stays within the bounds for all 128 steps. Save this
-script as ``.github/newton_probe/leg_without_newton.py`` to repeat the check in the
-environment described under `Reproduce and download`_. Pass ``--no-contacts`` to disable
-contacts:
+the correction itself removes that error.
+
+**Ground of the leg.** The MJCF of ``myoLegWalk-v0`` holds a colliding height field 5 mm below
+the floor, and the env moves it to ``z = -10`` m when it starts. Until 2026-12-27 the probe
+loaded the MJCF without this step, and ``Leg`` failed on CUDA in 1.9.0 with errors of 0.00585 in
+``qpos`` and 40.4 N in force. MuJoCo Warp 4.1.0 differs from MuJoCo in the contacts with the
+height field in two ways:
+
+* It reports the deepest contact of each foot geom too deep by 1.5 times the contact margin. The
+  closed `MuJoCo-Warp PR 1848 <https://github.com/google-deepmind/mujoco_warp/pull/1848>`__
+  reports this error for a flat height field.
+* It limits the number of contacts between a geom and a height field
+  (`MuJoCo-Warp PR 847 <https://github.com/google-deepmind/mujoco_warp/pull/847>`__). Each foot
+  geom gets at most two here, and MuJoCo writes up to six.
+
+Each difference alone takes the leg out of the bounds. The probe now takes the position from the
+env. The ``Leg`` rows of the older versions below still include the height field.
+
+This script makes the comparison without Newton. MuJoCo Warp 3.17.0, 4.1.0 and 4.2.0 stay
+within the bounds for all 128 steps. With ``--height-field`` the script loads the MJCF as it
+is, and they exceed the bounds at step 41 (3.17.0) or 44. Save it as
+``.github/newton_probe/leg_without_newton.py`` and run it in the environment described under
+`Reproduce and download`_:
 
 .. code-block:: python
 
@@ -149,18 +167,21 @@ contacts:
    import tempfile
    from pathlib import Path
 
+   import gymnasium as gym
    import mujoco
    import mujoco_warp as mjw
    import numpy as np
    import warp as wp
 
+   from myosuite.utils.asset_path_resolver import resolve_model_xml_path
    from newton_compat_probe import authored_xml
 
    wp.set_device("cpu")
-   xml = authored_xml("myoLegWalk-v0", Path(tempfile.mkdtemp()))
+   if "--height-field" in sys.argv:  # the MJCF as it is
+       xml = resolve_model_xml_path(gym.spec("myoLegWalk-v0").kwargs["model_path"])
+   else:
+       xml = authored_xml("myoLegWalk-v0", Path(tempfile.mkdtemp()))
    model = mujoco.MjModel.from_xml_path(str(xml))
-   if "--no-contacts" in sys.argv:
-       model.opt.disableflags |= int(mujoco.mjtDisableBit.mjDSBL_CONTACT)
    data = mujoco.MjData(model)
    warp_model = mjw.put_model(model)
    warp_data = mjw.put_data(model, data, nconmax=2048, njmax=8192)
@@ -183,10 +204,10 @@ contacts:
    else:
        print("within bounds for 128 steps")
 
-Released Newton 1.8.0 (2026-11-15)
-----------------------------------
+Newton 1.8.0 (released 2026-11-11, validated 2026-11-15)
+--------------------------------------------------------
 
-Released ``newton==1.8.0`` was validated on Windows 11, Python 3.12.16,
+``newton==1.8.0`` was validated on Windows 11, Python 3.12.16,
 ``warp-lang==1.19.0``, ``mujoco==3.17.0``, ``mujoco-warp==3.17.0``,
 ``musclemimic_models==1.0.6``, and an NVIDIA GeForce RTX 4070 Ti SUPER (16 GB,
 CUDA 13.4).
@@ -228,7 +249,7 @@ is resolved: all four upper-limb models pass the fixed bounds (``qpos``
 ``rtol=1e-4, atol=1e-4``, muscle force ``rtol=1e-3, atol=0.05`` N) across 2 poses
 and 128 steps on both CPU MuJoCo and CUDA MuJoCo-Warp.
 
-.. list-table:: Released Newton 1.8.0 (128 steps, 2 poses)
+.. list-table:: Newton 1.8.0 (128 steps, 2 poses)
    :header-rows: 1
    :widths: 20 12 16 18 12 16 18
 
@@ -292,18 +313,15 @@ margins on ``use_mujoco_cpu=True``, and
 preserves them on the MuJoCo Warp backend (reducing ``Full body`` CUDA max
 ``qpos`` drift to ``3.54e-4`` rad / ``3.07`` N at step 40, matching CPU
 ``3.42e-4`` rad / ``3.07`` N). On ``Leg``, CUDA additionally diverges after foot
-strike due to single-contact capsule--hfield collision on MuJoCo Warp
-(`MuJoCo-Warp issue 1835 <https://github.com/google-deepmind/mujoco_warp/issues/1835>`__).
+strike, at the height field that the probe then included.
 
-**Differentiability and environment co-installation.** Recording ``SolverMuJoCo.step``
+**Differentiability.** Recording ``SolverMuJoCo.step``
 under ``wp.Tape()`` yields zero ``ctrl.grad`` in Newton 1.8.0 because ``SolverMuJoCo``
 runs forward-only graph capture without backward adjoints
 (`Newton PR 5271 <https://github.com/newton-physics/newton/pull/5271>`__), and
 MuJoCo Warp's analytic adjoint pass (`MuJoCo-Warp PR 1535 <https://github.com/google-deepmind/mujoco_warp/pull/1535>`__)
 does not yet support tendon transmissions, spatial geom wrapping, or Hill muscle
 gain/bias VJPs (`MuJoCo-Warp issue 1970 <https://github.com/google-deepmind/mujoco_warp/issues/1970>`__).
-Installing ``myosuite``, ``mjlab``, and upcoming Newton 1.9 (`Newton PR 5337 <https://github.com/newton-physics/newton/pull/5337>`__)
-in one environment is tracked in `MyoSuite issue 818 <https://github.com/MyoHub/myosuite/issues/818>`__.
 
 Historical baseline: 2026-10-23 (PR 4903)
 -----------------------------------------
@@ -446,18 +464,19 @@ errors below 9.49e-8 m, and matching collision properties for all 56 named geoms
 
 Directly transferring the authored upper-limb models to MuJoCo-Warp 3.17.0
 without Newton passes 128-step rollouts on both CPU and CUDA for ``Elbow``,
-``Hand``, ``Arm``, and ``Bimanual``. The direct ``Leg`` comparison passes with
-contacts disabled and diverges after landing with contacts enabled, isolating
-capsule--hfield contact differences in
-`MuJoCo-Warp issue 1835 <https://github.com/google-deepmind/mujoco_warp/issues/1835>`__.
+``Hand``, ``Arm``, and ``Bimanual``. The direct ``Leg`` comparison passes on the
+ground of the env, also with 4.1.0 and 4.2.0. With the height field of the MJCF it
+exceeds the bounds after landing, at steps 41 to 44.
 
 Reproduce and download
 ----------------------
 
 Use a separate environment for Newton. Newton 1.9 requires ``mujoco-core`` 4, which
 writes to the same ``site-packages/mujoco/`` as the ``mujoco`` 3 that MyoSuite pins, and a
-mix of the two fails to import or lacks attributes. Remove MyoSuite's MuJoCo and mjviser
-before installing Newton::
+mix of the two fails to import or lacks attributes. ``mjlab`` 1.6.2 requires MuJoCo 3.11 and
+MuJoCo Warp 3.11, so it cannot share an environment with Newton 1.9.0
+(`MyoSuite issue 818 <https://github.com/MyoHub/myosuite/issues/818>`__). Remove MyoSuite's
+MuJoCo and mjviser before installing Newton::
 
    uv venv --python 3.12 .venv-newton
    uv pip install --python .venv-newton "musclemimic_models==1.0.6" -e .

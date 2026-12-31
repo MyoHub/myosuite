@@ -1,17 +1,15 @@
 Installation
 ============
 
-Python 3.11+ is recommended (Python 3.10–3.14 is supported; the GPU ``[mjlab]`` extra needs Python ≤3.13).
+Python 3.11–3.14 is supported; the GPU ``[mjlab]`` extra needs Python ≤3.13.
 
 MyoSuite requires MuJoCo 3.11 or newer. Supported platforms are Linux (x86_64 and AArch64), Windows (x86_64), and macOS on Apple Silicon. Use a native ARM64 Python interpreter on macOS. Intel macOS support ends with this release because MuJoCo 3.11 publishes macOS wheels for ARM64.
 
 Security updates
 ~~~~~~~~~~~~~~~~
 
-Use Python 3.11 or newer for patched Pillow (>=13.0.0) and filelock (>=4.2.5).
-Python 3.10 remains supported, but their fixed releases no longer support it;
-its compatible versions retain known security advisories. Upgrade Python to
-receive these fixes.
+MyoSuite requires patched versions of Pillow (>=13.0.0) and filelock (>=4.3.0).
+They need Python 3.11, so MyoSuite 3.3 no longer supports Python 3.10.
 
 Use an isolated environment: Gradio 6.31.0 requires Pillow <13 and cannot be
 installed together with these patched MyoSuite image dependencies. MyoSuite
@@ -30,7 +28,7 @@ Python 3.15 CPU environments
 Native CPU environment construction and stepping do not require ONNX Runtime.
 On Python 3.15 it is therefore an optional dependency, installed explicitly with
 ``pip install 'myosuite[onnx]'`` when using ONNX policy inference or verification.
-The default dependencies on Python 3.10–3.14 are unchanged.
+The default dependencies on Python 3.11–3.14 are unchanged.
 
 As of October 19, 2026, ONNX Runtime publishes no Python 3.15 wheels, including
 in its official nightly feed. Use Python 3.14 for ONNX features until compatible
