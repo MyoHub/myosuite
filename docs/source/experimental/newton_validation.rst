@@ -5,8 +5,8 @@ Newton remains an external compatibility experiment. MyoSuite supports CPU
 MuJoCo and mjlab; these measurements do not register another backend or establish
 policy playback or training compatibility.
 
-Released Newton 1.9.0 (2026-12-24)
-----------------------------------
+Newton 1.9.0 (released 2026-12-10, validated 2026-12-24 and 2026-12-27)
+-----------------------------------------------------------------------
 
 ``newton==1.9.0`` was validated on Linux, Python 3.12, ``warp-lang==1.20.1``,
 ``mujoco-core==4.1.0``, ``mujoco-warp==4.1.0`` and ``musclemimic_models==1.0.6``. The CUDA
@@ -204,10 +204,10 @@ is, and they exceed the bounds at step 41 (3.17.0) or 44. Save it as
    else:
        print("within bounds for 128 steps")
 
-Released Newton 1.8.0 (2026-11-15)
-----------------------------------
+Newton 1.8.0 (released 2026-11-11, validated 2026-11-15)
+--------------------------------------------------------
 
-Released ``newton==1.8.0`` was validated on Windows 11, Python 3.12.16,
+``newton==1.8.0`` was validated on Windows 11, Python 3.12.16,
 ``warp-lang==1.19.0``, ``mujoco==3.17.0``, ``mujoco-warp==3.17.0``,
 ``musclemimic_models==1.0.6``, and an NVIDIA GeForce RTX 4070 Ti SUPER (16 GB,
 CUDA 13.4).
@@ -249,7 +249,7 @@ is resolved: all four upper-limb models pass the fixed bounds (``qpos``
 ``rtol=1e-4, atol=1e-4``, muscle force ``rtol=1e-3, atol=0.05`` N) across 2 poses
 and 128 steps on both CPU MuJoCo and CUDA MuJoCo-Warp.
 
-.. list-table:: Released Newton 1.8.0 (128 steps, 2 poses)
+.. list-table:: Newton 1.8.0 (128 steps, 2 poses)
    :header-rows: 1
    :widths: 20 12 16 18 12 16 18
 
@@ -315,15 +315,13 @@ preserves them on the MuJoCo Warp backend (reducing ``Full body`` CUDA max
 ``3.42e-4`` rad / ``3.07`` N). On ``Leg``, CUDA additionally diverges after foot
 strike, at the height field that the probe then included.
 
-**Differentiability and environment co-installation.** Recording ``SolverMuJoCo.step``
+**Differentiability.** Recording ``SolverMuJoCo.step``
 under ``wp.Tape()`` yields zero ``ctrl.grad`` in Newton 1.8.0 because ``SolverMuJoCo``
 runs forward-only graph capture without backward adjoints
 (`Newton PR 5271 <https://github.com/newton-physics/newton/pull/5271>`__), and
 MuJoCo Warp's analytic adjoint pass (`MuJoCo-Warp PR 1535 <https://github.com/google-deepmind/mujoco_warp/pull/1535>`__)
 does not yet support tendon transmissions, spatial geom wrapping, or Hill muscle
 gain/bias VJPs (`MuJoCo-Warp issue 1970 <https://github.com/google-deepmind/mujoco_warp/issues/1970>`__).
-Installing ``myosuite``, ``mjlab``, and upcoming Newton 1.9 (`Newton PR 5337 <https://github.com/newton-physics/newton/pull/5337>`__)
-in one environment is tracked in `MyoSuite issue 818 <https://github.com/MyoHub/myosuite/issues/818>`__.
 
 Historical baseline: 2026-10-23 (PR 4903)
 -----------------------------------------
@@ -475,8 +473,10 @@ Reproduce and download
 
 Use a separate environment for Newton. Newton 1.9 requires ``mujoco-core`` 4, which
 writes to the same ``site-packages/mujoco/`` as the ``mujoco`` 3 that MyoSuite pins, and a
-mix of the two fails to import or lacks attributes. Remove MyoSuite's MuJoCo and mjviser
-before installing Newton::
+mix of the two fails to import or lacks attributes. ``mjlab`` 1.6.2 requires MuJoCo 3.11 and
+MuJoCo Warp 3.11, so it cannot share an environment with Newton 1.9.0
+(`MyoSuite issue 818 <https://github.com/MyoHub/myosuite/issues/818>`__). Remove MyoSuite's
+MuJoCo and mjviser before installing Newton::
 
    uv venv --python 3.12 .venv-newton
    uv pip install --python .venv-newton "musclemimic_models==1.0.6" -e .
