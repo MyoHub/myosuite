@@ -124,12 +124,12 @@ Starting Criteria: Phase 1 :code:`myoChallengeTableTennisP1-v0`
 
 Starting Criteria: Phase 2 :code:`myoChallengeTableTennisP2-v0` (Please note the exact evaluation would be hidden.)
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-- The ball starts with a different velocity, guaranteed to land onthe  model's side of the table
+- The ball starts with a different velocity, guaranteed to land on the model's side of the table
 - The agent has the same starting position
 - The paddle initially starts in the grasping position with the hand,
   but is not connected.
 - Table Tennis Paddle: mass is randomized between 100g - 150g.
-- Table tennnis friction: a +- change between 0 - 0.1, 0 - 0.001, 0 - 0.00002 from nominal value: [1.0, 0.005, 0.0001] in respective geom direction in (myoChallengeTableTennisP1-v0)
+- Ball friction: sampled at each episode, sliding in [0.9, 1.1], torsional in [0.004, 0.006] and rolling in [0.00001, 0.00003]. The model's value is [1.0, 0.005, 0.0001]. The contacts of the ball have :code:`condim` 3, so only the sliding friction has an effect.
 - The starting position of the ball is randomly reset between [-0.80, 0.50, 1.50] and [-1.25, -0.50, 1.40] in x, y, z direction respectively at the start of the episode.
 - Maximum time: 3 seconds
 
@@ -138,7 +138,7 @@ Success Criteria
 ^^^^^^^^^^^^^^^^^^^^^^^^^
 
 - The ball is hit by the paddle once and only once
-- The ball does not have contact with the agent's side of the table
+- The ball touches the agent's side of the table at most once
 - The ball hits the opponent's side of the table
 
 
@@ -156,7 +156,7 @@ Soccer Shootout
 --------------------------------------------------------------
 
 The locomotion task focuses on goal-scoring using dynamic muscular control.
-The agent must kick a soccer ball, such that it enter's the goal net. This task requires coordination of a 'myoLeg' model and a 'myoTorso' model as to
+The agent must kick a soccer ball, such that it enters the goal net. This task requires coordination of a 'myoLeg' model and a 'myoTorso' model as to
 allow the agent to accurately hit the ball without missing and allowing enough force that the ball
 reaches within the confines of the net.
 
@@ -252,17 +252,22 @@ The observation vector has 1273 entries, in this order. The sizes are those of M
 Starting Criteria: Phase 1
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 - The soccer ball is in a fixed location
-- The starting position of the agent is randomly reset between [39, -1.0] and [38, 1.0] in [x, y] direction at the start of the episode.
+- The agent starts every episode at [39, 0] in [x, y].
 - The agent is always placed in front of the ball, facing the goal.
-- Maximum time: 20 seconds
+- The goalkeeper is stationary at a y position sampled between -3.3 and 3.3 at each episode.
+- The episode ends early if the pelvis height falls below 0.2 m.
+- Maximum time: 10 seconds
+
+The organisers `named MyoSuite 2.10.0 <https://github.com/MyoHub/myosuite/discussions/313#discussioncomment-14118400>`__ for the official phase 1. That release has an agent start sampled in x [38, 39] and y [-1, 1], a goalkeeper at y = 0, a time limit of 20 seconds and no episode end on a fall. Its results are not comparable with results on the present environment.
 
 Starting Criteria: Phase 2
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 - The ball is placed in a fixed starting location.
-- The starting position of the agent is randomly reset between [39, -2.0] and [37, 2.0] in [x, y] direction at the start of the episode. Note the increase in randomization distance as compared to Phase 1.
+- The starting position of the agent is randomly reset with x in [38, 39] and y in [-1, 1] at the start of the episode.
 - The agent is always placed in front of the ball, facing the goal.
-- Goalkeeper is now active, choosing between 3 movement strategies: Stationary, Random movement and Track ball
+- Goalkeeper is now active, choosing between 3 movement strategies: Stationary (60 %), Random movement (30 %) and Track ball (10 %)
 - Velocity of goalkeeper will also be randomized at each episode
+- The episode ends early if the pelvis height falls below 0.2 m.
 - Maximum time: 10 seconds
 
 Success Criteria
@@ -282,7 +287,7 @@ Ranking Criteria
 Challenge Tutorial
 --------------------------------------------------------------
 
-This section aims to provide an basics to get start of the challenge.
+This section aims to provide the basics to get started with the challenge.
 
 For a step-by-step tutorial, please check our :doc:`tutorials` page and :doc:`baselines` page. The `MyoChallenge 2025 paper <https://arxiv.org/abs/2605.15650>`__ describes a PPO baseline for the table tennis track and reports about 2 % success in phase 1. Its `checkpoint <https://huggingface.co/cheryl-tootty/mc25-tt-baseline/tree/4051710efbc11a432330223278e2f1aa877a5621>`__ was trained before MyoSuite 3. It returns 89 values, which the `evaluation agent <https://github.com/cherylwang20/myochallenge_2025eval/blob/20156989a16ebc8f48e78eece945111fb483563f/agent/agent_tabletennis_random.py>`__ expands to the 275 actions of the environment. There is no baseline for the soccer track.
 
