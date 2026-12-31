@@ -226,6 +226,21 @@ def test_trc_file_round_trips(tmp_path: Path) -> None:
         retarget(model, bad)
 
 
+def test_trc_row_count_differs_from_num_frames(tmp_path: Path) -> None:
+    """Extra rows are read, as OpenSim does; missing rows mean a truncated file."""
+    _, markers = _planar_motion(10)
+    path = tmp_path / "trial.trc"
+    _write_trc(path, markers, RATE)
+    text = path.read_text()
+    full = _read_markers(path).positions
+    path.write_text(text.replace("\t10\t2\tmm", "\t9\t2\tmm"))
+    with pytest.warns(UserWarning, match="NumFrames is 9, reading all 10 rows"):
+        np.testing.assert_array_equal(_read_markers(path).positions, full)
+    path.write_text(text.replace("\t10\t2\tmm", "\t11\t2\tmm"))
+    with pytest.raises(ValueError, match="NumFrames is 11 but there are 10 rows"):
+        _read_markers(path)
+
+
 def test_site_mapping() -> None:
     model = mujoco.MjModel.from_xml_string(PLANAR)
     angles, markers = _planar_motion(20)
