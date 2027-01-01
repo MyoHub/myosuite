@@ -88,6 +88,17 @@ On a CUDA 12 driver, also install the CUDA 12 build of Warp from its
 ``Invalid device identifier: cuda:0``), e.g. on Linux
 ``pip install --force-reinstall --no-deps https://github.com/NVIDIA/warp/releases/download/v1.18.0/warp_lang-1.18.0+cu12-py3-none-manylinux_2_28_x86_64.whl``.
 
+**Arm, hand and full-body tasks.** mjlab 1.6 installs MuJoCo Warp 3.11, which computes wrong tendon lengths
+for these bodies (see *Tendon lengths of the arm and hand* in :doc:`backend_parity`). Install MuJoCo 3.17
+instead before you train them:
+
+.. code-block:: bash
+
+   printf "mujoco==3.17.0\nmujoco-warp==3.17.0\n" > mujoco317.txt
+   uv pip install -e ".[mjlab]" --torch-backend=auto --override mujoco317.txt
+
+``uv pip check`` then reports that mjlab requires 3.11; that is expected.
+
 **MuJoCo 4.2 (experimental).** Released mjlab versions need MuJoCo 3. mjlab's development version supports
 MuJoCo 4.2. Use this commit in a fresh environment without the ``mjlab``
 extra (Python 3.11 or newer):

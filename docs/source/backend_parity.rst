@@ -90,6 +90,49 @@ an mjlab release that allows it and a higher ``mujoco-warp`` bound in ``pyprojec
 the difference and fails once it is gone. Then measure ``_HFIELD_OBS_TERM_ATOL`` and
 ``_HFIELD_REW_ATOL`` in the same file again.
 
+Tendon lengths of the arm and hand
+----------------------------------
+
+MuJoCo Warp before 3.16 makes some tendons of the arm and hand longer than MuJoCo does at the same joint
+positions. mjlab 1.6 installs 3.11. Two float32 errors in the wrap solver cause this:
+
+* **Common, up to about 3 mm.** A wrap with its side site inside the geom gets an approximate contact point
+  (`mujoco_warp issue 1713 <https://github.com/google-deepmind/mujoco_warp/issues/1713>`__).
+* **Rare, up to 66 mm in the comparison below.** A tendon takes the wrong way around its wrap geom
+  (`mujoco_warp issue 1714 <https://github.com/google-deepmind/mujoco_warp/issues/1714>`__).
+
+The table compares both engines in 1,000 states per env, reached with random actions. The script is in
+`issue 1208 <https://github.com/MyoHub/myosuite/issues/1208>`__.
+
+.. list-table::
+   :header-rows: 1
+
+   * - Env
+     - States with an error above 1 mm (3.11.0)
+     - Largest error (3.11.0)
+   * - ``myoArmReachRandom-v0``
+     - 11.9 %
+     - 66.3 mm
+   * - ``myoChallengeTableTennisP2-v0``
+     - 19.3 %
+     - 20.0 mm
+   * - ``myoChallengeChaseTagFBP2-v0``
+     - 18.8 %
+     - 50.2 mm
+   * - ``myoFullBodyWaypoint-v0``
+     - 3.0 %
+     - 7.9 mm
+   * - ``myoHandPoseRandom-v0``
+     - 0.5 %
+     - 1.5 mm
+   * - ``myoHandReachRandom-v0``
+     - 0 %
+     - 0.3 mm
+
+With MuJoCo and MuJoCo Warp 3.17.0, all errors are below 0.05 mm. The elbow, finger, leg and torso envs are also
+below 0.05 mm with 3.11.0. :doc:`install` shows how to install 3.17.0. The effect of the error on trained policies
+has not been measured.
+
 Newton compatibility probe
 --------------------------
 
