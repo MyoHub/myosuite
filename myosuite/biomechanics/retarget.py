@@ -504,7 +504,16 @@ class LandmarkIK:
 
         Returns:
             ``(qpos (T, nq), iterations (T,))``.
+
+        Raises:
+            ValueError: If an input has values that are not finite, such as a missing
+                frame.
         """
+        given = (pos, quat, seed, posture)
+        if not all(np.isfinite(x).all() for x in given if x is not None):
+            raise ValueError(
+                "pos, quat, seed and posture must be finite. Cut or fill missing frames."
+            )
         T = len(pos)
         out = np.empty((T, self.model.nq))
         iters = np.empty(T, np.int64)
