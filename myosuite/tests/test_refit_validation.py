@@ -148,6 +148,20 @@ def test_free_only_model_has_no_scalar_joint_speed_measurement() -> None:
     json.dumps(metrics, allow_nan=False)
 
 
+@pytest.mark.parametrize("name", ["pos", "quat", "seed", "posture"])
+def test_fit_rejects_a_missing_frame(name: str) -> None:
+    ik, targets, qpos = _case(orientations=True)
+    given = {
+        "pos": targets.pos,
+        "quat": targets.quat,
+        "seed": targets.seed,
+        "posture": np.zeros((len(qpos), 1)),
+    }
+    given[name][-1] = np.nan
+    with pytest.raises(ValueError, match="must be finite"):
+        ik.fit(**given)
+
+
 def test_ball_joint_cone_projection_and_validation() -> None:
     model = mujoco.MjModel.from_xml_string("""
       <mujoco><compiler angle="radian"/><worldbody>
