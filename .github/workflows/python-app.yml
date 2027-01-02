@@ -312,7 +312,7 @@ jobs:
           uv venv --python 3.11
           echo "mujoco==4.2.0" > mujoco4.txt
           uv pip install --override mujoco4.txt -e ".[rl]" pytest pytest-benchmark ffmpeg torch ipython usd-core onnx \
-            "onnxscript>=0.5.4" "rsl-rl-lib==5.4.2" "musclemimic_models==1.0.6"
+            "onnxscript>=0.5.4" "rsl-rl-lib==5.4.2" "musclemimic_models==1.0.6" tyro
           uv pip list
           uv run --no-sync python -c "import mujoco; assert mujoco.__version__ == '4.2.0', mujoco.__version__"
       - name: Pytest
