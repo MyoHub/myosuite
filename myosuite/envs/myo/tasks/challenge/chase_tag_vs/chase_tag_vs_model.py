@@ -276,11 +276,10 @@ def _build_model_and_meta(
     model.opt.timestep = config.sim_dt
 
     for geom_name in hide_geoms:
-        gid = mujoco.mj_name2id(model, mujoco.mjtObj.mjOBJ_GEOM, geom_name)
-        if gid >= 0:
-            model.geom_contype[gid] = 0
-            model.geom_conaffinity[gid] = 0
-            model.geom_rgba[gid, 3] = 0.0  # fully transparent
+        gid = mj_name2id_strict(model, mujoco.mjtObj.mjOBJ_GEOM, geom_name)
+        model.geom_contype[gid] = 0
+        model.geom_conaffinity[gid] = 0
+        model.geom_rgba[gid, 3] = 0.0  # fully transparent
 
     data = mujoco.MjData(model)
     mujoco.mj_forward(model, data)
@@ -307,6 +306,12 @@ def _build_model_and_meta(
 # ---------------------------------------------------------------------------
 
 _LEG_FLOOR_RGBA: list[float] = [0.6, 0.75, 0.6, 1.0]
+_LEG_HIDE_GEOMS: tuple[str, ...] = (
+    "a0_floor",
+    "a0_terrain",
+    "a1_floor",
+    "a1_terrain",
+)
 
 
 def build_chase_tag_vs_model(
@@ -326,6 +331,9 @@ def build_chase_tag_vs_model(
         model_name="chase_tag_vs",
         floor_rgba=_LEG_FLOOR_RGBA,
         site_rgba_by_idx=_AGENT_COLORS,
+        # Per-agent floor planes and height fields duplicate the world floor --
+        # disable collision and hide them.
+        hide_geoms=_LEG_HIDE_GEOMS,
     )
 
 
