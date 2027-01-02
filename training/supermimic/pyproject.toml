@@ -7,7 +7,7 @@ name = "myosuite-supermimic"
 version = "0.1.0"
 description = "myoSuperMimic: SuperMimic (world model + backpropagation through imagined rollouts) on MyoSuite's myoMimic-v0 task"
 readme = "README.md"
-requires-python = ">=3.10,<3.14"
+requires-python = ">=3.11,<3.14"
 license = "Apache-2.0"
 license-files = ["LICENSE", "NOTICE-muscle-supermimic.txt", "LICENSE-*.txt"]
 # Consumes MyoSuite's myoMimic-v0 task through make_env; the runner needs myosuite.utils.deployment_manifest (3.2.0).

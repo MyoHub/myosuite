@@ -62,6 +62,11 @@ def test_twin_keeps_the_scales_it_was_built_with() -> None:
     np.testing.assert_array_equal(spec_fn().compile().body_pos, before)
 
 
+def test_one_factor_for_scales_is_a_type_error_on_mjlab() -> None:
+    with pytest.raises(TypeError, match="scales maps body names.*not float"):
+        make_env(ENV_ID, backend="mjlab", scales=0.9)
+
+
 def test_nominal_twin_is_unchanged() -> None:
     from mjlab.tasks.registry import load_env_cfg  # noqa: PLC0415
 

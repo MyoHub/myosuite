@@ -21,6 +21,7 @@ torch = pytest.importorskip("torch")
 pytestmark = pytest.mark.tier2
 
 from mjlab.envs import ManagerBasedRlEnv  # noqa: E402
+from mjlab.envs.mdp.observations import last_action  # noqa: E402
 from mjlab.tasks.registry import load_env_cfg  # noqa: E402
 
 import myosuite  # noqa: E402, F401
@@ -235,6 +236,16 @@ def test_ball_drop_penalty_paid_once(p0: ManagerBasedRlEnv) -> None:
     paid = [r < _DONE_PAID for r in rewards]
     assert paid == [True, False, False], rewards
     assert terminated == [True, False, False]
+
+
+def test_raw_action_is_the_unclamped_policy_action(p0: ManagerBasedRlEnv) -> None:
+    ctrl = []
+    for value in (1.0, 2.0):
+        p0.reset()
+        p0.step(torch.full((1, p0.action_manager.total_action_dim), value))
+        ctrl.append(p0.sim.data.ctrl.clone())
+    torch.testing.assert_close(ctrl[1], ctrl[0], rtol=0.0, atol=0.0)
+    assert torch.all(last_action(p0, "ctrl") == 2.0)
 
 
 def _win_rally(env: ManagerBasedRlEnv) -> tuple[list[float], list[bool]]:

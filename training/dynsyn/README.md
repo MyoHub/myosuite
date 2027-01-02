@@ -70,6 +70,59 @@ All `--env.*` / `--agent.*` options of mjlab's configs apply, and so does `--fea
 as in `scripts/train_mjlab.py`. The console scripts `dynsyn-groups` and `dynsyn-train` are the same
 commands. The step counts of the schedule are environment steps summed over all envs.
 
+## Earlier comparison with PPO (#572)
+
+On `myoLegWalk-v0`, six runs per arm show no significant difference in the number of iterations
+until 95% success (medians 747 for DynSyn with groups only and 788 for PPO, exact Mann-Whitney test
+U = 13 for DynSyn, p = 0.48). With six runs per arm the test detects only large differences, so this
+does not show that the methods are equal. On `myoLegRoughTerrainWalk-v0`, both DynSyn runs needed
+fewer iterations than both PPO runs. On `myoLegHillyTerrainWalk-v0` the ranges overlap. Two runs per
+arm are too few for a conclusion on the terrain tasks.
+
+The numbers come from pull request [#572](https://github.com/MyoHub/myosuite/pull/572) and were
+measured before its merge into MyoSuite 3.1.0. Both arms ran PPO on mjlab with `desired_kl` 0.03. The
+DynSyn arm used 40 groups without per-muscle corrections, which is `--max-amplitude 0` in the merged
+trainer. The table gives the iterations until the success rate first reached 95%. The pull request
+calls this stop-on-success. `myosuite_dynsyn.train` has no option that stops a run in this way.
+
+| Task (seeds) | DynSyn, groups only | PPO |
+|---|---|---|
+| `myoLegWalk-v0` (0-5) | 502, 654, 720, 774, 811, 877 | 582, 662, 737, 839, 956, 1357 |
+| `myoLegRoughTerrainWalk-v0` (0-1) | 561, 682 | 736, 912 |
+| `myoLegHillyTerrainWalk-v0` (0-1) | 894, 1612 | 1014, >3000 (88% at the end) |
+
+The pull request lists the values of each arm in ascending order and does not name the seed of each
+value. With `desired_kl` 0.01, the registered default, PPO reached 61% success in 1500 iterations
+on `myoLegWalk-v0`.
+
+The pull request also reports runs with per-muscle corrections on `myoLegWalk-v0`. Corrections from
+the start reached 95% at 1015 iterations. Corrections that grow over training did not reach it. The
+pull request does not give the seeds of these runs.
+
+These numbers do not describe the current walk tasks:
+
+- MyoSuite 3.1.0 starts the walks with the coupled knee joints on their polynomials
+  ([#630](https://github.com/MyoHub/myosuite/pull/630)). The runs predate this change. The walk
+  baseline of that time reached 0% success with the new start.
+- Success in these runs meant upright and within 0.5 m/s of the target velocity at the last step of
+  the episode. MyoSuite 3.2.0 requires this on every step of the last second.
+- MyoSuite 3.2.0 computes the walk velocity, and so the velocity reward, from the whole-body centre
+  of mass.
+- MyoSuite 3.2.0 groups muscles with coupled joints held on their couplings, which changes the
+  groups of `myoLegWalk-v0`.
+
+The comparison does not meet the benchmark rules in
+`docs/source/developer/training-guidelines.md`:
+
+- It covers none of the four required tasks and has no CPU runs.
+- It does not use the registered runner settings (`myo_ppo_runner_cfg`, `desired_kl` 0.01).
+- The budget is counted in iterations and differs between runs, because each run stops at 95%.
+- The pull request does not report the number of environments, the hardware, the wall-clock time,
+  the memory use or learning curves, and no checkpoints or logs are published.
+
+`training/common/myosuite_training/benchmark.py` runs both arms of a comparison that meets these rules
+(`run_ppo_baseline`, `run_method_arm`). DynSyn has no such run yet.
+
 ## Tests
 
 ```bash

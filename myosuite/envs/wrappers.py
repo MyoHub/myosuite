@@ -613,7 +613,7 @@ class SarcopeniaWrapper(
 
     Args:
         env: Env with a compiled ``model``.
-        force_scale: Factor on the maximum isometric muscle force.
+        force_scale: Factor on the maximum isometric muscle force; positive.
 
     Raises:
         ValueError: If sarcopenia is already applied to the env.
