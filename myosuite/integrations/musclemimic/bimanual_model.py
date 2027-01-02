@@ -302,13 +302,17 @@ class MimicVariant:
 
 NATIVE_FALLBACK_WARNING = (
     "musclemimic_models is not installed; using myo_sim's own {} "
-    "with the same mimic "
-    "sites/finger removal/ctrlrange edits applied instead. This is NOT "
+    "with the same mimic sites and finger removal instead. This is NOT "
     "bit-exact parity with the external MuscleMimic codebase's model "
     "(github.com/amathislab/musclemimic) - checkpoints trained against the "
     "real musclemimic_models MJCF are not guaranteed to transfer. Install "
     "'musclemimic_models==1.0.6' or 'myosuite[musclemimic]' for exact parity."
 )
+NATIVE_CTRLRANGE_WARNING = (
+    " The muscles keep the ctrlrange [0, 1] of myo_sim. In musclemimic_models the "
+    "arm muscles have [-1, 1], so the action space differs as well."
+)
+SAME_CTRLRANGE_WARNING = " The muscles get the ctrlrange of musclemimic_models."
 
 
 @cached_spec()
@@ -420,6 +424,11 @@ def build_mimic_spec(
             import musclemimic_models  # noqa: F401
         except ImportError:
             message = NATIVE_FALLBACK_WARNING.format(variant.native_parts)
+            message += (
+                NATIVE_CTRLRANGE_WARNING
+                if variant.muscle_ctrlrange is None
+                else SAME_CTRLRANGE_WARNING
+            )
             warnings.warn(message, UserWarning, stacklevel=stacklevel)
             return variant.load_native(config), f"myo_sim:{variant.native_model}"
 

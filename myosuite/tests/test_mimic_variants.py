@@ -85,6 +85,11 @@ def test_fallback_builds_the_native_host_of_the_variant(
     assert source == f"myo_sim:{model}"
     native = build_native(config)
     assert [body.name for body in spec.bodies] == [body.name for body in native.bodies]
+    # Only the full body gets the [-1, 1] of musclemimic_models; the text says which.
+    text = " ".join(str(warning.message) for warning in caught)
+    unchanged = spec.compile().actuator_ctrlrange.min() == 0.0
+    assert ("keep the ctrlrange [0, 1]" in text) == unchanged
+    assert ("get the ctrlrange of musclemimic_models" in text) != unchanged
 
 
 def test_myotorso_keeps_the_release_with_an_unread_model_path():
