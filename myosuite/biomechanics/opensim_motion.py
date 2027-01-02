@@ -34,6 +34,7 @@ import mujoco
 import numpy as np
 from scipy.interpolate import CubicSpline
 
+from myosuite.core.model_names import resolve_model_names
 from myosuite.physics.joint_coupling import JointCouplings, project_joint_couplings
 
 # OpenSim's Y-up ground in a Z-up world, its x axis (walking direction) kept.
@@ -240,7 +241,11 @@ def opensim_motion_to_qpos(
     """Model positions for an OpenSim motion.
 
     Hinge and slide joints take the coordinates of the same name (radians and
-    meters, times ``signs`` plus ``offsets``). The free joint above *root_body*
+    meters, times ``signs`` plus ``offsets``). A coordinate the model lacks under
+    its own name is looked up in
+    :data:`~myosuite.core.model_names.FULLBODY_NAME_ALIASES`, e.g. Rajagopal's
+    ``elbow_flex_r`` sets MyoFullBody's ``elbow_flexion_r``. ``signs`` and
+    ``offsets`` are keyed by the model's joint name. The free joint above *root_body*
     takes the pelvis coordinates: *root_body* is placed at OpenSim's pelvis pose
     in OpenSim's ground, which *ground_quat* places in the world.
 
@@ -275,8 +280,9 @@ def opensim_motion_to_qpos(
         used.
 
     Raises:
-        ValueError: If pelvis coordinates or the free joint are missing, or the
-            frames are not evenly spaced and no *rate* is given.
+        ValueError: If pelvis coordinates or the free joint are missing, two
+            labels stand for one joint, or the frames are not evenly spaced and
+            no *rate* is given.
     """
     time, values = motion.time, motion.values
     if rate is not None:
@@ -301,10 +307,16 @@ def opensim_motion_to_qpos(
     # Plain ints: some MuJoCo builds' enums do not compare equal to NumPy scalars.
     hinge, slide = int(mujoco.mjtJoint.mjJNT_HINGE), int(mujoco.mjtJoint.mjJNT_SLIDE)
     types = model.jnt_type.tolist()
+    names = resolve_model_names(
+        motion.labels,
+        {model.joint(j).name for j in range(model.njnt)},
+        field_name="coordinate",
+    )
+    label_of = dict(zip(names, motion.labels))
     for j in range(model.njnt):
         name = model.joint(j).name
-        if types[j] in (hinge, slide) and name in motion.labels:
-            value = column(name)
+        if types[j] in (hinge, slide) and name in label_of:
+            value = column(label_of[name])
             if types[j] == hinge:
                 value = angle(value)
             value = signs.get(name, 1.0) * value + offsets.get(name, 0.0)
@@ -347,6 +359,6 @@ def opensim_motion_to_qpos(
         qpos=qpos,
         time=np.array(time),
         dt=float(dt),
-        coordinates=tuple(label for label in motion.labels if label in used),
-        unmapped=tuple(label for label in motion.labels if label not in used),
+        coordinates=tuple(c for c, n in zip(motion.labels, names) if n in used),
+        unmapped=tuple(c for c, n in zip(motion.labels, names) if n not in used),
     )

@@ -98,6 +98,8 @@ MyoDex: A Generalizable Prior for Dexterous Manipulation
 
 Caggiano, V., Dasari, S., Kumar, V. (2023). *International Conference on Machine Learning (ICML)*. `Paper <https://arxiv.org/abs/2309.03130>`__, `project page <https://sites.google.com/view/myodex>`__
 
+MyoSuite 3.0.0 removed MyoDM, a set of environments for similar object manipulation tasks. The last release with MyoDM is 2.12.2. The maintainers state that MyoDM was not tuned to reproduce the MyoDex results (`discussion 357 <https://github.com/MyoHub/myosuite/discussions/357>`__).
+
 
 
 .. _ref_deprl:

@@ -13,6 +13,7 @@ Coordinates stay in the file's lab frame.
 from __future__ import annotations
 
 import csv
+import warnings
 from pathlib import Path
 from typing import NamedTuple
 
@@ -74,9 +75,14 @@ def _read_trc(path: Path) -> _MarkerData:
         for line in lines[5:]
         if line.strip()
     ]
-    if len(rows) != frames:
+    if len(rows) < frames:  # the file was cut off
         raise ValueError(
             f"{path.name}: NumFrames is {frames} but there are {len(rows)} rows."
+        )
+    if len(rows) > frames:
+        warnings.warn(
+            f"{path.name}: NumFrames is {frames}, reading all {len(rows)} rows.",
+            stacklevel=2,
         )
     table = np.genfromtxt(
         rows, delimiter="\t", usecols=range(width), filling_values=np.nan, ndmin=2
@@ -88,7 +94,7 @@ def _read_trc(path: Path) -> _MarkerData:
         raise ValueError(
             f"{path.name}: the Time column does not match DataRate {rate:g} Hz."
         )
-    positions = table[:, 2:].reshape(frames, count, 3) * _scale(units, path)
+    positions = table[:, 2:].reshape(len(rows), count, 3) * _scale(units, path)
     return _MarkerData(names, positions, rate)
 
 

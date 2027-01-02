@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import sys
 import json
 import logging
@@ -11,6 +12,8 @@ from types import SimpleNamespace
 import mujoco
 import numpy as np
 import pytest
+
+from myosuite import make_env
 
 # The probes are maintainer scripts next to their workflow, not package modules.
 sys.path.insert(
@@ -101,6 +104,21 @@ def test_normalization_preserves_muscle_and_references(tmp_path: Path) -> None:
     assert normalized.joint("a_joint").id == 0
     result = probe.compare(normalized, normalized, ["muscle"], 1e-6, 1e-8)
     assert not probe._defective(result)
+
+
+def test_leg_is_compared_on_the_ground_that_the_env_uses(tmp_path: Path) -> None:
+    """The MJCF has a height field just below the floor, which the env moves away."""
+    model = mujoco.MjModel.from_xml_path(
+        str(probe.authored_xml("myoLegWalk-v0", tmp_path))
+    )
+    with contextlib.closing(make_env("myoLegWalk-v0")) as env:
+        env.reset(seed=0)
+        np.testing.assert_array_equal(model.geom_pos, env.unwrapped.model.geom_pos)
+
+
+def test_env_with_its_own_heights_is_rejected(tmp_path: Path) -> None:
+    with pytest.raises(ValueError, match="fills its height field"):
+        probe.authored_xml("myoLegRoughTerrainWalk-v0", tmp_path)
 
 
 def test_normalization_rejects_name_collision(tmp_path: Path) -> None:

@@ -22,7 +22,7 @@
 
 ## Run your first simulation
 
-Install MyoSuite with Python 3.11 or newer (3.10 to 3.14 are supported). This example needs no GPU or display.
+Install MyoSuite with Python 3.11 to 3.14. This example needs no GPU or display.
 
 ```bash
 python -m pip install "myosuite>=3.2.0"
@@ -88,7 +88,7 @@ print(*sorted(i for i in suites["all"] if query in i.lower()), sep="\n")
 
 ## Install from source
 
-Python 3.11+ is recommended (Python 3.10–3.14 is supported; the GPU `[mjlab]` extra needs Python ≤3.13). macOS requires Apple Silicon and a native ARM64 Python interpreter.
+Python 3.11–3.14 is supported; the GPU `[mjlab]` extra needs Python ≤3.13. macOS requires Apple Silicon and a native ARM64 Python interpreter.
 
 Use the development branch for the scripts and examples below.
 

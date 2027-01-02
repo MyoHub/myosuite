@@ -82,7 +82,8 @@ toward the opponent and the runner walks away. Headings turn off the
 the current clip frame (``track_alpha``, default 0.45) so the gait stays
 continuous — no mid-episode joint teleport. The scored 546-d observation
 is unchanged.
-A 546 → 354 student is 5.4 / 5.6 / ``myoChallengeChaseTagFBVsTrain-v0``.
+Tutorial 5.4 trains a directional walker that exports as a 546 → 354 player,
+and tutorial 5.6 exports and submits it.
 
 ```python
 import os
@@ -92,10 +93,18 @@ from myosuite import make_env
 from myosuite.integrations.musclemimic.steered_teacher import ChaseTagSteeredPair
 
 env = make_env("myoChallengeChaseTagFBVs-v0")
-pair = ChaseTagSteeredPair.create(teacher_root, env.unwrapped.model, env.unwrapped._meta, clips, shadow)
+# Downloads the teacher and a walk clip. The teacher needs orbax-checkpoint,
+# which the mjx extra installs on Linux only.
+pair = ChaseTagSteeredPair.load(env)
 obs, info = env.reset()
-pair.reset(env.unwrapped.model, env.unwrapped.data, env.unwrapped._meta, info["task"])
-acts = pair.actions(env.unwrapped.model, env.unwrapped.data, env.unwrapped._meta, info["task"], step)
+task = info["task"]
+pair.reset(env.unwrapped.model, env.unwrapped.data, env.unwrapped._meta, task)
+for step in range(200):
+    acts = pair.actions(env.unwrapped.model, env.unwrapped.data, env.unwrapped._meta, task, step)
+    obs, reward, terminated, truncated, info = env.step(acts)
+    if terminated["agent_0"] or truncated["agent_0"]:
+        break
+env.close()
 ```
 
 ### Demo motion cache (Hugging Face)
@@ -261,8 +270,8 @@ uv run play myoMimicFullbody-v0 --wandb-run-path org/project/run-id
 mm-10m-2 was trained on `musclemimic_models` 1.0.5: run it with
 `MYOSUITE_MUSCLEMIMIC_MODELS_VERSION=1.0.5` (see [Model release](#model-release)).
 
-mjlab's `myoMimicFullbody-v0` env produces ~684-dim observations — too small
-for the mm-10m-2 model which expects 2418 dims.  `FullbodyOnnxMjlabPolicy`
+The observation of mjlab's `myoMimicFullbody-v0` env differs from the 2418 inputs of the mm-10m-2
+model.  `FullbodyOnnxMjlabPolicy`
 (and `FullbodyOrbaxMjlabPolicy`) rebuild the checkpoint observation after each
 step from mjlab's batched sim data, on its device:
 
@@ -304,6 +313,7 @@ from mjlab.tasks.registry import load_env_cfg
 from mjlab.viewer import NativeMujocoViewer
 
 from myosuite.core.trajectory_io import load_motion_clip, resolve_motion_path
+from myosuite.integrations.musclemimic.fullbody_checkpoint_io import resolve_checkpoint_ref
 from myosuite.envs.myo.backends.mjlab.mimic_mjlab_env import register_mimic_mjlab_tasks_with_clip
 from mjlab.tasks.registry import register_mjlab_task
 from myosuite.envs.myo.backends.mjlab.register_mjlab_tasks import _elbow_ppo_runner_cfg
@@ -327,6 +337,7 @@ register_mimic_mjlab_tasks_with_clip(
 )
 
 # CPU model for obs adapter; goal settings from the checkpoint's config
+checkpoint_root = resolve_checkpoint_ref("hf://amathislab/mm-10m-2").local_path
 cpu_model, _, _ = compile_mimic_fullbody_mjmodel(default_mimic_fullbody_config())
 goal_params = fullbody_obs_adapter_params_from_metadata(
     read_checkpoint_config_metadata(checkpoint_root)
@@ -507,15 +518,22 @@ from myosuite.integrations.musclemimic.fullbody_model import (
 from myosuite.integrations.musclemimic.fullbody_local_policy import (
     FullbodyObsAdapter,
     OnnxPolicyRunner,
+    fullbody_obs_adapter_params_from_metadata,
+    read_checkpoint_config_metadata,
 )
+from myosuite.integrations.musclemimic.fullbody_checkpoint_io import resolve_checkpoint_ref
+from myosuite.integrations.musclemimic.model_versions import checkpoint_models_version
 from myosuite.core.trajectory_io import load_motion_clip, resolve_motion_path
 
-model, _, _ = compile_mimic_fullbody_mjmodel(default_mimic_fullbody_config())
+cfg = default_mimic_fullbody_config()
+cfg.model_version = checkpoint_models_version("hf://amathislab/mm-10m-2")  # 1.0.5
+model, _, _ = compile_mimic_fullbody_mjmodel(cfg)
 data = mujoco.MjData(model)
 motion_file = resolve_motion_path("KIT/314/walking_medium09_poses")
 clip = load_motion_clip(motion_file, expected_nq=model.nq, expected_nv=model.nv)
 
 # goal_params from the checkpoint's config (required: it names the mimic sites)
+checkpoint_root = resolve_checkpoint_ref("hf://amathislab/mm-10m-2").local_path
 goal_params = fullbody_obs_adapter_params_from_metadata(
     read_checkpoint_config_metadata(checkpoint_root)
 )
@@ -541,10 +559,9 @@ new joint state with site, muscle and sensor quantities from the previous subste
 old CPU rollout observations and scores may differ even with the same checkpoint.
 
 > **Why not use the ONNX model directly with mjlab's env?**
-> mjlab's `myoMimicFullbody-v0` env produces ~684-dim observations
-> (qpos + qvel + act + site positions), while the mm-10m-2 ONNX model expects
-> 2418-dim observations built by `FullbodyObsAdapter`. Using the ONNX model
-> requires the CPU-based playback path with `FullbodyObsAdapter`.
+> The observation of mjlab's `myoMimicFullbody-v0` env differs from the 2418
+> inputs of the mm-10m-2 ONNX model. `FullbodyOnnxMjlabPolicy` builds these from
+> mjlab's sim data: see [ONNX policy on mjlab GPU env](#onnx-policy-on-mjlab-gpu-env).
 
 ## Environment variables
 

@@ -49,10 +49,11 @@ envs/myo/tasks/          # CPU implementations (MyoGymnasiumEnv)
 
 envs/myo/backends/       # GPU implementations (same env_id as the CPU task)
 ├── mjlab/                # MuJoCo-Warp ManagerBasedRlEnvCfg (supported)
-│   ├── tasks/            # twins of the CPU envs, built from the CPU registration:
+│   ├── tasks/            # one folder per task family; new tasks go here
 │   │                     #   cpu_reference.py, registration.py, pose/ reach/ leg/ waypoint/
 │   │                     #   mimic_tracking/ (myoMimic-v0), mdp/ (terms, MyoAction)
-│   ├── register_mjlab_*.py   # special-purpose tasks (Table Tennis, ChaseTag, Mimic)
+│   ├── register_mjlab_tasks.py, register_mjlab_tabletennis.py, mimic_mjlab_env.py
+│   │                     # existing files of ChaseTag, Table Tennis and MuscleMimic
 │   └── configs/, mjlab_task_builder.py   # shared config and TaskConfig builders
 └── mjx/                  # JAX/brax env classes (experimental; not guaranteed long-term)
 ```
@@ -77,7 +78,7 @@ guaranteed long-term.)
 | Add/change shared numerical helpers (quaternions, fatigue, joint couplings) | `myosuite/physics/` |
 | Analyse a motion (IK, ID, static optimization, CMC), retarget motion data (SMPL+H), muscle effort of rollouts | `myosuite/biomechanics/` |
 | Add a CPU env (MyoGymnasiumEnv) | `envs/myo/tasks/basic/<effector>/` or `challenge/` |
-| Add the matched mjlab GPU task | `envs/myo/backends/mjlab/tasks/<family>/` (twins of CPU envs), `register_mjlab_*.py` (special tasks) |
+| Add the matched mjlab GPU task | `envs/myo/backends/mjlab/tasks/<family>/` |
 | Muscle noise, fatigue, reafferentation, sarcopenia | `envs/wrappers.py`, `envs/muscle_stages.py`; on mjlab `backends/mjlab/tasks/mdp/actions.py` |
 | Play a checkpoint trained through an action map (DynSyn) | `utils/action_map.py`; on mjlab `backends/mjlab/tasks/mdp/action_map.py`; training in `training/dynsyn/` |
 | `make_env` / `EnvConfig` (one entry point for both backends) | `core/registry.py`, `core/config.py`; `utils/feature_cli.py` for the `--feature` flags |

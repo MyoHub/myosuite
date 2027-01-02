@@ -13,7 +13,7 @@ import numpy as np
 import pytest
 
 import myosuite  # noqa: F401  (registers the envs)
-from myosuite.core.muscle_conditions import _peak_force
+from myo_sim.physics.muscle_strength import peak_force
 from myosuite.envs.wrappers import ReafferentationWrapper
 from myosuite.envs.myo.tasks.challenge.tabletennis import (
     ContactTrajIssue,
@@ -125,7 +125,7 @@ def test_sarcopenia_halves_muscle_peak_force(
     sarc = make_env("myoSarc" + P0[3:]).unwrapped.model
     muscle = base.actuator_dyntype == mujoco.mjtDyn.mjDYN_MUSCLE
     np.testing.assert_allclose(
-        sarc.actuator_gainprm[muscle, 2], 0.5 * _peak_force(base)[muscle]
+        sarc.actuator_gainprm[muscle, 2], 0.5 * peak_force(base)[muscle]
     )
     np.testing.assert_array_equal(
         sarc.actuator_gainprm[~muscle], base.actuator_gainprm[~muscle]

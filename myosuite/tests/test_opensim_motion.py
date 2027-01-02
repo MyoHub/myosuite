@@ -304,3 +304,28 @@ def test_a_wrong_knee_convention_is_reported(
         clip = opensim_motion_to_qpos(myoleg, motion, root_body=None, signs={})
     knee = clip.qpos[:, myoleg.jnt_qposadr[myoleg.joint("knee_angle_r").id]]
     np.testing.assert_allclose(knee, np.radians([60.0, 50.0]))
+
+
+def test_coordinates_under_another_name_reach_their_joint(tmp_path: Path) -> None:
+    """Rajagopal files call MyoFullBody's ``elbow_flexion`` ``elbow_flex``."""
+    model = load_model("myofullbody")
+    labels = ["time", "elbow_flex_r", "elbow_flexion_l", "lumbar_extension"]
+    rows = np.array([[0.0, 90.0, 40.0, 5.0], [0.01, 60.0, 30.0, 5.0]])
+    motion = read_opensim_motion(_write(tmp_path / "e.mot", "", labels, rows))
+    # signs and offsets are keyed by the model's joint name.
+    clip = opensim_motion_to_qpos(
+        model,
+        motion,
+        root_body=None,
+        offsets={"elbow_flexion_r": np.radians(5.0)},
+    )
+    for name, degrees in (("r", [95.0, 65.0]), ("l", [40.0, 30.0])):
+        adr = model.jnt_qposadr[model.joint(f"elbow_flexion_{name}").id]
+        np.testing.assert_allclose(clip.qpos[:, adr], np.radians(degrees))
+    assert clip.coordinates == ("elbow_flex_r", "elbow_flexion_l")
+    assert clip.unmapped == ("lumbar_extension",)
+
+    both = ["time", "elbow_flexion_r", "elbow_flex_r"]
+    motion = read_opensim_motion(_write(tmp_path / "b.mot", "", both, rows[:, :3]))
+    with pytest.raises(ValueError, match="both map to model joint"):
+        opensim_motion_to_qpos(model, motion, root_body=None)
