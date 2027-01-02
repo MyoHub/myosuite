@@ -164,7 +164,7 @@ Quick reference
    * - ``disable_cylinder_contacts()``
      - Set ``contype = conaffinity = 0`` on every cylinder geom
    * - ``apply_sarcopenia(force_scale)``
-     - Scale all muscle peak forces (e.g. 0.5 → 50 % of nominal)
+     - Scale all muscle peak forces by a positive, finite factor (e.g. 0.5 → 50 % of nominal)
    * - ``.build()``
      - Compile and return ``(mujoco.MjModel, mujoco.MjSpec)``
 

@@ -36,6 +36,32 @@ All notable changes to this project are documented in this file.
   `finger_muscle_tokens` also accepted parts of names before. A part of a joint name now removes no joint, and no error
   appears. A part of a muscle name still removes the tendons but keeps the muscles, so the model does not compile. Pass
   whole names, for example `mcp2_flexion_r` and `mcp2_flexion_l`. The models that MyoSuite builds are unchanged ([#1144]).
+* **The sarcopenia functions need a positive and finite `force_scale`.** `SarcopeniaWrapper`,
+  `ModelBuilder.apply_sarcopenia`, `apply_sarcopenia_to_model`, `apply_sarcopenia_to_spec`, the event term
+  `apply_sarcopenia` and the mjlab twins raise a `ValueError` for zero, a negative number, infinity and NaN.
+  `ModelBuilder` raises it in `build()`. A factor of 0 removed the muscle force before. A negative factor became a
+  negative peak force, which MuJoCo replaces with its automatic value. With -0.5, the muscles of
+  `myoElbowPose1D6MRandom-v0` kept 0.5 % to 2 % of their active force
+  ([#1171](https://github.com/MyoHub/myosuite/pull/1171)).
+* **`load_policy` checks the body if the env is scaled and the checkpoint records no body.** Such a checkpoint counts as
+  trained on the nominal body. If the env is scaled to a subject, `load_policy` now gives a warning, and with
+  `strict=True` it raises a `ValueError`. `allow_provenance_mismatch=True` turns the error into a warning.
+  `myosuite/viz/blender_render.py` loads with `strict=True`, so it refuses such a checkpoint too. Envs with the nominal
+  body are not affected ([#1138](https://github.com/MyoHub/myosuite/pull/1138)).
+* **Errors in the registration of the SAR tasks are raised.** `register_mimic_mjlab_tasks_with_sar` and
+  `register_directional_walk_sar` raise a `ValueError` if the SAR model fits no body (64 or 354 muscles). Before, they
+  returned without a warning, and the tasks were missing. A second call now replaces the tasks of the first one.
+  `myosuite-musclemimic-fullbody-eval --backend mjlab` stops with the error of the clip. It also loads checkpoints with
+  the default network sizes of the mimic tasks, which failed before
+  ([#1146](https://github.com/MyoHub/myosuite/pull/1146)).
+* **`scripts/mimic/retarget_amass.py` fits only the `*_poses.npz` files of a folder.** It took every `.npz` file before,
+  so the `shape.npz` files of AMASS counted as failed clips. List clips with other names in a `.txt` file. The exit
+  status is now 1 if a clip failed. Before, it was the number of failed clips, and 256 failed clips looked like a
+  success. If the workers cannot start, for example because of an unreadable body model, the script now ends and names
+  the cause. Before, it started new workers without end ([#1173](https://github.com/MyoHub/myosuite/pull/1173)).
+* **The projects under `training/` require MyoSuite 3.2 or newer.** `training/common` and `training/supermimic` import
+  functions that 3.1.0 does not have. Install MyoSuite and the projects from the same release or the same commit
+  ([#1167](https://github.com/MyoHub/myosuite/pull/1167)).
 * **The experimental MJX backend uses the fatigue class of `myo_sim`.** `CumulativeFatigue` in
   `myosuite.envs.myo.backends.mjx.fatigue_jax` is now the class of `myo_sim.physics.fatigue_jax`, which keeps its state
   on the object. Code that calls the class directly has to follow the new signatures: `compute_act(act)` returns `(MA,
@@ -54,6 +80,35 @@ All notable changes to this project are documented in this file.
   returns `None`, and `scripts/train_sb3.py`, `scripts/render_sb3_solutions.py` and `examine_env` print `n/a`. Use the
   tracking metrics instead, for example `tracked_to_end`. Observations, rewards and terminations are unchanged
   ([#1137]).
+* **Motions of Rajagopal's model move the elbows of MyoFullBody.** `opensim_motion_to_qpos` now uses
+  `FULLBODY_NAME_ALIASES`, so the column `elbow_flex_r` of a motion file drives the joint `elbow_flexion_r`. The elbows
+  stayed straight before. Convert motions of OpenCap and AddBiomechanics again. A file that names a joint in both ways
+  raises a `ValueError` ([#1176](https://github.com/MyoHub/myosuite/pull/1176)).
+* **MuscleMimic clips and `SharedModelStateBridge` work on a body with fingers.** `FULLBODY_NAME_ALIASES` lacked 31
+  muscles of the left hand and four joints of the right hand, so both failed with `disable_fingers=False`
+  ([#1176](https://github.com/MyoHub/myosuite/pull/1176)).
+* **The muscle inputs of SuperMimic agree with MuJoCo.** `training/supermimic` computed the tendon wraps in float32. In
+  148 of 1,332 frames of six walks, a tendon length was wrong by more than 1 mm, and by 115 mm at most. The wraps are
+  now solved in float64, and the largest error is 0.01 mm. A policy that was trained before gets corrected inputs in
+  such frames. This includes the published `supermimic/tracker_myofullbody_kit_30min.pt`, whose success rates were
+  measured with the old lengths ([#1182](https://github.com/MyoHub/myosuite/pull/1182)).
+* **Parallel builds of the MyoTorso bimanual model no longer fail.** `build_myotorso_bimanual_mimic_spec` wrote two
+  files with fixed names into the installed `musclemimic_models`. Processes that built the model at the same time read
+  incomplete files and stopped with `XML Error`. The function now builds the model in memory
+  ([#1149](https://github.com/MyoHub/myosuite/pull/1149)).
+* **The recipes `bimanual_arm` and `walk_standard` build.** `build_from_recipe` always failed for both. `bimanual_arm`
+  is now the model `myoarms` of `myo_sim`. `walk_standard` has two legs, and the right one has the prosthesis. The error
+  for an unknown fragment names the known fragments and the installed version of `myo_sim`. Errors in the model builders
+  of `myo_sim` are raised ([#1184](https://github.com/MyoHub/myosuite/pull/1184)).
+* **The mjlab twin of the table tennis env keeps the action of the policy.** `last_action(env, "ctrl")` returned the
+  action after the clamp to [-1, 1], so the action of a saturated policy seemed to stay within the range. An observation
+  term of your own that reads it can now leave the range. The registered observations, controls and rewards are
+  unchanged ([#1177](https://github.com/MyoHub/myosuite/pull/1177)).
+* **`make_env(env_id, scales=0.9)` explains the argument.** It raises a `TypeError` that names the accepted types.
+  Before, it raised `AttributeError: 'float' object has no attribute 'items'`
+  ([#1178](https://github.com/MyoHub/myosuite/pull/1178)).
+* **`retarget` reads `.trc` files with more rows than `NumFrames`.** It uses all rows and gives a warning. Before, it
+  raised an error. caliscope 0.13.0 writes such files ([#1200](https://github.com/MyoHub/myosuite/pull/1200)).
 * **SMPL-H fits start on the pelvis of the first frame.** In 3.1.0 and 3.2.0, `SMPLHSource` left out the root rotation
   of the calibration pose, so on MyoFullBody each fit started with the pelvis turned by 90 degrees. The solver corrected
   this on a synthetic walk, where the fitted `qpos` changes by less than 1e-5 ([#1140]).

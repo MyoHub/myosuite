@@ -263,6 +263,11 @@ use the same rule (one second is 200 of their 0.005 s control steps, of 500 per 
 after about 1 s had 15 to 69 solved steps and scored 100 % with `evaluate_success`; they now score 0 %. The row
 of the backward walk (100 %) was measured on mjlab with the per-step flag; its CPU replays in the 3.2.0 compatibility notes are solved with the new one.
 
+**Start pose of the flat walk policy.** The 3.2 policy of `myoLegWalk-v0` (`model_2056.pt`) walks only from keyframe 2, the
+start of the registered env and of its mjlab twin. With `reset_type="random"` on the CPU (reset seeds 0 to 59, mean
+actions, MuJoCo 3.11.0), 25 of the 26 episodes from keyframe 2 are solved. All 34 episodes from keyframe 3 end in a fall
+after 50 to 57 steps. With `reset_type="none"` (keyframe 0, no velocity) the policy falls after 76 steps.
+
 **Terrain and CPU evaluation.** A deterministic CPU evaluation is a single trajectory. The mjlab twins of the
 rough, hilly and stairs walk tasks bake one terrain into the height field (Warp shares one `hfield_data` between
 worlds), while the CPU rough-terrain walk draws a new terrain at every reset, so CPU and mjlab success rates on that id
@@ -419,6 +424,8 @@ It was fine-tuned with self-play on `myofullbody` (4,000 iterations, 2048 envs) 
 | `directional/walker_myofullbody.pt` | the tutorial 5.4 walker (DAgger, 528 -> 354), as a player through `export_chasetag_onnx` | 100 % | 64 % |
 | `onnx/chasetag_supermimic_student.onnx` | the DAgger student of the teacher (546 -> 354, yaw-canonicalised) | 98 % | 61 % |
 | `onnx/chasetag_supermimic_selfplay.onnx` | a self-play refinement of that student (tutorial 5.6's stronger start) | 100 % | 76 % |
+
+`supermimic/tracker_myofullbody_kit_30min.pt` was trained with float32 tendon wraps, which gave wrong tendon lengths in some postures. Since [#1182](https://github.com/MyoHub/myosuite/pull/1182) (3.3.0) its muscle inputs agree with MuJoCo and differ from the old ones in these postures. The two rates of the teacher were not measured again.
 
 With tutorial 5.4's protocol (8 headings x 10 seeds from standing) the walker survives 78 % of the 2 s rollouts (alignment +0.86) and 69 % over 10 s (alignment +0.92) on MyoSuite 3.2. On 3.1.0 it survived 91 % and 85 %: since then the start pose puts the coupled joints on their couplings, and the walker was not retrained for it.
 
