@@ -30,7 +30,8 @@ def saturated_muscle_share(env: ManagerBasedRlEnv) -> torch.Tensor:
     During training the actions include the exploration noise. Tasks that use the
     action as the excitation count every negative action as saturated, so their
     values are not comparable with those of the sigmoid tasks. The SAR tasks count
-    the excitations that the synergies give.
+    the excitations that the synergies give. Muscle conditions (``myoSarc``, ``myoFati``,
+    ``myoReaf``) change the command after the action map and are not counted.
 
     Args:
         env: The environment.

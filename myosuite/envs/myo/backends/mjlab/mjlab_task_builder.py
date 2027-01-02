@@ -255,11 +255,8 @@ class MyoMuscleActivationAction(ActionTerm):
 
     def muscle_action_bounds(self) -> tuple[torch.Tensor, float, float]:
         """Policy actions of the muscles and their saturation bounds."""
-        clips = {"sigmoid": None, "direct": (-1.0, 1.0), "excitation": (0.0, 1.0)}
-        lo, hi = muscle_saturation_bounds(
-            sigmoid=self.cfg.action_mode == "sigmoid",
-            clip=clips[self.cfg.action_mode],
-        )
+        # The clamps of "direct" and "excitation" lie outside these bounds.
+        lo, hi = muscle_saturation_bounds(sigmoid=self.cfg.action_mode == "sigmoid")
         return self._raw_actions, lo, hi
 
     def apply_actions(self) -> None:

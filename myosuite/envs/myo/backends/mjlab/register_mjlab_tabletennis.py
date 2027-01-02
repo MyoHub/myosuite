@@ -518,7 +518,7 @@ class TableTennisMixedCtrlAction(ActionTerm):
 
     def muscle_action_bounds(self) -> tuple[torch.Tensor, float, float]:
         """Policy actions of the muscles and their saturation bounds."""
-        # The bounds lie within the clamp, so clamped actions give the same mask.
+        # The clamp to [-1, 1] lowers the upper bound of the sigmoid map to 1.
         lo, hi = muscle_saturation_bounds(sigmoid=True, clip=(-1.0, 1.0))
         return self._raw_actions[:, self._muscle_cols], lo, hi
 
