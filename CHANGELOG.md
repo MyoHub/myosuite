@@ -53,12 +53,12 @@ All notable changes to this project are documented in this file.
   `strict=True` it raises a `ValueError`. `allow_provenance_mismatch=True` turns the error into a warning.
   `myosuite/viz/blender_render.py` loads with `strict=True`, so it refuses such a checkpoint too. Envs with the nominal
   body are not affected ([#1138](https://github.com/MyoHub/myosuite/pull/1138)).
-* **Errors in the registration of the SAR tasks are raised.** `register_mimic_mjlab_tasks_with_sar` and
-  `register_directional_walk_sar` raise a `ValueError` if the SAR model fits no body (64 or 354 muscles). Before, they
-  returned without a warning, and the tasks were missing. A second call now replaces the tasks of the first one.
-  `myosuite-musclemimic-fullbody-eval --backend mjlab` stops with the error of the clip. It also loads checkpoints with
-  the default network sizes of the mimic tasks, which failed before
-  ([#1146](https://github.com/MyoHub/myosuite/pull/1146)).
+* **Errors in the registration of the SAR tasks are raised.** `register_mimic_mjlab_tasks_with_sar` raises a
+  `ValueError` if the SAR model fits neither body (64 or 354 muscles), and `register_directional_walk_sar` raises it if
+  the model does not fit the full body (354 muscles). Before, they returned without a warning, and the tasks were
+  missing. A second call now replaces the tasks of the first one. `myosuite-musclemimic-fullbody-eval --backend mjlab`
+  stops with the error of the clip. It also loads checkpoints with the default network sizes of the mimic tasks, which
+  failed before ([#1146](https://github.com/MyoHub/myosuite/pull/1146)).
 * **`scripts/mimic/retarget_amass.py` fits only the `*_poses.npz` files of a folder.** It took every `.npz` file before,
   so the `shape.npz` files of AMASS counted as failed clips. List clips with other names in a `.txt` file. The exit
   status is now 1 if a clip failed. Before, it was the number of failed clips, and 256 failed clips looked like a
