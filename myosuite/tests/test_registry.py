@@ -12,6 +12,8 @@ from __future__ import annotations
 
 import inspect
 import re
+import sys
+from pathlib import Path
 
 import mujoco
 import numpy as np
@@ -271,6 +273,29 @@ def test_make_env_refuses_an_env_id_of_another_myo_sim_series() -> None:
         gym.envs.registry.pop(env_id, None)
         registry._ENV_REGISTRY.pop(env_id, None)
         registry._REGISTERED_BY.pop(env_id, None)
+
+
+def test_make_env_checks_the_series_of_an_id_from_a_module_not_imported_yet(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """make_env imports the module of a prefixed id before the series check."""
+    from myosuite import make_env
+    from myosuite.core import registry
+
+    env_id, module = "myoPrefixedSeriesTest-v0", "prefixed_series_envs"
+    (tmp_path / f"{module}.py").write_text(
+        "from myosuite.core.registry import register_env\n"
+        f"register_env({env_id!r}, 'builtins:dict', myo_sim_series=('99.0',))\n"
+    )
+    monkeypatch.syspath_prepend(tmp_path)
+    try:
+        with pytest.raises(ImportError, match=re.escape('"myo-sim==99.0.*"')):
+            make_env(f"{module}:{env_id}")
+    finally:
+        gym.envs.registry.pop(env_id, None)
+        registry._ENV_REGISTRY.pop(env_id, None)
+        registry._REGISTERED_BY.pop(env_id, None)
+        sys.modules.pop(module, None)
 
 
 def test_condition_variants_inherit_the_base_model_series() -> None:

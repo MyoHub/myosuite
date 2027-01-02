@@ -70,7 +70,9 @@ def installed_myo_sim_series() -> str | None:
 
 def _incompatible_myo_sim_series(env_id: str) -> tuple[str, ...] | None:
     """Resolve Gymnasium aliases before checking the registered model series."""
-    env_id = env_id.rsplit(":", 1)[-1]
+    module, _, env_id = env_id.rpartition(":")
+    if module:
+        importlib.import_module(module)  # Registers its ids; gym.make imports it too.
     if env_id not in _gym_registry:
         try:
             namespace, name, version = parse_env_id(env_id)
