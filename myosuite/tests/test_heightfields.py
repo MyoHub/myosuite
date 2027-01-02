@@ -171,3 +171,40 @@ def test_obs_dict_keeps_unobserved_heightmap(env_id: str) -> None:
         assert info["obs_dict"]["hfield"].shape == (100,)
     finally:
         env.close()
+
+
+@pytest.mark.parametrize(
+    "env_id",
+    [
+        "myoLegRoughTerrainWalk-v0",
+        "myoLegHillyTerrainWalk-v0",
+        "myoLegStairTerrainWalk-v0",
+        "myoChallengeChaseTagP2-v0",
+        "myoChallengeChaseTagP2eval-v0",
+    ],
+)
+def test_base_plane_is_far_below_the_terrain(env_id: str) -> None:
+    """MuJoCo fills the space between the surface and the base plane.
+
+    A height below the base plane raises the slopes. A foot is pushed down once its axis
+    is below the middle of this space, whose top is one contact margin above the surface.
+    With 50 mm of terrain, the contacts are the same as with 1 m.
+    """
+    env = make_env(env_id)
+    try:
+        field = env.unwrapped.model.hfield("terrain")
+        _, _, top, base = field.size
+        for seed in range(8):
+            env.reset(seed=seed)
+            assert field.data.min() * top + base > 0.05
+    finally:
+        env.close()
+
+
+def test_full_body_chasetag_copies_the_terrain_size() -> None:
+    """``chase_tag_fb_model`` repeats the field size of ``myolegs_chasetag.xml``."""
+    sizes = []
+    for env_id in ("myoChallengeChaseTagP2-v0", "myoChallengeChaseTagFBP2-v0"):
+        with make_env(env_id) as env:
+            sizes.append(env.unwrapped.model.hfield("terrain").size.copy())
+    np.testing.assert_array_equal(*sizes)

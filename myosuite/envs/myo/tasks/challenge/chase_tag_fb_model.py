@@ -262,7 +262,7 @@ def _add_standing_keyframe(spec: mujoco.MjSpec) -> None:
 CHASETAG_FB_ARENA_BYTES = 64 * 2**20
 
 # Matches the hfield/geom used by myolegs_chasetag.xml + ChaseTagField.
-_TERRAIN_SIZE = (6.0, 6.0, 1.0, 0.001)
+_TERRAIN_SIZE = (6.0, 6.0, 1.0, 0.1)
 _TERRAIN_NROW = 100
 _TERRAIN_NCOL = 100
 
