@@ -251,45 +251,6 @@ class LegWalkEnvV0(CtrlStageHost, MyoGymnasiumEnv, EzPickle):
             ]
         )
 
-    def _get_angle(self, names: list[str]) -> np.ndarray:
-        return np.array(
-            [
-                float(self.data.qpos[self.model.jnt_qposadr[self.model.joint(n).id]])
-                for n in names
-            ]
-        )
-
-    def _get_vel_reward(self) -> float:
-        vel = self._get_com_velocity()
-        return float(
-            np.exp(-np.square(self.target_y_vel - vel[1]))
-            + np.exp(-np.square(self.target_x_vel - vel[0]))
-        )
-
-    def _get_cyclic_rew(self) -> float:
-        phase_var = (self.steps / self.hip_period) % 1
-        des_angles = np.array(
-            [
-                0.8 * np.cos(phase_var * 2 * np.pi + np.pi),
-                0.8 * np.cos(phase_var * 2 * np.pi),
-            ],
-            dtype=np.float32,
-        )
-        angles = self._get_angle(["hip_flexion_l", "hip_flexion_r"])
-        return float(np.linalg.norm(des_angles - angles))
-
-    def _get_ref_rotation_rew(self) -> float:
-        target_rot = (
-            self.target_rot if self.target_rot is not None else self._init_qpos[3:7]
-        )
-        return float(
-            np.exp(-np.linalg.norm(5.0 * (self.data.qpos[3:7].copy() - target_rot)))
-        )
-
-    def _get_joint_angle_rew(self, joint_names: list[str]) -> float:
-        mag = float(np.mean(np.abs(self._get_angle(joint_names))))
-        return float(np.exp(-5 * mag))
-
     def _get_done(self) -> int:
         if self._get_height() < self.min_height:
             return 1

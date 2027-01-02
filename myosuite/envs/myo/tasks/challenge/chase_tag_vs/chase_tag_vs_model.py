@@ -309,18 +309,6 @@ def _build_model_and_meta(
 _LEG_FLOOR_RGBA: list[float] = [0.6, 0.75, 0.6, 1.0]
 
 
-def _build_chase_tag_vs_spec(config: ChaseTagVsConfig) -> mujoco.MjSpec:
-    """Build and return the combined two-agent myoLeg-only chase-tag MjSpec."""
-    spec, _ = _build_two_agent_spec(
-        config,
-        _build_leg_agent_spec,
-        model_name="chase_tag_vs",
-        floor_rgba=_LEG_FLOOR_RGBA,
-        site_rgba_by_idx=_AGENT_COLORS,
-    )
-    return spec
-
-
 def build_chase_tag_vs_model(
     config: ChaseTagVsConfig,
 ) -> tuple[mujoco.MjModel, mujoco.MjData, ChaseTagVsModelMeta]:

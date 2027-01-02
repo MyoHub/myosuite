@@ -7,7 +7,8 @@
 Reward term functions for MyoSuite environments.
 
 All functions receive an EnvAccessor and a task_state dict, and return
-a dict with scalar reward components plus boolean "solved" and "done" flags.
+a dict with scalar reward components, a "done" flag and, where the term defines
+success, a boolean "solved" flag.
 The native array type (numpy / jax.Array / torch.Tensor) is determined by
 the backend.
 """
@@ -598,7 +599,6 @@ def walk_env_reward(
     return {
         "vel_reward": vel_reward,
         "done": done_flag,
-        "solved": dense > float("inf"),
         "cyclic_hip": cyclic_hip,
         "ref_rot": ref_rot,
         "joint_angle_rew": joint_angle_rew,
