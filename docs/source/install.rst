@@ -122,7 +122,7 @@ installation holds one series.
      - Environment IDs
      - Install
    * - 0.3
-     - Every ID of MyoSuite 3.1.0 and 3.2.0, including MyoChallenge and OSL.
+     - Every ID of MyoSuite 3.2.0, including MyoChallenge and OSL.
        These IDs receive bug fixes only.
      - Installed with MyoSuite
    * - 1.0

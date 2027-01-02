@@ -199,7 +199,7 @@ def test_make_env_passes_a_non_string_model_to_the_env() -> None:
 
 
 def test_legacy_env_ids_follow_the_installed_myo_sim_series() -> None:
-    """3.1.0 ids build with the 0.3 models and refuse other series."""
+    """3.2.0 ids build with the 0.3 models and refuse other series."""
     from myosuite import make_env
     from myosuite.core.registry import DEFAULT_MYO_SIM_SERIES, installed_myo_sim_series
 
@@ -228,7 +228,7 @@ def test_env_ids_accept_only_their_registered_series(
     version: str,
     accepted: bool,
 ) -> None:
-    """3.1.0 ids (series None) take 0.3 only; a new-body id takes 1.0 only."""
+    """3.2.0 ids (series None) take 0.3 only; a new-body id takes 1.0 only."""
     import myo_sim
 
     from myosuite.core import registry
