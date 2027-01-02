@@ -251,6 +251,94 @@ The high-level playback steps are:
 4. Extract muscle forces or contact forces, or run inverse dynamics / static optimization.
 
 
+Ground Reaction Forces from Force Plates
+----------------------------------------
+
+``opensim_grf_to_qfrc`` turns recorded ground reaction forces into generalized forces of the model. It reads the files
+that OpenSim uses: a ``.mot`` file with the forces, and an ``ExternalLoads`` XML file that names the body on each plate.
+The files have to follow these rules:
+
+* The force is in N, the centre of pressure in m and the free moment in N·m.
+* The force is the push of the ground on the body, so its vertical component is positive.
+* Forces and motion use the same clock and the same lab frame.
+
+MyoSuite reads the markers of a C3D file, but not its force plates. This script writes both files with
+`ezc3d <https://github.com/pyomeca/ezc3d>`_ (``pip install "myosuite[capture]"``). It expects a lab frame with z up. Its
+clock starts at the first frame of the C3D file, as in the marker readers of MyoSuite and OpenSim. Forces of Vicon Nexus
+need no change of sign. If the script stops because no force points up, your system may store the load on the plate.
+Change the sign of the force and the free moment then.
+
+.. code-block:: python
+
+   import ezc3d
+   import numpy as np
+
+   PLATES = {0: "calcn_r", 1: "calcn_l"}  # plate index: body that stands on it
+
+   trial = ezc3d.c3d("trial.c3d", extract_forceplat_data=True)
+   rate = trial["header"]["analogs"]["frame_rate"]
+   time = np.arange(trial["data"]["analogs"].shape[2]) / rate
+   labels, columns, loads = ["time"], [time[:, None]], ""
+   for index, body in PLATES.items():
+       plate = trial["data"]["platform"][index]
+       loaded = plate["force"].T[:, 2:] > 20  # N; below this, all values of the plate become zero
+       if not loaded.any():
+           raise ValueError(f"plate {index}: no force points up")
+       metre = {"mm": 0.001, "m": 1}[plate["unit_position"]]
+       for name, key, unit in (("v", "force", 1), ("p", "center_of_pressure", metre), ("m", "Tz", metre)):
+           xyz = np.where(loaded, plate[key].T, 0) * unit
+           columns.append(xyz[:, [0, 2, 1]] * [1, 1, -1])  # y up, as in OpenSim
+           labels += [f"plate{index}_{name}{axis}" for axis in "xyz"]
+       loads += f"""
+         <ExternalForce name="plate{index}">
+           <applied_to_body>{body}</applied_to_body>
+           <force_expressed_in_body>ground</force_expressed_in_body>
+           <point_expressed_in_body>ground</point_expressed_in_body>
+           <force_identifier>plate{index}_v</force_identifier>
+           <point_identifier>plate{index}_p</point_identifier>
+           <torque_identifier>plate{index}_m</torque_identifier>
+         </ExternalForce>"""
+
+   values = np.hstack(columns)
+   header = ["grf", "version=1", f"nRows={len(values)}", f"nColumns={len(labels)}", "inDegrees=no", "endheader"]
+   header = "\n".join([*header, "\t".join(labels)])
+   np.savetxt("trial_grf.mot", values, fmt="%.6f", delimiter="\t", header=header, comments="")
+   with open("trial_loads.xml", "w") as file:
+       file.write(f"""<OpenSimDocument Version="40000">
+     <ExternalLoads name="trial">
+       <objects>{loads}
+       </objects>
+       <datafile>trial_grf.mot</datafile>
+     </ExternalLoads>
+   </OpenSimDocument>
+   """)
+
+The script turns the lab frame by (x, y, z) to (x, z, -y). Turn the markers in the same way before you fit the motion in
+OpenSim. Then pass both files with the mapped motion of the previous section. The model needs the bodies ``calcn_r`` and
+``calcn_l``, as in ``env.unwrapped.model`` of ``myoLegWalk-v0``:
+
+.. code-block:: python
+
+   from myosuite.biomechanics.opensim_grf import opensim_grf_to_qfrc
+
+   grf = read_opensim_motion("trial_grf.mot")
+   qfrc = opensim_grf_to_qfrc(model, mapped.qpos, mapped.time, grf, "trial_loads.xml")
+
+You can also fit the markers of the C3D file with ``retarget``. ``sites`` maps each marker to a site of the model. The
+clip keeps the lab frame with z up, so the function needs ``ground_quat=GROUND_Y_UP``. Pass ``ground_sites=[]`` to
+``retarget``. Otherwise it moves the clip onto the ground, and the recorded centre of pressure no longer fits the feet:
+
+.. code-block:: python
+
+   from myosuite.biomechanics.opensim_motion import GROUND_Y_UP
+   from myosuite.core.retargeting import retarget
+
+   sites = {"RHJC": "hip_r", "LHJC": "hip_l"}  # and your other markers
+   clip = retarget(model, "trial.c3d", sites=sites, ground_sites=[])
+   time = np.arange(len(clip.qpos)) / clip.frequency_hz
+   qfrc = opensim_grf_to_qfrc(model, clip.qpos, time, grf, "trial_loads.xml", ground_quat=GROUND_Y_UP)
+
+
 Body Centre of Mass and Ground Reaction Forces
 -----------------------------------------------
 
