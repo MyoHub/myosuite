@@ -95,20 +95,24 @@ Extracting Kinematics
 
    # Summarise range of motion
    qpos_array = np.array([r["qpos"] for r in records])
-   rom = np.ptp(qpos_array, axis=0)  # peak-to-peak per joint
+   rom = np.ptp(qpos_array, axis=0)  # peak-to-peak per qpos coordinate
    model = env.unwrapped.model
-   for i, r in enumerate(rom):
-       print(f"  {model.joint(i).name:30s}  ROM = {np.degrees(r):.1f} deg")
+   for i in range(model.njnt):
+       joint = model.joint(i)  # all joints of this model are hinges
+       print(f"  {joint.name:30s}  ROM = {np.degrees(rom[joint.qposadr[0]]):.1f} deg")
 
    env.close()
+
+After ``env.step``, ``qpos`` and ``act`` belong to the end of the step. Derived quantities, such as ``actuator_force``,
+``xpos`` and the contacts, match them, because the environment calls ``mj_forward`` after its last physics step.
 
 
 Extracting Muscle Forces
 -------------------------
 
 ``data.actuator_force`` is the force of each actuator in N. MuJoCo reports a muscle's tension with a
-negative sign, so the peak force of a muscle is the most negative value. The resulting joint torques
-are in ``data.qfrc_actuator``:
+negative sign, so the peak force of a muscle is the most negative value. The resulting generalized
+force on each DoF is in ``data.qfrc_actuator``:
 
 .. code-block:: python
 
@@ -130,6 +134,29 @@ are in ``data.qfrc_actuator``:
    print("Peak muscle forces (N):")
    for i in range(model.nu):
        print(f"  {model.actuator(i).name:30s}  {-forces[:, i].min():.1f}")
+
+   env.close()
+
+The torque about a joint with coupled joints, such as the knee or the shoulder of the ``myo_sim`` models, is a weighted
+sum of ``data.qfrc_actuator`` over the joint and its coupled DoFs. The weight of a DoF is its derivative with respect to
+the joint. The sum is exact for a pose that satisfies the couplings. MuJoCo's soft constraints leave a small error in a
+simulated pose:
+
+.. code-block:: python
+
+   from myo_sim.physics.joint_coupling import JointCouplings, project_joint_couplings
+   from myosuite import make_env
+   import numpy as np
+
+   env = make_env('myoLegWalk-v0')
+   env.reset(seed=0)
+   env.step(env.action_space.sample())
+   model, data = env.unwrapped.model, env.unwrapped.data
+
+   weights = np.zeros(model.nv)  # velocity of every DoF per unit velocity of the knee
+   weights[model.joint('knee_angle_r').dofadr[0]] = 1.0
+   project_joint_couplings(JointCouplings.from_model(model), data.qpos.copy(), qvel=weights)
+   knee_torque = weights @ data.qfrc_actuator  # N·m
 
    env.close()
 
@@ -179,6 +206,9 @@ error and sole height in ``clip.metadata``:
 
    clip = retarget(model, "trial.trc", sites={"RHJC": "hip_r"})
 
+With a free root joint and feet, both values are taken after the clip is shifted onto the ground, so the error includes
+this shift. ``ground_sites=[]`` skips the shift, and the error is then the residual of the fit.
+
 See ``tutorials/3.2_Inverse_Kinematics.ipynb`` and
 ``tutorials/3.7_Marker_Retargeting.ipynb``. ``solve_ik`` runs on
 `mink <https://github.com/kevinzakka/mink>`_, which the 3.2 viewer script also uses
@@ -227,6 +257,18 @@ Beyond optical marker files, :mod:`myosuite.biomechanics` maps AMASS / SMPL+H bo
 motions onto ``myofullbody``: :mod:`myosuite.biomechanics.smplh`
 (``SMPLH``, ``load_amass``) and :mod:`myosuite.biomechanics.retarget_smplh`.
 
+The script ``scripts/mimic/retarget_amass.py`` retargets a folder of AMASS clips. It is part of the repository, and the
+wheel does not contain it. You need your own licensed downloads of AMASS and SMPL+H. ``<smplh>`` is the folder with
+``{male,female,neutral}/model.npz``:
+
+.. code-block:: bash
+
+   python scripts/mimic/retarget_amass.py <AMASS>/KIT --body-models <smplh> --model myofullbody --trim 3
+
+``--trim 3`` drops three frames at each end of a clip. The retargeted clips go to
+``~/.cache/myosuite/mimic/myofullbody-<myo_sim version>/KIT``. The report files go to the current folder
+(``--report-dir``).
+
 
 Replaying OpenSim Motion Files
 ------------------------------
@@ -243,6 +285,23 @@ See ``tutorials/3.5_Playback_Mot_File.ipynb`` for the full workflow:
 
    mapped = opensim_motion_to_qpos(model, read_opensim_motion("walk_ik.mot"))
 
+The default signs are those of gait2392. Rajagopal-family files (OpenCap, AddBiomechanics) need ``signs={}`` and
+``offsets=RAJAGOPAL2016_OFFSETS``:
+
+.. code-block:: python
+
+   from myosuite.biomechanics.opensim_motion import RAJAGOPAL2016_OFFSETS
+
+   motion = read_opensim_motion("walk_ik.mot")
+   mapped = opensim_motion_to_qpos(model, motion, signs={}, offsets=RAJAGOPAL2016_OFFSETS)
+
+On ``myolegs26`` of ``myo_sim`` 0.3.0, positive ``hip_adduction_l`` abducts and positive ``hip_rotation_l`` rotates
+outwards, opposite to OpenSim. For gait2392 files on this model, pass
+``signs={"hip_adduction_l": -1, "hip_rotation_l": -1}``. These signs also keep the knee angles negative, as ``myolegs26``
+expects. For Rajagopal-family files, add ``"knee_angle_r": -1`` and ``"knee_angle_l": -1``. The range of the left hip is
+reversed as well: it abducts by up to 30° and adducts by up to 50°. `myo_sim#243 <https://github.com/MyoHub/myo_sim/pull/243>`__
+mirrors the axes. Leave out the two hip signs with a release that contains it.
+
 The high-level playback steps are:
 
 1. Load the motion file; its coordinate columns map to joints of the same name.
@@ -251,17 +310,113 @@ The high-level playback steps are:
 4. Extract muscle forces or contact forces, or run inverse dynamics / static optimization.
 
 
-Body Centre of Mass and Ground Reaction Forces
------------------------------------------------
+Ground Reaction Forces from Force Plates
+----------------------------------------
 
-Continuing with the ``model`` and ``data`` of the forward simulation above:
+``opensim_grf_to_qfrc`` turns recorded ground reaction forces into generalized forces of the model. It reads the files
+that OpenSim uses: a ``.mot`` file with the forces, and an ``ExternalLoads`` XML file that names the body on each plate.
+The files have to follow these rules:
+
+* The force is in N, the centre of pressure in m and the free moment in N·m.
+* The force is the push of the ground on the body, so its vertical component is positive.
+* Forces and motion use the same clock and the same lab frame.
+
+MyoSuite reads the markers of a C3D file, but not its force plates. This script writes both files with
+`ezc3d <https://github.com/pyomeca/ezc3d>`_ (``pip install "myosuite[capture]"``). It expects a lab frame with z up. Its
+clock starts at the first frame of the C3D file, as in the marker readers of MyoSuite and OpenSim. Forces of Vicon Nexus
+need no change of sign. If the script stops because no force points up, your system may store the load on the plate.
+Change the sign of the force and the free moment then.
 
 .. code-block:: python
 
+   import ezc3d
+   import numpy as np
+
+   PLATES = {0: "calcn_r", 1: "calcn_l"}  # plate index: body that stands on it
+
+   trial = ezc3d.c3d("trial.c3d", extract_forceplat_data=True)
+   rate = trial["header"]["analogs"]["frame_rate"]
+   time = np.arange(trial["data"]["analogs"].shape[2]) / rate
+   labels, columns, loads = ["time"], [time[:, None]], ""
+   for index, body in PLATES.items():
+       plate = trial["data"]["platform"][index]
+       loaded = plate["force"].T[:, 2:] > 20  # N; below this, all values of the plate become zero
+       if not loaded.any():
+           raise ValueError(f"plate {index}: no force points up")
+       metre = {"mm": 0.001, "m": 1}[plate["unit_position"]]
+       for name, key, unit in (("v", "force", 1), ("p", "center_of_pressure", metre), ("m", "Tz", metre)):
+           xyz = np.where(loaded, plate[key].T, 0) * unit
+           columns.append(xyz[:, [0, 2, 1]] * [1, 1, -1])  # y up, as in OpenSim
+           labels += [f"plate{index}_{name}{axis}" for axis in "xyz"]
+       loads += f"""
+         <ExternalForce name="plate{index}">
+           <applied_to_body>{body}</applied_to_body>
+           <force_expressed_in_body>ground</force_expressed_in_body>
+           <point_expressed_in_body>ground</point_expressed_in_body>
+           <force_identifier>plate{index}_v</force_identifier>
+           <point_identifier>plate{index}_p</point_identifier>
+           <torque_identifier>plate{index}_m</torque_identifier>
+         </ExternalForce>"""
+
+   values = np.hstack(columns)
+   header = ["grf", "version=1", f"nRows={len(values)}", f"nColumns={len(labels)}", "inDegrees=no", "endheader"]
+   header = "\n".join([*header, "\t".join(labels)])
+   np.savetxt("trial_grf.mot", values, fmt="%.6f", delimiter="\t", header=header, comments="")
+   with open("trial_loads.xml", "w") as file:
+       file.write(f"""<OpenSimDocument Version="40000">
+     <ExternalLoads name="trial">
+       <objects>{loads}
+       </objects>
+       <datafile>trial_grf.mot</datafile>
+     </ExternalLoads>
+   </OpenSimDocument>
+   """)
+
+The script turns the lab frame by (x, y, z) to (x, z, -y). Turn the markers in the same way before you fit the motion in
+OpenSim. Then pass both files with the mapped motion of the previous section. The model needs the bodies ``calcn_r`` and
+``calcn_l``, as in ``env.unwrapped.model`` of ``myoLegWalk-v0``:
+
+.. code-block:: python
+
+   from myosuite.biomechanics.opensim_grf import opensim_grf_to_qfrc
+
+   grf = read_opensim_motion("trial_grf.mot")
+   qfrc = opensim_grf_to_qfrc(model, mapped.qpos, mapped.time, grf, "trial_loads.xml")
+
+You can also fit the markers of the C3D file with ``retarget``. ``sites`` maps each marker to a site of the model. The
+clip keeps the lab frame with z up, so the function needs ``ground_quat=GROUND_Y_UP``. Pass ``ground_sites=[]`` to
+``retarget``. Otherwise it moves the clip onto the ground, and the recorded centre of pressure no longer fits the feet:
+
+.. code-block:: python
+
+   from myosuite.biomechanics.opensim_motion import GROUND_Y_UP
+   from myosuite.core.retargeting import retarget
+
+   sites = {"RHJC": "hip_r", "LHJC": "hip_l"}  # and your other markers
+   clip = retarget(model, "trial.c3d", sites=sites, ground_sites=[])
+   time = np.arange(len(clip.qpos)) / clip.frequency_hz
+   qfrc = opensim_grf_to_qfrc(model, clip.qpos, time, grf, "trial_loads.xml", ground_quat=GROUND_Y_UP)
+
+
+Body Centre of Mass and Ground Reaction Forces
+-----------------------------------------------
+
+``mj_contactForce`` returns each force in the contact frame, with the normal first. ``contact.frame`` rotates it into the
+world frame. The rotated force acts on the second geom of the contact.
+
+This example uses the leg model, because the elbow model above has no contacts:
+
+.. code-block:: python
+
+   from myosuite import make_env
    import mujoco
    import numpy as np
 
-   mujoco.mj_forward(model, data)
+   env = make_env('myoLegWalk-v0')
+   env.reset(seed=0)
+   for _ in range(10):  # the feet touch the ground after a few steps
+       env.step(env.action_space.sample())
+   model, data = env.unwrapped.model, env.unwrapped.data
 
    # Subtree centre of mass for the whole body (world frame)
    com = data.subtree_com[0].copy()   # shape (3,)
@@ -271,11 +426,15 @@ Continuing with the ``model`` and ``data`` of the forward simulation above:
        contact = data.contact[i]
        force_torque = np.zeros(6)
        mujoco.mj_contactForce(model, data, i, force_torque)
-       print(f"Contact {i}: force = {force_torque[:3]} N")
+       force = contact.frame.reshape(3, 3).T @ force_torque[:3]  # world frame
+       print(f"Contact {i}: force on geom {contact.geom2} = {force} N")
 
 
 Available Musculoskeletal Models
 ----------------------------------
+
+DoF counts the independent coordinates of the model. Joints that a joint equality couples or locks, and the joints of
+task objects, are not counted.
 
 .. list-table::
    :header-rows: 1
@@ -298,19 +457,19 @@ Available Musculoskeletal Models
      - 39
      - ``myoHandPoseRandom-v0``
    * - myoArm (hand-free)
-     - 18
+     - 7
      - 50
      - ``myoArmReachRandom-v0``
    * - myoArm (full)
      - 27
      - 63
-     - ``myoArmReachRandom-v0``
+     - ``myoChallengeRelocateP1-v0``
    * - myoLeg (14 joints plus the 6-DoF free root)
      - 20
      - 80
      - ``myoLegWalk-v0``
    * - myoTorso
-     - 18
+     - 3
      - 216
      - ``myoTorsoPoseFixed-v0``
 

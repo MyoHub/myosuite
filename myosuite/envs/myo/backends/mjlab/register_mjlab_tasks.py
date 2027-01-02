@@ -269,9 +269,7 @@ def _chasetag_cpu_model() -> mujoco.MjModel:
 
 def _chasetag_spec_fn() -> mujoco.MjSpec:
     """The CPU ``MjSpec``, terrain hidden as ``ChaseTagEnv`` does on flat ground."""
-    from myosuite.envs.myo.backends.mjlab.tasks.leg.stand_env_cfg import (  # noqa: PLC0415
-        hide_terrain,
-    )
+    from myosuite.utils.spec_processing import hide_terrain  # noqa: PLC0415
 
     spec = _chasetag_cpu_task().kwargs["model_spec_fn"]()
     hide_terrain(spec)

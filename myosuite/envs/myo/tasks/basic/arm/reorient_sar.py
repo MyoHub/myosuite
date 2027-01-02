@@ -219,12 +219,7 @@ class ReorientSAREnvV0(MuscleActionMixin, MyoGymnasiumEnv, EzPickle):
             )
         )
         rwd_dict["dense"] = np.sum(
-            [
-                self.rwd_keys_wt.get(k, 0) * rwd_dict[k]
-                for k in self.rwd_keys_wt
-                if k in rwd_dict
-            ],
-            axis=0,
+            [wt * rwd_dict[key] for key, wt in self.rwd_keys_wt.items()], axis=0
         )
         # The indicator stays green once the episode has been solved.
         self._success_shown = self._success_shown or bool(rwd_dict["solved"])

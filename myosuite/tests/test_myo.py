@@ -23,6 +23,4 @@ class TestMyo(TestEnvs):
         self.check_envs("MyoChallenge Suite", myosuite.myosuite_myochal_suite)
 
     def test_myomimic_envs(self):
-        # MuscleMimic envs sample random targets; they carry no reference motion
-        # for examine_reference playback (that covered the removed MyoDM suite).
         self.check_envs("MyoMimic Suite", myosuite.myosuite_myomimic_suite)

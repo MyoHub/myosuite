@@ -62,6 +62,7 @@ from myosuite.physics.joint_coupling import JointCouplings, project_joint_coupli
 from myosuite.envs.myo.tasks.challenge.tabletennis import (
     ContactTrajIssue,
 )
+from myosuite.biomechanics.effort import muscle_saturation_bounds
 from myosuite.terms.base_action import sigmoid_muscle_activation
 
 logger = logging.getLogger(__name__)
@@ -515,6 +516,12 @@ class TableTennisMixedCtrlAction(ActionTerm):
     @property
     def raw_action(self) -> Any:
         return self._raw_actions
+
+    def muscle_action_bounds(self) -> tuple[torch.Tensor, float, float]:
+        """Policy actions of the muscles and their saturation bounds."""
+        # The clamp to [-1, 1] lowers the upper bound of the sigmoid map to 1.
+        lo, hi = muscle_saturation_bounds(sigmoid=True, clip=(-1.0, 1.0))
+        return self._raw_actions[:, self._muscle_cols], lo, hi
 
     def process_actions(self, actions: Any) -> None:
         self._raw_actions[:] = actions.to(self.device)
