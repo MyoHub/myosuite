@@ -62,12 +62,13 @@ _STEP_ATOL = {
     "opponent_relative": 2e-2,
     "role": 0.0,
 }
-# Before mujoco-warp 3.16, inside-wrapped arm/wrist tendons (e.g. ECRL_tendon on
-# ECRL_torus_wrap, r = 8 mm; google-deepmind/mujoco_warp#1713) can stall in their
-# float32 Newton solve and add up to 2*pi*r (~50 mm) on one 2 ms substep, kicking
-# wrist/forearm/elbow dofs up to 0.032 rad in qpos and 7.64 rad/s in qvel over
-# seeds 0-29 while trunk/leg dofs stay <= 2.4e-3 rad and <= 0.23 rad/s.
-_INSIDE_WRAP_FIXED_IN = (3, 16)
+# Before mujoco-warp 3.16, some tendons are too long (section tendon-lengths in
+# docs/source/backend_parity.rst). In the 2,866 steps of the one-step test with seeds 0-29,
+# PECM1, DELT3 and PQ are often up to 3 mm too long and other tendons rarely up to 116 mm,
+# e.g. ECRL by 50 mm on the wrong side of its elbow wrap. Arm dofs then differ by up to
+# 0.013 rad and 1.1 rad/s, trunk/leg dofs by up to 3.3e-3 rad and 0.36 rad/s. The arm
+# tolerance also covers the 7.64 rad/s that #841 measured with myo-sim 0.2.5.
+_WARP_WRAP_FIXED_IN = (3, 16)
 _ARM_JOINT_PREFIXES = (
     "sternoclavicular",
     "unrotscap",
@@ -80,7 +81,7 @@ _ARM_JOINT_PREFIXES = (
     "deviation",
     "flexion",
 )
-_WARP_INSIDE_WRAP_ARM_ATOL = {"qpos_local": 5e-2, "qvel_local": 10.0}
+_WARP_WRAP_ARM_ATOL = {"qpos_local": 5e-2, "qvel_local": 10.0}
 _STEP_MEDIAN_ATOL = 1e-3  # a block that is merely bounded (e.g. zeros) fails this
 # Blocks whose median float32/solver noise exceeds the default. Orientation stays near 1e-4,
 # with rare single-step spikes on any body: up to 0.0105 on the MuscleMimic body and 0.0071
@@ -155,10 +156,10 @@ def _cpu_obs(cpu) -> np.ndarray:
     return cpu._obs_dict_to_vec(cpu._get_obs_dict(cpu._accessor)).astype(np.float32)
 
 
-def _has_old_warp_inside_wrap() -> bool:
+def _has_old_warp_wrap() -> bool:
     try:
         ver = importlib.metadata.version("mujoco-warp").split(".")[:2]
-        return (int(ver[0]), int(ver[1])) < _INSIDE_WRAP_FIXED_IN
+        return (int(ver[0]), int(ver[1])) < _WARP_WRAP_FIXED_IN
     except (importlib.metadata.PackageNotFoundError, ValueError):
         return False
 
@@ -178,17 +179,17 @@ def _arm_local_dof_mask(model) -> np.ndarray:
 def _assert_obs_close(cpu, got: np.ndarray, expected: np.ndarray) -> None:
     """Per-block comparison of one-step observations (see ``_STEP_ATOL``)."""
     obs_dict = cpu._get_obs_dict(cpu._accessor)
-    arm_mask = _arm_local_dof_mask(cpu.model) if _has_old_warp_inside_wrap() else None
+    arm_mask = _arm_local_dof_mask(cpu.model) if _has_old_warp_wrap() else None
     start = 0
     for key in CHASETAG_OBS_KEYS:
         size = np.atleast_1d(obs_dict[key]).size
         diff = np.abs(got[start : start + size] - expected[start : start + size])
-        if arm_mask is not None and key in _WARP_INSIDE_WRAP_ARM_ATOL:
+        if arm_mask is not None and key in _WARP_WRAP_ARM_ATOL:
             assert diff[~arm_mask].max() <= _STEP_ATOL[key], (
                 key,
                 diff[~arm_mask].max(),
             )
-            assert diff[arm_mask].max() <= _WARP_INSIDE_WRAP_ARM_ATOL[key], (
+            assert diff[arm_mask].max() <= _WARP_WRAP_ARM_ATOL[key], (
                 key,
                 diff[arm_mask].max(),
             )

@@ -90,48 +90,101 @@ an mjlab release that allows it and a higher ``mujoco-warp`` bound in ``pyprojec
 the difference and fails once it is gone. Then measure ``_HFIELD_OBS_TERM_ATOL`` and
 ``_HFIELD_REW_ATOL`` in the same file again.
 
-Tendon lengths of the arm and hand
-----------------------------------
+.. _tendon-lengths:
 
-MuJoCo Warp before 3.16 makes some tendons of the arm and hand longer than MuJoCo does at the same joint
-positions. mjlab 1.6 installs 3.11. Two float32 errors in the wrap solver cause this:
+Tendon lengths
+--------------
 
-* **Common, up to about 3 mm.** A wrap with its side site inside the geom gets an approximate contact point
+MuJoCo Warp before 3.16 makes some tendons longer than MuJoCo does at the same joint positions. mjlab 1.6 installs
+3.11. Two float32 errors in the wrap solver cause this:
+
+* **Common in the arm, hand and full-body models, up to about 3 mm.** A wrap with its side site inside the geom gets
+  an approximate contact point
   (`mujoco_warp issue 1713 <https://github.com/google-deepmind/mujoco_warp/issues/1713>`__).
-* **Rare, up to 66 mm in the comparison below.** A tendon takes the wrong way around its wrap geom
+* **Rare in every model with wrap geoms, up to 233 mm.** Close to the posture where a tendon starts to touch a wrap
+  geom, it can take the wrong side of this geom
   (`mujoco_warp issue 1714 <https://github.com/google-deepmind/mujoco_warp/issues/1714>`__).
 
-The table compares both engines in 1,000 states per env, reached with random actions. The script is in
-`issue 1208 <https://github.com/MyoHub/myosuite/issues/1208>`__.
+The table compares MuJoCo 3.11.0 and MuJoCo Warp 3.11.0 in 20,000 random postures per model of ``myo_sim`` 0.3.0 on
+Linux. The error of a posture is the largest absolute difference over all tendons. The scripts of this section are in
+`issue 1208 <https://github.com/MyoHub/myosuite/issues/1208>`__, and they need no GPU.
 
 .. list-table::
    :header-rows: 1
 
-   * - Env
-     - States with an error above 1 mm (3.11.0)
-     - Largest error (3.11.0)
-   * - ``myoArmReachRandom-v0``
-     - 11.9 %
-     - 66.3 mm
-   * - ``myoChallengeTableTennisP2-v0``
-     - 19.3 %
-     - 20.0 mm
-   * - ``myoChallengeChaseTagFBP2-v0``
-     - 18.8 %
-     - 50.2 mm
-   * - ``myoFullBodyWaypoint-v0``
-     - 3.0 %
-     - 7.9 mm
-   * - ``myoHandPoseRandom-v0``
-     - 0.5 %
-     - 1.5 mm
-   * - ``myoHandReachRandom-v0``
+   * - Model
+     - Postures with an error above 1 mm
+     - Above 5 mm
+     - Largest error
+   * - ``myofullbody``
+     - 15.7 %
+     - 0.42 %
+     - 229 mm
+   * - ``myoarm_r``
+     - 8.3 %
+     - 0.23 %
+     - 69 mm
+   * - ``myohand_r``
+     - 2.2 %
+     - 0.10 %
+     - 42 mm
+   * - ``myolegs``
+     - 0.06 %
+     - 0.06 %
+     - 229 mm
+   * - ``myofinger``
+     - 0.01 %
+     - 0.01 %
+     - 41 mm
+   * - ``myotorso``
+     - 0.005 %
+     - 0.005 %
+     - 233 mm
+   * - ``myoelbow``
      - 0 %
-     - 0.3 mm
+     - 0 %
+     - below 0.05 mm
 
-With MuJoCo and MuJoCo Warp 3.17.0, all errors are below 0.05 mm. The elbow, finger, leg and torso envs are also
-below 0.05 mm with 3.11.0. :doc:`install` shows how to install 3.17.0. The effect of the error on trained policies
-has not been measured.
+With MuJoCo and MuJoCo Warp 3.17.0, all errors in these postures are below 0.05 mm. :doc:`install` shows how to
+install 3.17.0. In ``myoelbow``, random postures do not meet the rare error. Within 2e-4 rad of the angle where
+``BRA_tendon`` starts to wrap, it is up to 27 mm too long with 3.11.0.
+
+Rollouts meet both errors. With random actions, 19 % of the states of ``myoChallengeTableTennisP2-v0`` have an error
+above 1 mm. The published policy of ``myoLegWalk-v0`` walks for 20 s, and in 11 of these 20,000 physics steps a leg
+tendon is 31 to 115 mm too long. One such step changes a joint velocity by up to 0.36 rad/s. In the other steps, the
+two engines differ by about 1e-5 rad/s. The effect of the errors on trained policies has not been measured.
+
+**A third error remains in 3.17.0.** At the joint angle where a tendon starts to touch its wrap geom, the length can
+be one circumference of the geom too long
+(`mujoco_warp issue 1772 <https://github.com/google-deepmind/mujoco_warp/issues/1772>`__). The range of angles is so
+narrow that none of the postures above shows the error, but training rollouts of the full body met it (see the issue).
+The next table compares 41 angles within 1e-6 rad of each of 400 such places in ``myoarm_r``.
+MuJoCo Warp 4 is almost free of the error, and only the development version of mjlab allows it (see :doc:`install`).
+
+.. list-table::
+   :header-rows: 1
+
+   * - MuJoCo and MuJoCo Warp
+     - Places with an error above 1 mm
+     - Largest error
+   * - 3.11.0
+     - 41.2 %
+     - 125.7 mm
+   * - 3.17.0
+     - 5.8 %
+     - 125.7 mm
+   * - 4.2.0
+     - 0.5 %
+     - 2.7 mm
+
+If the installed MuJoCo Warp is older than 3.16, ``myo_sim`` 0.3.0 warns when it loads an arm, hand or full-body
+model. This warning names only the error of up to 3 mm.
+
+A higher ``mujoco-warp`` bound in ``pyproject.toml`` needs an mjlab release that allows 3.16 or newer. Then remove
+the override from :doc:`install`, measure ``_WARP_WRAP_DIFF_OBS_ATOL`` and ``_WARP_WRAP_DIFF_REW_ATOL`` in
+``myosuite/tests/test_mjlab_cpu_twins.py`` again, and remove ``_WARP_WRAP_ARM_ATOL`` from
+``myosuite/tests/test_chasetag_fbp2_parity.py``. The ChaseTag test uses it only before 3.16, and the test passes
+without it with 3.17.0.
 
 Newton compatibility probe
 --------------------------
