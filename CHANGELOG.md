@@ -15,6 +15,11 @@ All notable changes to this project are documented in this file.
   `scripts/train_mjlab.py` show the bones of the reference body and a sphere at the reference position of each tracked
   body. To hide it, clear *Enabled* under *Debug Viz* in the browser viewer, or press R in the native viewer.
   `debug_vis=False` in `MotionCommandCfg` turns it off. Observations, rewards and resets are unchanged ([#1120]).
+* **The mjlab tasks log the share of saturated muscle commands.** `Episode_Metrics/muscle_saturation` is averaged over
+  muscles and steps. A command counts as saturated if its excitation is within 0.05 of 0 or 1, or if its action is
+  clamped. Tasks that use the action directly as excitation count every negative action, for example the waypoint and
+  ChaseTag tasks. Do not compare their values with those of the tasks with a sigmoid. Observations, actions and rewards
+  are unchanged ([#1187](https://github.com/MyoHub/myosuite/pull/1187)).
 
 ### Changed
 
@@ -62,6 +67,19 @@ All notable changes to this project are documented in this file.
 * **The projects under `training/` require MyoSuite 3.2 or newer.** `training/common` and `training/supermimic` import
   functions that 3.1.0 does not have. Install MyoSuite and the projects from the same release or the same commit
   ([#1167](https://github.com/MyoHub/myosuite/pull/1167)).
+* **Unknown reset types and reward keys raise an error.** An unknown `reset_type` raises a `ValueError` that names the
+  allowed values. Before, every episode started from a fixed pose. An unknown key of `weighted_reward_keys` now raises a
+  `KeyError` at the first step in the CPU leg walk, leg reach and relocate envs too, which ignored it before.
+  `PoseEnvV0(reset_type=None)` is refused; `"init"` gives the same fixed start. The mjlab leg walk accepts the key
+  `act_mag` ([#1174](https://github.com/MyoHub/myosuite/pull/1174)).
+* **`myoFullBodyDirectional-v0` is solved after one second on target.** `info["solved"]` now needs an upright body
+  within 0.5 m/s of the commanded velocity on every control step of the last second, as in the leg walks. One step was
+  enough before, so a falling body counted as solved. Success rates measured before cannot be compared with new ones.
+  Rewards are unchanged ([#1179](https://github.com/MyoHub/myosuite/pull/1179)).
+* **Code without a caller is removed.** `myosuite.logger.examine_reference` failed for every env.
+  `MultiAgentTaskConfig.build_spec` is no longer called; override `build_model` instead. `walk_env_reward` has no entry
+  `solved` any more. It was always `False`, so a weight for it in the mjlab leg walk had no effect, and now it raises a
+  `KeyError` ([#1175](https://github.com/MyoHub/myosuite/pull/1175)).
 * **The experimental MJX backend uses the fatigue class of `myo_sim`.** `CumulativeFatigue` in
   `myosuite.envs.myo.backends.mjx.fatigue_jax` is now the class of `myo_sim.physics.fatigue_jax`, which keeps its state
   on the object. Code that calls the class directly has to follow the new signatures: `compute_act(act)` returns `(MA,
@@ -114,6 +132,17 @@ All notable changes to this project are documented in this file.
   ([#1178](https://github.com/MyoHub/myosuite/pull/1178)).
 * **`retarget` reads `.trc` files with more rows than `NumFrames`.** It uses all rows and gives a warning. Before, it
   raised an error. caliscope 0.13.0 writes such files ([#1200](https://github.com/MyoHub/myosuite/pull/1200)).
+* **No foot starts inside the terrain in ChaseTag phase 2.** The reset flattened only the terrain patch under the root
+  of the agent, and a foot could start up to 7.5 cm deep in the next patch. It now flattens every patch that a foot
+  reaches. This changes the terrain at the start of about 15 % of the episodes of `myoChallengeChaseTagP2-v0`,
+  `myoChallengeChaseTagP2eval-v0` and their `myoSarc`/`myoFati` variants, so scores can differ
+  ([#1180](https://github.com/MyoHub/myosuite/pull/1180)).
+* **The leg scene of ChaseTagVs has one colliding ground.** `build_chase_tag_vs_model` kept the floor and the flat
+  height field of both host models, so a foot stood on up to five surfaces at the same height. The ground is softer now.
+  No registered env uses this scene ([#1181](https://github.com/MyoHub/myosuite/pull/1181)).
+* **The experimental MJX leg walk has one ground.** `MjxWalkEnv` left the height field 5 mm below the floor in place,
+  and it carried 22 % of the ground force with random muscle controls. Policies trained in this env before can score
+  differently ([#1197](https://github.com/MyoHub/myosuite/pull/1197)).
 * **SMPL-H fits start on the pelvis of the first frame.** In 3.1.0 and 3.2.0, `SMPLHSource` left out the root rotation
   of the calibration pose, so on MyoFullBody each fit started with the pelvis turned by 90 degrees. The solver corrected
   this on a synthetic walk, where the fitted `qpos` changes by less than 1e-5 ([#1140]).

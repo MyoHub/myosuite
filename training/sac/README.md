@@ -123,7 +123,7 @@ All runs use the environments' observations, actions and rewards unchanged, 3 ma
 
 ### 2. Canonical four tasks
 
-Whole PPO rollouts and whole SAC vector steps, so both arms run exactly the same number of environment steps. `myoChallengeRelocateP1-v0` and `myoFullBodyDirectional-v0` have no `mjlab` twin.
+Whole PPO rollouts and whole SAC vector steps, so both arms run exactly the same number of environment steps. `myoChallengeRelocateP1-v0` and `myoFullBodyDirectional-v0` have no `mjlab` twin. The any-step rates of `myoFullBodyDirectional-v0` were measured with the success rule of 3.2.0, where one step on target was enough. Since 3.3.0 this env needs one second on target ([#1179](https://github.com/MyoHub/myosuite/pull/1179)), so these rates cannot be compared with new runs.
 
 #### CPU (`num_updates = 2`, `batch_size = 256`)
 

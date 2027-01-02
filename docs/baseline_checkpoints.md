@@ -263,6 +263,17 @@ use the same rule (one second is 200 of their 0.005 s control steps, of 500 per 
 after about 1 s had 15 to 69 solved steps and scored 100 % with `evaluate_success`; they now score 0 %. The row
 of the backward walk (100 %) was measured on mjlab with the per-step flag; its CPU replays in the 3.2.0 compatibility notes are solved with the new one.
 
+**Success of the full-body directional walk (3.3.0).** `solved` of `myoFullBodyDirectional-v0` now uses the rule of the
+leg walks: upright and within 0.5 m/s of the commanded velocity on every control step of the last second
+([#1179](https://github.com/MyoHub/myosuite/pull/1179)). Up to 3.2.0, one step on target was enough. Success rates
+measured with the earlier flag cannot be compared with new ones.
+
+**Terrain at the start of ChaseTag phase 2 (3.3.0).** The reset of `myoChallengeChaseTagP2-v0`,
+`myoChallengeChaseTagP2eval-v0` and their variants flattens every terrain patch that a foot reaches
+([#1180](https://github.com/MyoHub/myosuite/pull/1180)). Up to 3.2.0, it flattened only the patch under the root, and
+some episodes started with a foot inside the terrain. The terrain changes in about 15 % of the episodes, so evaluate
+again before you compare scores.
+
 **Start pose of the flat walk policy.** The 3.2 policy of `myoLegWalk-v0` (`model_2056.pt`) walks only from keyframe 2, the
 start of the registered env and of its mjlab twin. With `reset_type="random"` on the CPU (reset seeds 0 to 59, mean
 actions, MuJoCo 3.11.0), 25 of the 26 episodes from keyframe 2 are solved. All 34 episodes from keyframe 3 end in a fall
