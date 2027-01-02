@@ -105,6 +105,7 @@ templates_path = (
 
 html_theme = "sphinx_rtd_theme"
 html_static_path = ["_static"]
+html_extra_path = ["_redirects"]  # old addresses of moved pages (MyoSuite 3.1)
 html_css_files = ["css/custom.css"]
 html_logo = "images/logo/SVG/Grayscale/GrayscaleHorizontalcopy.svg"
 html_favicon = "images/logo/PNG/FullColor/Favicon 32.png"
