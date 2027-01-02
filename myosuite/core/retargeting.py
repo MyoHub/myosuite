@@ -299,6 +299,17 @@ def _geom_bottom(model: mujoco.MjModel, data: mujoco.MjData, index: int) -> floa
     return float(data.geom_xpos[index, 2] - extent)
 
 
+def _collision_geoms(model: mujoco.MjModel, bodies: Sequence[str]) -> list[int]:
+    """Geoms of *bodies* that can collide."""
+    ids = {model.body(name).id for name in bodies}
+    return [
+        geom
+        for geom in range(model.ngeom)
+        if model.geom_bodyid[geom] in ids
+        and (model.geom_contype[geom] or model.geom_conaffinity[geom])
+    ]
+
+
 class _Sole:
     """Lowest point of the sole geometry (or of the ground sites) in a pose."""
 

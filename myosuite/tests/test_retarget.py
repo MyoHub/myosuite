@@ -11,7 +11,7 @@ synthetic motion projected onto the couplings.
 
 from __future__ import annotations
 
-from dataclasses import replace
+from dataclasses import asdict, replace
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -31,6 +31,7 @@ from myosuite.envs.myo.tasks.mimic.tracking.motion import (
 )
 from myosuite.biomechanics import retarget as rt
 from myosuite.biomechanics import retarget_smplh as rs
+from myosuite.biomechanics.foot_contact import FootContactConfig, SoleModel
 from myosuite.physics.joint_coupling import JointCouplings, project_joint_couplings
 
 pytestmark = pytest.mark.tier2
@@ -518,3 +519,54 @@ def test_stamping_keeps_qpos(model, walk, tmp_path) -> None:
     other = _other_version()
     with pytest.raises(ValueError, match=f"not on the installed myofullbody {other}"):
         rt.stamp_fingerprint(path, "myofullbody", other, fp)
+
+
+class _Source:
+    """A source with given targets."""
+
+    name = "test"
+
+    def __init__(self, targets: rt.ClipTargets) -> None:
+        self._targets = targets
+
+    def targets(self, path, model, lmap) -> rt.ClipTargets:
+        return self._targets
+
+    def finish(self, ik, targets, qpos):
+        return qpos, targets, {}
+
+
+def test_foot_cleanup_is_opt_in(model, walk, tmp_path) -> None:
+    # Stance feet move at 0.23 m/s and hover by up to 8 mm; the middle third is a swing.
+    qpos = walk[0] + 0.1 * (walk - walk[0])
+    project_joint_couplings(JointCouplings.from_model(model), qpos)
+    qpos[:, 2] -= rt._foot_kinematics(model, LMAP, qpos)[0].min(axis=1)
+    targets = _targets(model, qpos)
+    targets.contact[:20] = targets.contact[40:] = True
+    src, out = tmp_path / "src", tmp_path / "clip.npz"
+    src.write_bytes(b"clip")
+    ik = rt.LandmarkIK(model, LMAP, rt.RefitConfig(smooth_weight=0.0))
+    spec = model_cfg("myofullbody").build_spec(True)
+    soles = SoleModel.from_spec(spec, LMAP.feet)
+    args = (src, model, "myofullbody", "0", LMAP, _Source(targets))
+    _, _, plain = rt.refit_clip(*args, ik=ik)
+    clean, rate, meta = rt.refit_clip(*args, ik=ik, foot_soles=soles)
+
+    before, after = plain["metrics"], meta["metrics"]
+    assert after["penetration_mm"] < 5  # also while a foot swings
+    assert after["velocity_spikes"] <= before["velocity_spikes"]
+    assert after["limit_stops"] == after["limit_violations"] == 0
+    assert after["sliding_mps"] < 0.3 * before["sliding_mps"]
+    assert after["contact_float_mm_p95"] < 0.5 * before["contact_float_mm_p95"]
+    # The metadata describes the written poses.
+    assert "foot_contact" not in plain
+    rt.save_refit(out, model, clean, rate, meta)
+    stored = rt.read_refit_meta(out)
+    assert stored["foot_contact"] == asdict(FootContactConfig())
+    assert stored["metrics"] == rt.validate_refit(ik, targets, clean)
+
+    swapped = SoleModel.from_spec(spec, LMAP.feet[::-1])
+    spec.body("toes_r").pos[0] += 0.01
+    for other in (swapped, SoleModel.from_spec(spec, LMAP.feet)):
+        with pytest.raises(ValueError, match="another model or other feet"):
+            rt.refit_clip(*args, ik=ik, foot_soles=other)
