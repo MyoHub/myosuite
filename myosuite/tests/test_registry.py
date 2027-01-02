@@ -199,9 +199,9 @@ def test_make_env_passes_a_non_string_model_to_the_env() -> None:
 def test_legacy_env_ids_follow_the_installed_myo_sim_series() -> None:
     """3.1.0 ids build with the 0.3 models and refuse other series."""
     from myosuite import make_env
-    from myosuite.core.registry import LEGACY_MYO_SIM_SERIES, installed_myo_sim_series
+    from myosuite.core.registry import DEFAULT_MYO_SIM_SERIES, installed_myo_sim_series
 
-    if installed_myo_sim_series() in LEGACY_MYO_SIM_SERIES:
+    if installed_myo_sim_series() in DEFAULT_MYO_SIM_SERIES:
         make_env("myoElbowPose1D6MRandom-v0").close()
     else:
         with pytest.raises(ImportError, match=re.escape('"myo-sim==0.3.*"')):

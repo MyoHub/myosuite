@@ -14,7 +14,6 @@ from __future__ import annotations
 
 import dataclasses
 import importlib
-import re
 import sys
 from collections.abc import Iterable
 from typing import TYPE_CHECKING, Any
@@ -28,6 +27,7 @@ from gymnasium.envs.registration import (
     parse_env_id,
     registry as _gym_registry,
 )
+from packaging.version import Version
 
 from myosuite.core.config import EnvConfig, TaskConfig, check_control_step
 from myosuite.core.multi_agent_config import MultiAgentTaskConfig
@@ -56,18 +56,16 @@ _ATTRIBUTE_FORWARDING_WRAPPER_ENTRY_POINT = (
 )
 # myo-sim release series (major.minor) the env ids of 3.1.0 and 3.2.0 run on.
 # 1.0 is reserved for the new bodies.
-LEGACY_MYO_SIM_SERIES = ("0.3",)
+DEFAULT_MYO_SIM_SERIES = ("0.3",)
 
 
 def installed_myo_sim_series() -> str | None:
     """Release series (major.minor) of the installed myo-sim, or None if unknown."""
     import myo_sim  # noqa: PLC0415
 
-    match = re.match(r"(\d+)\.(\d+)", myo_sim.__version__)
-    # "0.0.0+unknown" is myo_sim's fallback without package metadata.
-    if match is None or myo_sim.__version__ == "0.0.0+unknown":
-        return None
-    return f"{match[1]}.{match[2]}"
+    version = Version(myo_sim.__version__)
+    # myo_sim reports "0.0.0+unknown" without package metadata.
+    return None if version.local == "unknown" else f"{version.major}.{version.minor}"
 
 
 def _incompatible_myo_sim_series(env_id: str) -> tuple[str, ...] | None:
@@ -180,7 +178,7 @@ def register_env(
     time_limit: bool = True,
     mjlab_task_kwargs: bool = False,
     models: tuple[str, ...] = (),
-    myo_sim_series: tuple[str, ...] = LEGACY_MYO_SIM_SERIES,
+    myo_sim_series: tuple[str, ...] = DEFAULT_MYO_SIM_SERIES,
     **kwargs: Any,
 ) -> None:
     """Register an environment for the CPU (Gymnasium) path.
