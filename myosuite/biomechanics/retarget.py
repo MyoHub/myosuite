@@ -38,6 +38,12 @@ from typing import Any, Protocol
 import mujoco
 import numpy as np
 
+from myosuite.biomechanics.foot_contact import (
+    FootContactConfig,
+    SoleModel,
+    clean_foot_contact,
+)
+from myosuite.core.retargeting import _collision_geoms
 from myosuite.core.retargeting import _geom_bottom as _geom_lowest_z
 from myosuite.physics.joint_coupling import JointCouplings, project_joint_couplings
 
@@ -551,11 +557,7 @@ def _foot_kinematics(
     """Sole z ``(T, 2)`` and foot origins ``(T, 2, 3)``; missing geometry is NaN."""
     d = mujoco.MjData(m)
     feet = [[m.body(b).id for b in side] for side in lmap.feet]
-    geoms = [
-        [g for g in range(m.ngeom) if m.geom_bodyid[g] in ids
-         and (m.geom_contype[g] or m.geom_conaffinity[g])]
-        for ids in feet
-    ]  # fmt: skip
+    geoms = [_collision_geoms(m, side) for side in lmap.feet]
     low = np.full((len(qpos), 2), np.nan)
     org = np.full((len(qpos), 2, 3), np.nan)
     for t, q in enumerate(qpos):
@@ -1072,6 +1074,7 @@ def refit_clip(
     thresholds: RefitThresholds | None = None,
     ik: LandmarkIK | None = None,
     model_fingerprint: str | None = None,
+    foot_soles: SoleModel | None = None,
 ) -> tuple[np.ndarray, float, dict[str, Any]]:
     """Fit one clip onto the model and validate it.
 
@@ -1086,19 +1089,37 @@ def refit_clip(
         thresholds: Validation limits.
         ik: A solver to reuse (built from *model*, *lmap*, *config* otherwise).
         model_fingerprint: The body's :func:`kinematic_fingerprint` (metadata).
+        foot_soles: Sole points of *model*
+            (:meth:`~.foot_contact.SoleModel.from_spec` with ``lmap.feet``). If given,
+            :func:`~.foot_contact.clean_foot_contact` keeps stance feet from sliding
+            and hovering. ``meta["foot_contact"]`` holds its settings.
 
     Returns:
         ``(qpos, frequency, meta)``; ``meta`` holds the source, its hash, the model
         (name, version and fingerprint),
         the landmark map version, solver stats and :func:`validate_refit`'s metrics.
+
+    Raises:
+        ValueError: If *foot_soles* was built from another model or for other feet.
     """
     import time  # noqa: PLC0415
 
+    if foot_soles is not None:
+        bodies = (model, foot_soles.model)
+        same = len({kinematic_fingerprint(m, (), lmap.feet) for m in bodies}) == 1
+        if not same or foot_soles.feet != lmap.feet:
+            raise ValueError("foot_soles was built from another model or other feet.")
     ik = ik or LandmarkIK(model, lmap, config)
     targets = source.targets(src, model, lmap)
     t0 = time.perf_counter()
     qpos, iters = ik.fit(targets.pos, targets.quat, targets.seed, targets.posture)
     qpos, targets, extra = source.finish(ik, targets, qpos)
+    if foot_soles is not None:
+        foot_config = FootContactConfig()
+        qpos = clean_foot_contact(
+            foot_soles, qpos, 1.0 / targets.frequency, targets.contact, foot_config
+        )
+        extra = {**extra, "foot_contact": asdict(foot_config)}
     seconds = time.perf_counter() - t0
     metrics = validate_refit(ik, targets, qpos, thresholds)
     meta = {
