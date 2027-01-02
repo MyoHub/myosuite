@@ -250,8 +250,9 @@ def test_bridge_allow_partial_fills_unmatched_actuators_and_logs_them(
     np.testing.assert_allclose(projected, [-1.0])
 
 
-@pytest.fixture(scope="module")
-def fullbody_models() -> tuple[mujoco.MjModel, mujoco.MjModel]:
+def _mimic_fullbody_models(
+    *, disable_fingers: bool
+) -> tuple[mujoco.MjModel, mujoco.MjModel]:
     """``(myo_sim full body, musclemimic_models full body)`` with the mimic edits."""
     require_musclemimic_models()
     from myosuite.integrations.musclemimic.fullbody_model import (
@@ -261,8 +262,29 @@ def fullbody_models() -> tuple[mujoco.MjModel, mujoco.MjModel]:
     )
 
     config = default_mimic_fullbody_config()
+    config.disable_fingers = disable_fingers
     musclemimic_model, _, _ = compile_mimic_fullbody_mjmodel(config)
     return build_native_mimic_fullbody_spec(config).compile(), musclemimic_model
+
+
+@pytest.fixture(scope="module")
+def fullbody_models() -> tuple[mujoco.MjModel, mujoco.MjModel]:
+    return _mimic_fullbody_models(disable_fingers=True)
+
+
+@pytest.fixture(scope="module")
+def fingered_models() -> tuple[mujoco.MjModel, mujoco.MjModel]:
+    return _mimic_fullbody_models(disable_fingers=False)
+
+
+def test_fullbody_bridge_maps_every_finger_joint_and_muscle(
+    fingered_models: tuple[mujoco.MjModel, mujoco.MjModel],
+) -> None:
+    source, target = fingered_models
+    bridge = SharedModelStateBridge(source, target)
+
+    assert len(bridge.shared_joint_names) == target.njnt == source.njnt
+    assert len(bridge.shared_actuator_names) == target.nu == source.nu
 
 
 def test_fullbody_bridge_maps_every_joint_and_actuator(
@@ -293,10 +315,10 @@ def test_fullbody_bridge_maps_every_joint_and_actuator(
 
 
 def test_fullbody_name_aliases_pair_identical_joints_and_muscles(
-    fullbody_models: tuple[mujoco.MjModel, mujoco.MjModel],
+    fingered_models: tuple[mujoco.MjModel, mujoco.MjModel],
 ) -> None:
     """Each ``(myo_sim, musclemimic_models)`` pair is the same joint or muscle."""
-    myo_sim_model, musclemimic_model = fullbody_models
+    myo_sim_model, musclemimic_model = fingered_models
     n_joints = n_muscles = 0
     for myo_sim_name, musclemimic_name in FULLBODY_NAME_ALIASES:
         src_joint = mujoco.mj_name2id(myo_sim_model, _JOINT, myo_sim_name)
@@ -329,7 +351,7 @@ def test_fullbody_name_aliases_pair_identical_joints_and_muscles(
                 rtol=1e-6,
             )
         n_muscles += 1
-    assert (n_joints, n_muscles) == (2, 32)
+    assert (n_joints, n_muscles) == (6, 63)
 
 
 def test_fullbody_bridge_from_full_myo_sim_body_needs_allow_partial(

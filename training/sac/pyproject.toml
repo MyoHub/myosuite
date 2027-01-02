@@ -7,7 +7,7 @@ name = "myosuite-sac"
 version = "0.1.0"
 description = "Canonical high-throughput distributional Soft Actor-Critic (SAC) trainer for MyoSuite"
 readme = "README.md"
-requires-python = ">=3.10"
+requires-python = ">=3.11"
 license = { file = "LICENSE" }
 # myosuite-training is not on PyPI yet: install training/common first (see README).
 # require_myosuite_apis() checks the MyoSuite APIs it needs before a run starts.

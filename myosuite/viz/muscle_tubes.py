@@ -23,6 +23,7 @@ import re
 
 import mujoco
 import numpy as np
+from myo_sim.physics.muscle_strength import peak_force
 
 CROSS_SECTION_STRESS = 1.6e6  # N/m^2
 BELLY_FRACTION = (0.4, 0.85)  # belly length as a fraction of the path
@@ -93,12 +94,7 @@ def muscle_shape(
     """
     act = muscle_actuators(model)
     gain = model.actuator_gainprm[act]
-    # A negative force means MuJoCo derives F_max as scale / acc0.
-    force = np.where(
-        gain[:, 2] > 0,
-        gain[:, 2],
-        gain[:, 3] / np.maximum(model.actuator_acc0[act], 1e-10),
-    )
+    force = peak_force(model)[act]
     lrange = model.actuator_lengthrange[act]
     l0 = (lrange[:, 1] - lrange[:, 0]) / np.maximum(gain[:, 1] - gain[:, 0], 1e-6)
     radius = np.sqrt(force / (np.pi * CROSS_SECTION_STRESS))

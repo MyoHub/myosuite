@@ -8,6 +8,7 @@
 from __future__ import annotations
 
 import importlib.util
+import warnings
 from pathlib import Path
 
 import numpy as np
@@ -866,10 +867,8 @@ def test_build_twice_leaves_seed_and_attached_specs_untouched():
     assert {"link", "child", "ball"} <= set(names)
 
 
-def test_try_myo_sim_compose_raises_compose_errors(
-    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
-):
-    """A failing compose is raised; only an unavailable builder falls back (logged)."""
+def test_try_myo_sim_compose_raises_compose_errors(monkeypatch: pytest.MonkeyPatch):
+    """The error of a builder is raised: no composed fragment has a static file."""
     import sys
     import types
 
@@ -887,9 +886,8 @@ def test_try_myo_sim_compose_raises_compose_errors(
 
     with pytest.raises(ValueError, match="bad compose"):
         model_builder._try_myo_sim_compose("hand")
-    with caplog.at_level("WARNING", logger=model_builder.__name__):
-        assert model_builder._try_myo_sim_compose("leg") is None
-    assert "falling back" in caplog.text
+    with pytest.raises(ModuleNotFoundError, match="myo_sim.build"):
+        model_builder._try_myo_sim_compose("leg")
     assert model_builder._try_myo_sim_compose("elbow") is None
 
 
@@ -1078,3 +1076,63 @@ def test_attached_fragments_accumulate_nuserdata() -> None:
     assert second.nuserdata == 154
     assert (seed.nuserdata, arm_r.nuserdata, arm_l.nuserdata) == (10, 72, 72)
     assert not any("nuserdata" in str(w.message) for w in caught)
+
+
+# The "Fragment names" table in the ModelBuilder documentation: (DoF, muscles).
+_DOCUMENTED_FRAGMENTS = {
+    "elbow": (1, 6),
+    "finger": (4, 5),
+    "hand": (23, 39),
+    "arm": (38, 63),
+    "leg": (28, 80),
+    "osl": (29, 54),
+    "torso": (18, 216),
+}
+
+
+@_REQUIRES_MYO_SIM
+@pytest.mark.parametrize("name", _DOCUMENTED_FRAGMENTS)
+def test_documented_fragment_builds(name: str) -> None:
+    import mujoco
+
+    from myosuite.core.model_builder import ModelBuilder
+
+    model, _ = ModelBuilder().attach_fragment(name).build()
+    muscles = int((model.actuator_dyntype == mujoco.mjtDyn.mjDYN_MUSCLE).sum())
+    assert (model.nv, muscles) == _DOCUMENTED_FRAGMENTS[name]
+
+
+@_REQUIRES_MYO_SIM
+@pytest.mark.parametrize("name", ["elbwo", "body", "myofullbody_simple"])
+def test_unknown_fragment_error_names_the_known_ones(name: str) -> None:
+    from myosuite.core.model_builder import ModelBuilder
+
+    with pytest.raises(FileNotFoundError) as info:
+        ModelBuilder().attach_fragment(name).build()
+    message = str(info.value)
+    assert repr(name) in message
+    known = message.split("known fragments: ")[1].split(". ")[0].split(", ")
+    assert {*_DOCUMENTED_FRAGMENTS, "legs"} <= set(known)
+    assert name not in known
+    assert "pip install" not in message
+
+
+@_REQUIRES_MYO_SIM
+@pytest.mark.parametrize(
+    "recipe", ["elbow_standard", "elbow_sarcopenia", "challenge_relocate"]
+)
+def test_recipe_builds_without_attach_conflict(recipe: str) -> None:
+    from myosuite.core.model_builder import ModelBuilder, get_recipe
+
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        get_recipe(recipe)(ModelBuilder()).build()
+    assert not [w for w in caught if "Attach conflict" in str(w.message)]
+
+
+@_REQUIRES_MYO_SIM
+def test_bimanual_arm_recipe_has_both_arms() -> None:
+    from myosuite.core.model_builder import build_from_recipe
+
+    model, _ = build_from_recipe("bimanual_arm")
+    assert (model.nv, model.nu) == (76, 126)

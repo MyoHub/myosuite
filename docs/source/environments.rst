@@ -106,6 +106,8 @@ The table gives the default CPU policy dimensions with this pin. The two numbers
 
 The leg tasks use a rigid torso. The two running tasks use the Open Source Leg prosthesis. For tracking a recorded walk or run, ``myoMimic-v0`` requires motion clips fitted to its default ``myofullbody`` model. A change of body can alter joint order, muscle dynamics and target sites. The registered tasks have no verified migration to ``myo-sim`` 1.0.
 
+The mjlab viewers and recorded videos of ``myoMimic-v0`` draw the reference body and the 17 tracked positions. ``env.unwrapped.cfg.commands["motion"].debug_vis = False`` turns them off.
+
 The walking observation changed after 3.1.0. The previous flat walking checkpoint falls with the corrected centre of mass velocity even though its input and output sizes still match. See :doc:`baselines` for checkpoint selection and :doc:`backend_parity` for the tests on each backend.
 
 GPU (mjlab) coverage

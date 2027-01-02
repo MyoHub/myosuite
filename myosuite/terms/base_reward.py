@@ -497,20 +497,23 @@ def walk_env_reward(
 
     This implementation assumes that ``task_state`` and the accessor together
     expose enough information to reconstruct the key WalkEnvV0 components:
-    - COM velocity in the sagittal plane,
-    - termination signal based on height and torso rotation,
+    - horizontal COM velocity,
+    - termination signal based on height and root rotation,
     - cyclic hip trajectory tracking,
     - hip adduction/rotation regularisation.
 
     Args:
         accessor: Environment state accessor (CPU, MJX, or mjlab).
         task_state: Task configuration/state dictionary. Expected to contain:
-            - ``"qpos"``: joint positions (same layout as WalkEnvV0.qpos),
+            - ``"qpos"``: joint positions (same layout as in ``LegWalkEnvV0``),
+            - ``"phase_var"``: phase of the hip clock in [0, 1), 0 if absent,
             - ``"height"``: COM height scalar (if ``com_height_index`` is None),
             - ``"com_vel"``: COM velocity vector (if ``com_vel_indices`` is None).
-        hip_indices: Tuple of 4 indices into ``qpos`` corresponding to
+        hip_flex_indices: Indices into ``qpos`` of
+            (hip_flexion_l, hip_flexion_r).
+        hip_angle_indices: Indices into ``qpos`` of
             (hip_adduction_l, hip_adduction_r, hip_rotation_l, hip_rotation_r).
-        target_rot: Target torso quaternion (shape (4,)).
+        target_rot: Target root quaternion, compared with ``qpos[3:7]`` (shape (4,)).
         target_vel: Tuple (target_x_vel, target_y_vel) in m/s.
         min_height: Minimum COM height before termination.
         max_rot: Maximum ``|(R @ e_x)[0]|`` before termination.
@@ -529,7 +532,7 @@ def walk_env_reward(
             - ``ref_rot``
             - ``joint_angle_rew``
             - ``act_mag`` (norm of the activations over their number)
-            - ``dense`` (weighted sum using WalkEnvV0.DEFAULT_RWD_KEYS_AND_WEIGHTS)
+            - ``dense`` (sum with the weights of ``LegWalkEnvV0``)
     """
     xp = accessor.array_module()
 

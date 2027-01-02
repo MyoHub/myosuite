@@ -77,12 +77,13 @@ class _FakeAccessor:
 
 
 class _FakeAccessorWithModel(_FakeAccessor):
-    """Accessor that also exposes a mock MjModel (for sarcopenia tests)."""
+    """Accessor that also exposes a compiled model with two muscles."""
 
-    def __init__(self, n_act: int = 4, n_actuators: int = 4) -> None:
-        super().__init__(n_act)
-        self.model = MagicMock()
-        self.model.actuator_gainprm = np.ones((n_actuators, 10))
+    def __init__(self) -> None:
+        import mujoco
+
+        super().__init__(n_act=2)
+        self.model = mujoco.MjModel.from_xml_string(TestApplySarcopenia._XML)
 
 
 def _active_muscle_force(model: Any) -> np.ndarray:
@@ -118,21 +119,32 @@ class TestApplySarcopenia:
         </mujoco>
         """
 
-    def test_apply_sarcopenia_to_model_scales_gainprm(self) -> None:
-        from myosuite.core.muscle_conditions import apply_sarcopenia_to_model
-
-        model = MagicMock()
-        model.actuator_gainprm = np.ones((5, 10))
-        apply_sarcopenia_to_model(model, force_scale=0.5)
-        assert np.all(model.actuator_gainprm[:, 2] == pytest.approx(0.5))
-
     def test_apply_sarcopenia_to_model_default_scale(self) -> None:
+        import mujoco
+
         from myosuite.core.muscle_conditions import apply_sarcopenia_to_model
 
-        model = MagicMock()
-        model.actuator_gainprm = np.full((3, 10), 2.0)
+        model = mujoco.MjModel.from_xml_string(self._XML)
         apply_sarcopenia_to_model(model)
-        assert np.all(model.actuator_gainprm[:, 2] == pytest.approx(1.0))
+        assert model.actuator("explicit").gainprm[2] == pytest.approx(40.0)
+
+    @pytest.mark.parametrize("force_scale", [0.0, -0.5, float("nan")])
+    def test_apply_sarcopenia_refuses_invalid_factors(self, force_scale: float) -> None:
+        """MuJoCo reads a negative peak force as automatic, so it cannot be a scaled one."""
+        import mujoco
+
+        from myosuite.core.muscle_conditions import (
+            apply_sarcopenia_to_model,
+            apply_sarcopenia_to_spec,
+        )
+
+        model = mujoco.MjModel.from_xml_string(self._XML)
+        before = model.actuator_gainprm.copy()
+        with pytest.raises(ValueError, match="positive and finite"):
+            apply_sarcopenia_to_model(model, force_scale)
+        with pytest.raises(ValueError, match="positive and finite"):
+            apply_sarcopenia_to_spec(mujoco.MjSpec.from_string(self._XML), force_scale)
+        np.testing.assert_array_equal(model.actuator_gainprm, before)
 
     def test_apply_sarcopenia_to_spec_matches_model(self) -> None:
         """Spec-level sarcopenia compiles to the same peak forces as the CPU path."""
@@ -184,10 +196,10 @@ class TestApplySarcopeniaEventTerm:
     def test_apply_sarcopenia_scales_model(self) -> None:
         from myosuite.terms.base_event import apply_sarcopenia
 
-        acc = _FakeAccessorWithModel(n_actuators=4)
+        acc = _FakeAccessorWithModel()
         state: dict = {}
         apply_sarcopenia(acc, state, force_scale=0.5)
-        assert np.all(acc.model.actuator_gainprm[:, 2] == pytest.approx(0.5))
+        assert acc.model.actuator("explicit").gainprm[2] == pytest.approx(40.0)
 
     def test_apply_sarcopenia_no_model_attr_is_noop(self) -> None:
         from myosuite.terms.base_event import apply_sarcopenia

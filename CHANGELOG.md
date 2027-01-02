@@ -18,6 +18,8 @@ All notable changes to this project are documented in this file.
 
 ### Changed
 
+* **Python 3.11 is the oldest supported version.** Python 3.10 has reached its end of life, and the fixed releases of
+  Pillow and filelock do not support it. MyoSuite now requires `Pillow>=13.0.0` and `filelock>=4.3.0`.
 * **`make_env` rejects options that the env does not have.** `make_env("myoLegWalk-v0", scale=0.9)` built the nominal body
   without a message, because the option is called `scales`. Such a call now raises `TypeError` on the CPU and mjlab
   backends and lists the options of the env. An env class of your own has to declare its options in `__init__`; an option
