@@ -18,7 +18,11 @@ import gymnasium as gym
 from gymnasium.utils import EzPickle
 
 from myosuite.core.model_builder import ModelBuilder
-from myosuite.envs.gymnasium_env import CpuEnvAccessor, MyoGymnasiumEnv
+from myosuite.envs.gymnasium_env import (
+    CpuEnvAccessor,
+    MyoGymnasiumEnv,
+    check_reset_type,
+)
 from myosuite.envs.heightfields import ChaseTagField
 from myosuite.envs.myo.tasks.challenge.challenge_common import MuscleActionMixin
 from myosuite.envs.myo.tasks.mimic.chasetag_obs import chasetag_obs_blocks
@@ -477,6 +481,7 @@ class ChaseTagEnv(MuscleActionMixin, MyoGymnasiumEnv, EzPickle):
         self._muscle_act_ind = self.model.actuator_dyntype == mujoco.mjtDyn.mjDYN_MUSCLE
 
         # ── Task config ─────────────────────────────────────────────────────
+        check_reset_type(reset_type, ("none", "init", "random"), type(self).__name__)
         self.reset_type = reset_type
         self.task_choice = task_choice
         self.terrain = terrain

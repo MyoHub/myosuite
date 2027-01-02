@@ -125,6 +125,26 @@ def check_obs_keys(
         )
 
 
+def check_reset_type(
+    reset_type: str | None, allowed: Collection[str | None], owner: str
+) -> None:
+    """Raise ``ValueError`` if ``owner`` has no reset of this type.
+
+    Args:
+        reset_type: Requested reset type.
+        allowed: Reset types of the env.
+        owner: Name used in the error message (env class).
+
+    Raises:
+        ValueError: Naming the value and the allowed ones.
+    """
+    if reset_type not in allowed:
+        raise ValueError(
+            f"{owner}: unknown reset_type {reset_type!r}; "
+            f"allowed: {', '.join(map(repr, allowed))}"
+        )
+
+
 class CpuEnvAccessor:
     """EnvAccessor implementation for the CPU (MuJoCo CPU) backend.
 

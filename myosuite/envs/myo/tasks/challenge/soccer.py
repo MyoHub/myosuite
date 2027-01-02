@@ -16,7 +16,11 @@ import gymnasium as gym
 from gymnasium.utils import EzPickle
 
 from myosuite.core.model_builder import ModelBuilder
-from myosuite.envs.gymnasium_env import CpuEnvAccessor, MyoGymnasiumEnv
+from myosuite.envs.gymnasium_env import (
+    CpuEnvAccessor,
+    MyoGymnasiumEnv,
+    check_reset_type,
+)
 from myosuite.envs.myo.assets._resolve import warn_torso_pip_calibration_divergence
 from myosuite.envs.myo.tasks.challenge.challenge_common import (
     MuscleActionMixin,
@@ -342,6 +346,7 @@ class SoccerEnv(MuscleActionMixin, MyoGymnasiumEnv, EzPickle):
         self._muscle_act_ind = self.model.actuator_dyntype == mujoco.mjtDyn.mjDYN_MUSCLE
 
         # ── Task config ─────────────────────────────────────────────────────
+        check_reset_type(reset_type, ("none", "init", "random"), type(self).__name__)
         self.reset_type = reset_type
         self.min_agent_spawn_distance = min_agent_spawn_distance
         self.rnd_pos_noise = rnd_pos_noise

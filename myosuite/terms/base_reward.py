@@ -60,6 +60,13 @@ def _maybe_item(value: Any) -> Any:
     return value
 
 
+def _act_mag(accessor: Any, like: Any) -> Any:
+    """Norm of the activations over their number; zeros shaped as *like* without muscles."""
+    act = accessor.muscle_act()
+    na = act.shape[-1]
+    return accessor.array_module().linalg.norm(act, axis=-1) / na if na else 0.0 * like
+
+
 def pose_reward(
     accessor: EnvAccessor,
     task_state: dict[str, Any],
@@ -170,9 +177,7 @@ def multi_site_reach_reward(
     tip = accessor.site_xpos(task_state["tip_site_ids"])
     tip = tip.reshape(*tip.shape[:-2], 3 * n_sites)
     dist = xp.linalg.norm(task_state["target_pos"] - tip, axis=-1)
-    act = accessor.muscle_act()
-    na = act.shape[-1]
-    act_mag = xp.linalg.norm(act, axis=-1) / na if na else 0.0 * dist
+    act_mag = _act_mag(accessor, dist)
     near = n_sites * 0.0125
     far = xp.where(
         _xp_asarray(
@@ -220,9 +225,7 @@ def leg_reach_reward(
     tip = tip.reshape(*tip.shape[:-2], 3 * n_sites)
     dist = xp.linalg.norm(task_state["target_pos"] - tip, axis=-1)
     vel_dist = xp.linalg.norm(accessor.joint_vel() * accessor.dt(), axis=-1)
-    act = accessor.muscle_act()
-    na = act.shape[-1]
-    act_mag = xp.linalg.norm(act, axis=-1) / na if na else 0.0 * dist
+    act_mag = _act_mag(accessor, dist)
     near = n_sites * 0.05
     far = xp.where(
         _xp_asarray(
@@ -528,6 +531,7 @@ def walk_env_reward(
             - ``cyclic_hip``
             - ``ref_rot``
             - ``joint_angle_rew``
+            - ``act_mag`` (norm of the activations over their number)
             - ``dense`` (sum with the weights of ``LegWalkEnvV0``)
     """
     xp = accessor.array_module()
@@ -581,6 +585,8 @@ def walk_env_reward(
     )
     joint_angle_rew = xp.exp(-_WALK_JOINT_ANGLE_SCALE * hip_angle_mag)
 
+    act_mag = _act_mag(accessor, vel_reward)
+
     done_flag = 1.0 * done
     dense = (
         _WALK_W_VEL * vel_reward
@@ -596,5 +602,6 @@ def walk_env_reward(
         "cyclic_hip": cyclic_hip,
         "ref_rot": ref_rot,
         "joint_angle_rew": joint_angle_rew,
+        "act_mag": act_mag,
         "dense": dense,
     }
