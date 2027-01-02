@@ -4,6 +4,14 @@ All notable changes to this project are documented in this file.
 
 ## [3.3.0] - Unreleased
 
+### Breaking changes
+
+* **Policies of the directional walks.** The walks lose a second ground (see *Fixed*). The default policies of 3.2 no
+  longer succeed: `model_681.pt` (`myoLegDirectionalBackward-v0`) falls on the CPU and on mjlab, and `model_555.pt`
+  (`myoLegDirectionalForward-v0`) misses the success rule on mjlab with mean actions. `load_policy` refuses
+  `model_555.pt` and `model_4087.pt` (`myoLegDirectionalRandom-v0`), because their manifests record the old scene.
+  Evaluate your policies for the three ids again (`docs/baseline_checkpoints.md`).
+
 ### Added
 
 * **Offsets for OpenSim motions.** `opensim_motion_to_qpos` has a new option `offsets`, which adds a constant to a
@@ -48,6 +56,12 @@ All notable changes to this project are documented in this file.
   file, because it describes the replaced policy ([#1169]).
 
 ### Fixed
+
+* **The directional walks have one ground.** `myoLegDirectionalForward-v0`, `myoLegDirectionalBackward-v0` and
+  `myoLegDirectionalRandom-v0` had a height field 5 mm below the floor, and both collided with the feet. With sampled
+  actions on the CPU, the height field carried 24 % of the ground force of the published forward policy. The three ids
+  and their mjlab twins now load `myolegs_with_torso_plane.xml`, which has only the floor. Observations, actions and
+  rewards are defined as before. The feet sink in deeper (median 3.7 mm, 3.0 mm before).
 
 * **A second motion clip replaces the first one on mjlab again.** In 3.2.0, a second call of
   `bootstrap_myosuite_mjlab_registry(clip_path=...)` in the same process raised `Task 'myoMimicFullbody-v0' is already

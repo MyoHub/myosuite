@@ -7,8 +7,8 @@
 pip myo_sim's ``myolegs_chain`` pelvis is OpenSim-framed
 (``euler="1.57 -1.57 0"``, Y-up / X-anterior) while the legacy rigid torso
 is a Z-up sibling under ``root``. Without a compensating yaw the character
-is twisted 90° at the waist — visible on ``myoLegDirectional*-v0`` and
-``myoLegWalk-v0``, which share ``myolegs_with_torso.xml``.
+is twisted 90° at the waist. This was visible on ``myoLegDirectional*-v0``
+(``myolegs_with_torso_plane.xml``) and ``myoLegWalk-v0`` (``myolegs_with_torso.xml``).
 """
 
 from __future__ import annotations
@@ -104,15 +104,11 @@ def test_soccer_torso_faces_same_way_as_legs() -> None:
         env.close()
 
 
-def test_plane_host_used_by_mjlab_is_also_aligned() -> None:
-    """mjlab directional/walk loads ``myolegs_with_torso_plane.xml``."""
-    from myosuite.envs.myo.assets._resolve import resolve_leg_xml
-    from myosuite.utils.asset_path_resolver import resolve_model_xml_path
-
-    xml = resolve_model_xml_path(resolve_leg_xml("myolegs_with_torso_plane.xml"))
-    model = mujoco.MjModel.from_xml_path(str(xml))
-    data = mujoco.MjData(model)
-    mujoco.mj_resetDataKeyframe(model, data, 0)
-    mujoco.mj_forward(model, data)
-    _assert_torso_faces_pelvis(model, data)
-    assert model.nq == 35
+@pytest.mark.parametrize("env_id", _DIRECTIONAL_IDS)
+def test_directional_walks_have_no_height_field(env_id: str) -> None:
+    """A height field just below the floor would carry part of the load of the feet."""
+    env = make_env(env_id)
+    try:
+        assert env.unwrapped.model.nhfield == 0
+    finally:
+        env.close()

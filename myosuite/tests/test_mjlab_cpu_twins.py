@@ -141,8 +141,8 @@ _HFIELD_OBS_TERM_ATOL: dict[str, float] = {
 }
 _HFIELD_REW_ATOL = 1.25
 # Directional legs: one tolerance per actor obs term. Worst gaps over 500 synced random
-# steps (20 action seeds): joint_pos 1.9e-3, joint_vel (qvel * ctrl dt, |obs| <= 0.08)
-# 3.0e-3 and root_planar_vel 2.1e-3 from the falling start pose's contacts (float32 Warp
+# steps (20 action seeds): joint_pos 5.4e-5, joint_vel (qvel * ctrl dt, |obs| <= 0.08)
+# 2.7e-4 and root_planar_vel 2.1e-3 from the falling start pose's contacts (float32 Warp
 # vs float64 MuJoCo); muscle_act 1.2e-7; heading_cmd 0 (synced). A 2x joint_vel scale
 # error, as between c6c0bb0 and cd7ab9e, fails joint_vel.
 _DIRECTIONAL_OBS_TERM_ATOL: dict[str, float] = {
