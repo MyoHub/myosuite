@@ -24,3 +24,13 @@ def test_runtrack_instance_isolation_of_actuator_params() -> None:
     finally:
         env1.close()
         env2.close()
+
+
+def test_only_the_option_real_length_warns(recwarn: pytest.WarningsRecorder) -> None:
+    def messages() -> list[str]:
+        return [str(w.message) for w in recwarn if "real_length" in str(w.message)]
+
+    make_env("myoChallengeOslRunFixed-v0").close()
+    assert not messages()
+    make_env("myoChallengeOslRunFixed-v0", real_length=120.0).close()
+    assert len(messages()) == 1

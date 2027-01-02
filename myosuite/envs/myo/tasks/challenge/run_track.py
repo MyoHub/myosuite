@@ -9,6 +9,7 @@ from __future__ import annotations
 import collections
 import copy
 import csv
+import warnings
 
 from enum import Enum
 from typing import Any
@@ -59,8 +60,9 @@ class RunTrackEnv(MuscleActionMixin, MyoGymnasiumEnv, EzPickle):
         hills_difficulties: Interleaved (difficulty, weight) pairs for hills.
         rough_difficulties: Interleaved (difficulty, weight) pairs for rough.
         stairs_difficulties: Interleaved (difficulty, weight) pairs for stairs.
-        real_width: Physical width of the track (m).
-        real_length: Physical length of the track (m).
+        real_width: Largest distance from the centre line (m). The episode ends
+            beyond it.
+        real_length: Deprecated, has no effect. The model sets the length.
         end_pos: Y-coordinate for win condition.
         start_pos: Y-coordinate for initial placement.
         init_pose_path: Optional CSV of gait-cycle initialisation data.
@@ -189,7 +191,7 @@ class RunTrackEnv(MuscleActionMixin, MyoGymnasiumEnv, EzPickle):
         rough_difficulties: tuple = (0, 0),
         stairs_difficulties: tuple = (0, 0),
         real_width: float = 1.0,
-        real_length: float = 120.0,
+        real_length: float | None = None,
         end_pos: float = -15.0,
         start_pos: float = 14.0,
         init_pose_path: str | None = None,
@@ -197,6 +199,13 @@ class RunTrackEnv(MuscleActionMixin, MyoGymnasiumEnv, EzPickle):
         max_episode_steps: int = 36000,
         **kwargs: Any,
     ) -> None:
+        if real_length is not None:
+            warnings.warn(
+                "real_length has no effect, because the model sets the length of the "
+                "track. The argument will be removed in 3.4.0.",
+                DeprecationWarning,
+                stacklevel=2,
+            )
         MyoGymnasiumEnv.__init__(
             self, frame_skip=frame_skip, render_mode=kwargs.get("render_mode")
         )
@@ -215,7 +224,6 @@ class RunTrackEnv(MuscleActionMixin, MyoGymnasiumEnv, EzPickle):
             rough_difficulties=rough_difficulties,
             stairs_difficulties=stairs_difficulties,
             real_width=real_width,
-            real_length=real_length,
             end_pos=end_pos,
             start_pos=start_pos,
             init_pose_path=init_pose_path,
@@ -239,7 +247,6 @@ class RunTrackEnv(MuscleActionMixin, MyoGymnasiumEnv, EzPickle):
         self.end_pos = end_pos
         self.start_pos = start_pos
         self.real_width = real_width
-        self.real_length = real_length
         self.osl_param_set = osl_param_set
         self.maxTime = self.dt * max_episode_steps
         self.terrain_type = TrackTypes.FLAT.value
@@ -293,8 +300,6 @@ class RunTrackEnv(MuscleActionMixin, MyoGymnasiumEnv, EzPickle):
             rough_difficulties=rough_difficulties,
             hills_difficulties=hills_difficulties,
             stairs_difficulties=stairs_difficulties,
-            real_length=real_length,
-            real_width=real_width,
             reset_type=terrain,
             view_distance=5,
         )

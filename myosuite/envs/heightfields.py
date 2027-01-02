@@ -82,21 +82,14 @@ class HeightField:
     Generic heightfield class that supports heightmap observation generations and other support functions.
     """
 
-    def __init__(
-        self, mj_model, mj_data, rng, view_distance=2, real_length=5, real_width=1
-    ):
+    def __init__(self, mj_model, mj_data, rng, view_distance=2):
         """
-        Assume square quad.
         :mj_model: mujoco model object.
         :mj_data: mujoco data object.
         :rng: np_random
-        :real_length: side length of quad in real-world [m]
-        :patches_per_side: how many different patches we want, relative to one side length
-                           total patch number will be patches_per_side^2
+        :view_distance: factor on the spacing of the height map's points
         """
         assert isinstance(view_distance, int)
-        self.real_length = real_length
-        self.real_width = real_width
         self.mj_model = mj_model
         self.mj_data = mj_data
         self.mj_renderer = MJRenderer(mj_model, mj_data)
@@ -115,24 +108,20 @@ class HeightField:
         self._measure_height()
         return self.heightmap_window[:].flatten().copy()
 
-    def cart2map(self, points_1: list, points_2: list):
+    def cart2map(self, y: np.ndarray, x: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
         """
-        Transform cartesian position [m * m] to rounded map position [nrow * ncol]
-        If only points_1 is given: Expects cartesian positions in [x, y] format.
-        If also points_2 is given: Expects points_1 = [x1, x2, ...] points_2 = [y1, y2, ...]
+        Row and column of the grid points nearest to world positions.
+
+        Positions beyond an edge get the grid point on this edge.
         """
-        delta_map_x = self.real_length / self.nrow
-        delta_map_y = self.real_width / self.ncol
-        offset_x = self.hfield.data.shape[0] / 2
-        offset_y = self.hfield.data.shape[1] / 2
-        # x, y needs to be switched to match hfield.
-        ret1 = np.array(points_1[:] / delta_map_x + offset_x, dtype=np.int16)
-        ret2 = np.array(points_2[:] / delta_map_y + offset_y, dtype=np.int16)
-        # avoid out-of-bounds by clipping indices to map boundaries
-        # -2 because we go one further and shape is 1 longer than map index
-        ret1 = np.clip(ret1, 0, self.hfield.data.shape[0] - 2)
-        ret2 = np.clip(ret2, 0, self.hfield.data.shape[1] - 2)
-        return ret1, ret2
+        half_x, half_y = self.hfield.size[:2]
+        # MuJoCo puts the first and the last grid point on the edges.
+        row = np.rint((y / half_y + 1) / 2 * (self.nrow - 1))
+        col = np.rint((x / half_x + 1) / 2 * (self.ncol - 1))
+        return (
+            np.clip(row, 0, self.nrow - 1).astype(np.int16),
+            np.clip(col, 0, self.ncol - 1).astype(np.int16),
+        )
 
     def _init_height_points(self):
         """Compute grid points at which height measurements are sampled (in base frame)
@@ -203,14 +192,10 @@ class ChaseTagField(HeightField):
         relief_range,
         *args,
         patches_per_side=3,
-        real_length=12,
-        real_width=12,
         **kwargs,
     ):
         assert isinstance(patches_per_side, int)
-        super().__init__(
-            *args, real_length=real_length, real_width=real_width, **kwargs
-        )
+        super().__init__(*args, **kwargs)
         self.hills_range = hills_range
         self.rough_range = rough_range
         self.relief_range = relief_range
@@ -225,8 +210,9 @@ class ChaseTagField(HeightField):
         # convert position to map position (cart2map expects y, x like _compute_heightmap_obs)
         pos = self.cart2map(qpos[1].reshape(1, -1), qpos[0].reshape(1, -1))
         # get patch that belongs to the position
-        i = pos[0].squeeze() // self.patch_size
-        j = pos[1].squeeze() // self.patch_size
+        last = self.patches_per_side - 1  # the last row and column have no own patch
+        i = min(pos[0].squeeze() // self.patch_size, last)
+        j = min(pos[1].squeeze() // self.patch_size, last)
         self._fill_patch(i, j, terrain_type=TerrainTypes.FLAT)
 
     def _compute_patch_data(self, terrain_type):
@@ -339,8 +325,6 @@ class TrackField(HeightField):
         hills_difficulties,
         stairs_difficulties,
         reset_type: str = "random",
-        real_length: int = 20,
-        real_width: int = 2,
         *args,
         **kwargs,
     ):
@@ -349,9 +333,7 @@ class TrackField(HeightField):
         self.hills_difficulties = hills_difficulties[::-1]
         self.stairs_difficulties = stairs_difficulties[::-1]
         self.reset_type = reset_type
-        super().__init__(
-            *args, real_length=real_length, real_width=real_width, **kwargs
-        )
+        super().__init__(*args, **kwargs)
 
     def sample(self, rng=None):
         """

@@ -107,8 +107,8 @@ def test_heightmap_matches_full_euler_reference(
     assert np.ptp(field.hfield.data) > 0
     rng = np.random.default_rng(0)
     qpos = field.mj_data.qpos
-    # world y runs along the map rows (real_length), x along the columns.
-    half_extent = 0.6 * np.array([field.real_width, field.real_length])
+    # world y runs along the map rows, x along the columns.
+    half_extent = 1.2 * field.hfield.size[:2]
     varied = 0
     for i in range(300):
         qpos[:2] = rng.uniform(-half_extent, half_extent)
@@ -122,6 +122,46 @@ def test_heightmap_matches_full_euler_reference(
         assert heightmap.tobytes() == reference.tobytes()
         varied += np.ptp(heightmap) > 0
     assert varied > 30
+
+
+@pytest.mark.parametrize("make_field", [_create_chasetagfield, _create_trackfield])
+def test_cart2map_finds_the_nearest_grid_point(
+    make_field: Callable[[int], HeightField],
+) -> None:
+    """On a ramp, its height is that of MuJoCo's ray cast to half a grid spacing."""
+    field = make_field(0)
+    model, data = field.mj_model, field.mj_data
+    mujoco.mj_forward(model, data)
+    terrain = model.geom("terrain").id
+    down = np.array([0.0, 0.0, -1.0])
+    points = np.random.default_rng(0).uniform(-1, 1, (200, 2)) * field.hfield.size[:2]
+    along_x = np.linspace(0, 1, field.ncol)[None]
+    along_y = np.linspace(0, 1, field.nrow)[:, None]
+    for ramp in (along_x, along_y):
+        field.hfield.data[:] = ramp
+        found = field.hfield.data[field.cart2map(points[:, 1], points[:, 0])]
+        ray = [
+            mujoco.mj_rayHfield(model, data, terrain, np.array([x, y, 2.0]), down, None)
+            for x, y in points
+        ]
+        height = 2.0 - np.array(ray) - data.geom_xpos[terrain, 2]
+        height /= field.hfield.size[2]  # the data are in units of this size
+        np.testing.assert_allclose(found, height, atol=0.5 / (ramp.size - 1) + 1e-6)
+
+
+@pytest.mark.parametrize(
+    ("position", "patch"), [(-6.0, 0), (-2.07, 0), (-2.05, 1), (1.93, 1), (6.0, 2)]
+)
+def test_flatten_agent_patch_holds_the_nearest_grid_point(
+    position: float, patch: int
+) -> None:
+    field = _create_chasetagfield(0)
+    field.hfield.data[:] = 1.0
+    field.flatten_agent_patch(np.full(2, position))
+    flat = slice(patch * field.patch_size, (patch + 1) * field.patch_size)
+    expected = np.ones_like(field.hfield.data)
+    expected[flat, flat] = 0.0
+    np.testing.assert_array_equal(field.hfield.data, expected)
 
 
 def test_quat2yaw_matches_quat2euler() -> None:
