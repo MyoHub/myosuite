@@ -48,6 +48,15 @@ All notable changes to this project are documented in this file.
   `bootstrap_myosuite_mjlab_registry(clip_path=...)` in the same process raised `Task 'myoMimicFullbody-v0' is already
   registered`, and the envs kept the first clip. This worked in 3.1.0. With 3.2.0, start a new process for each clip
   ([#1136]).
+* **The height map of the run track and of ChaseTag phase 2 shows the terrain around the agent.** `obs_dict["hfield"]`
+  read other grid points. On the run track they were about twice as far from the centre line, because the lookup assumed
+  a field of 1 m width and the field is 2 m wide. In both tasks they were up to one grid spacing away. The height map
+  now holds the nearest grid points. It is not part of the default observation. If you trained a policy with `hfield` in
+  `obs_keys`, train it again. The same lookup finds the terrain patch that a reset of ChaseTag phase 2 flattens under
+  the agent. In about 0.8 % of the resets the agent starts on the border of two patches, and the other one of the two is
+  flattened now. `HeightField`, `ChaseTagField` and `TrackField` take the field size from the model and no longer accept
+  `real_length` and `real_width`. The option `real_length` of the run track envs has no effect any more and will be
+  removed in 3.4.0 ([#1214](https://github.com/MyoHub/myosuite/issues/1214)).
 * **`myoMimic-v0` no longer reports a success rate of 0 % for every policy.** The CPU env has no success criterion for a
   step, but it set `solved = False` on every step. `info` has no `solved` entry now, so read it with
   `info.get("solved")`. For such an env, `score_policy` gives `None` for both success rates, `env.evaluate_success`
