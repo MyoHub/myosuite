@@ -198,6 +198,10 @@ you deploy, so ``--stop-on-success`` also requires the deterministic success rat
 exceed the threshold (measured on the first two episodes of each of 256 separate envs,
 so envs that fail early do not count more often than the others).
 
+Every mjlab env also logs ``Episode_Metrics/muscle_saturation``. It is the share of muscle commands with an
+excitation within 0.05 of 0 or 1, or with a clamped action, averaged over muscles and steps.
+:doc:`quickstart_biomechanics` shows the same measure for a recorded CPU rollout.
+
 
 Evaluating a policy
 ^^^^^^^^^^^^^^^^^^^^
