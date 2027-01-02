@@ -128,25 +128,28 @@ def pytest_collection_modifyitems(config: pytest.Config, items: list[Any]) -> No
             item.add_marker(skip)
 
 
+def _needs_env_cleanup(item: pytest.Item) -> bool:
+    """Select mjlab tests and CPU tests parametrized over the environment registry."""
+    case = getattr(item, "callspec", None)
+    return item.get_closest_marker("mjlab") is not None or (
+        case is not None and "env_id" in case.params
+    )
+
+
 @pytest.hookimpl(trylast=True)
 def pytest_runtest_teardown(item: pytest.Item, nextitem: pytest.Item | None) -> None:
-    """Free the closed envs of an mjlab test before the next test.
+    """Release closed environments before the next case builds a model.
 
-    mjlab's managers and terms keep a reference to their env, so a closed env sits
-    in a reference cycle that only a full collection frees, and its native and numpy
-    buffers don't trigger one.
+    CPU and mjlab environments can retain MuJoCo buffers in reference cycles.
+    Their native allocations do not trigger Python's cyclic collector.
     """
     _ = nextitem  # hook name and signature are part of the pytest API contract
-    if item.get_closest_marker("mjlab") is not None:
+    if _needs_env_cleanup(item):
         gc.collect()
 
 
 def pytest_collection_finish(session: pytest.Session) -> None:
-    """Freeze the objects alive after collection when mjlab tests run.
-
-    The collection after each mjlab test then skips them (torch, mjlab and the
-    collected items), which keeps it cheap.
-    """
-    if any(item.get_closest_marker("mjlab") is not None for item in session.items):
+    """Keep per-case collection cheap by freezing imports and collected tests."""
+    if any(_needs_env_cleanup(item) for item in session.items):
         gc.collect()
         gc.freeze()

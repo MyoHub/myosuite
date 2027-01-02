@@ -45,13 +45,14 @@ transitions with the same code. The env observes MuJoCo's state, the method its 
 ## Install
 
 ```bash
-pip install "myosuite[mjlab]"   # or: pip install -e ".[mjlab]" from a MyoSuite checkout
-pip install "git+https://github.com/MyoHub/myosuite.git@v3.1.0#subdirectory=training/supermimic"
+pip install "myosuite[mjlab]==3.2.0"   # or: pip install -e ".[mjlab]" from a MyoSuite checkout
+pip install "git+https://github.com/MyoHub/myosuite.git@v3.2.0#subdirectory=training/supermimic"
 # or, from a checkout: pip install -e training/supermimic
 ```
 
-The project needs the `myosuite` it was written against (`myoMimic-v0` and its pure terms); install both from the
-same branch. Use a separate virtual environment if another training project needs other torch / mjlab versions.
+The project needs MyoSuite 3.2 or newer. Install both from the same release or from the same checkout, because the
+project calls the pure terms of `myoMimic-v0`. Use a separate virtual environment if another training project needs
+other torch / mjlab versions.
 
 The task reads the AMASS KIT motions retargeted onto the task model from a local cache, which
 `scripts/mimic/retarget_amass.py` (in MyoSuite) fills from an AMASS download; `MYOSUITE_KIT_ROOT` points at another

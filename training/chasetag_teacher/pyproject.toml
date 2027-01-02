@@ -7,10 +7,10 @@ name = "chasetag-teacher"
 version = "0.1.0"
 description = "A ChaseTag FBVs player from a myoSuperMimic tracker, distilled into a 546 -> 354 student (DAgger)"
 readme = "README.md"
-requires-python = ">=3.10,<3.14"
+requires-python = ">=3.11,<3.14"
 license = "Apache-2.0"
 # Plays MyoSuite's myoChallengeChaseTagFBVs-v0 and reuses the myoSuperMimic tracker (training/supermimic);
-# install MyoSuite and myosuite-supermimic from the same checkout or branch first.
+# myosuite-supermimic is not on PyPI: with pip, install training/supermimic first (see README).
 dependencies = [
     "myosuite[mjlab]>=3.2",
     "myosuite-supermimic",
@@ -25,3 +25,7 @@ test = ["pytest"]
 
 [tool.setuptools.packages.find]
 include = ["chasetag_teacher*"]
+
+# uv resolves the tracker package from this checkout; pip uses the installed one.
+[tool.uv.sources]
+myosuite-supermimic = { path = "../supermimic", editable = true }

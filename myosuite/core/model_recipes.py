@@ -46,8 +46,8 @@ Arm recipes
 +==================+================================+==================================+
 | full_arm         | right arm (shoulder+elbow+hand)| pre-PR-#73 body names            |
 +------------------+--------------------------------+----------------------------------+
-| bimanual_arm     | left + right (77 DOF,          | myo_sim PR #73 merged into       |
-|                  | 126 muscles)                   | the submodule                    |
+| bimanual_arm     | left + right (76 DOF,          | myo_sim ``myoarms``              |
+|                  | 126 muscles)                   |                                  |
 +------------------+--------------------------------+----------------------------------+
 """
 
@@ -234,20 +234,14 @@ def _arm_reach(b: ModelBuilder) -> ModelBuilder:
 
 @model_recipe("bimanual_arm")
 def _bimanual_arm(b: ModelBuilder) -> ModelBuilder:
-    """Bimanual arm model (left + right combined).
+    """Bimanual arm model: myo_sim's ``myoarms`` (76 DOF, 126 muscles).
 
-    Requires the ``arms`` fragment introduced in **myo_sim PR #73**
-    (``arm/myoarms.xml``: 77 DOF, 126 muscles).  The model will be available
-    once the myo_sim submodule is updated to include PR #73.
-
-    Right-arm body names carry an ``_r`` suffix (e.g. ``chest_r``);
-    left-arm body names carry a ``_left`` suffix.
-
-    Raises:
-        FileNotFoundError: If the ``arm/myoarms.xml`` fragment is not yet
-                           present in the myo_sim submodule.
+    Both arms on a passive torso. Body names of the arms end in ``_r`` and
+    ``_l``.
     """
-    return b.attach_fragment("arms")
+    import myo_sim  # type: ignore[import-untyped]
+
+    return ModelBuilder.from_spec(myo_sim.load_spec("myoarms"))
 
 
 def _myohand_r_path() -> Path | None:
@@ -765,8 +759,8 @@ def _hand_sar(b: ModelBuilder) -> ModelBuilder:
 
 @model_recipe("walk_standard")
 def _walk_standard(b: ModelBuilder) -> ModelBuilder:
-    """Leg + OSL model for walking tasks."""
-    return b.attach_fragment("leg").attach_fragment("osl")
+    """Leg + OSL model for walking tasks: ``osl`` holds both legs already."""
+    return b.attach_fragment("osl")
 
 
 # ---------------------------------------------------------------------------

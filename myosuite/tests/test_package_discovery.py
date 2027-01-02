@@ -7,15 +7,11 @@
 from __future__ import annotations
 
 from pathlib import Path
+import tomllib
 
 from packaging.specifiers import SpecifierSet
 import pytest
 from setuptools import find_namespace_packages
-
-try:
-    import tomllib
-except ModuleNotFoundError:  # Python 3.10
-    tomllib = pytest.importorskip("tomli")
 
 pytestmark = pytest.mark.tier1
 
@@ -43,15 +39,14 @@ def test_package_discovery_is_limited_to_myosuite() -> None:
     )
 
 
-def test_python_310_remains_installable_until_mujoco_4() -> None:
+def test_python_311_is_the_oldest_supported_version() -> None:
     pyproject = _REPO / "pyproject.toml"
     if not pyproject.is_file():
         pytest.skip("needs a source checkout")
     project = tomllib.loads(pyproject.read_text())["project"]
     req_py = SpecifierSet(project["requires-python"])
-    assert req_py.contains("3.10")
+    assert not req_py.contains("3.10")
     assert req_py.contains("3.11")
-    assert "Programming Language :: Python :: 3.10" in project["classifiers"]
     assert "Programming Language :: Python :: 3.11" in project["classifiers"]
 
 

@@ -17,6 +17,17 @@ from myo_sim import scaling
 Scales = Mapping[str, Any] | str | os.PathLike[str]
 
 
+def _check_scales(scales: object) -> None:
+    # Anything with ``items`` is a mapping here, such as an ml_collections ConfigDict.
+    if not (isinstance(scales, (str, os.PathLike)) or hasattr(scales, "items")):
+        raise TypeError(
+            "scales maps body names to factors or names a scale file, not "
+            f"{type(scales).__name__}. For one factor over the whole body pass "
+            "myosuite.core.body_scaling.inherited_scales(spec, {root_body: factor}) "
+            "with the nominal MjSpec."
+        )
+
+
 def scale_spec(
     spec: mujoco.MjSpec,
     scales: Scales | None = None,
@@ -32,7 +43,12 @@ def scale_spec(
 
     Returns:
         The independent specification returned by ``myo_sim.scale_spec``.
+
+    Raises:
+        TypeError: If ``scales`` is neither a mapping, a path nor ``None``.
     """
+    if scales is not None:
+        _check_scales(scales)
     return scaling.scale_spec(
         spec, {} if scales is None else scales, total_mass=total_mass
     )
@@ -63,6 +79,7 @@ def inherited_scales(spec: mujoco.MjSpec, scales: Mapping[str, Any]) -> dict[str
 
 
 def _plain_scales(scales: Scales) -> dict[str, Any] | str:
+    _check_scales(scales)
     if isinstance(scales, (str, os.PathLike)):
         return os.fspath(scales)
     return {

@@ -9,7 +9,7 @@ Collection: bouts in which each SuperMimic-labelled player executes either the t
 (observation, teacher excitation). Training: an :class:`ActorCritic` (546 -> 354, the FBVs player network of
 :func:`~myosuite.integrations.musclemimic.fbvs_player.load_fbvs_player`) regressing the excitations (MSE). The
 input normalisation used in training is folded into the first layer, so the saved state dict is a plain
-``ActorCritic`` that ``export_fbvs_onnx`` and the FBVsTrain self-play take as is.
+``ActorCritic`` that ``export_fbvs_onnx`` takes as is.
 
 The yaw-canonicalised student (:func:`canonicalise`) reads the observation rotated about z by minus the player's own
 root yaw, so it is invariant to rotations of the scene by construction; :func:`export_canon_onnx` puts that rotation

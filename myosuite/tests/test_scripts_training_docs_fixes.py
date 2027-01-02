@@ -10,6 +10,7 @@ import ast
 import importlib.util
 import os
 import pickle
+import runpy
 import sys
 from pathlib import Path
 from typing import Any
@@ -136,6 +137,55 @@ def test_retarget_amass_refuses_an_input_without_clips(
     assert name in capsys.readouterr().err
 
 
+def test_retarget_amass_refuses_an_unknown_model(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    mod = _load_module("_test_retarget_amass_model", "scripts/mimic/retarget_amass.py")
+    with pytest.raises(SystemExit) as err:
+        mod.main([str(tmp_path), "--model", "myoleg"])
+    assert err.value.code == 2
+    assert "myofullbody" in capsys.readouterr().err
+
+
+def test_retarget_amass_reports_a_failed_worker_setup(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A worker whose initializer raises is restarted without end, so it must not raise."""
+    mod = _load_module("_test_retarget_amass_init", "scripts/mimic/retarget_amass.py")
+
+    def _refuse(*_: object) -> None:
+        raise ValueError("bad model")
+
+    monkeypatch.setattr(mod, "_setup", _refuse)
+    mod._init("myofullbody", "0", "smplh", 10)
+    result = mod._work(("walk_poses.npz", "out.npz", "walk", {}))
+    assert result["source"] == "walk_poses.npz"
+    assert result["error"] == "worker setup: ValueError: bad model"
+
+
+def test_retarget_amass_exit_status_does_not_wrap(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """POSIX keeps a status modulo 256: 256 failed clips must not read as success."""
+    from myosuite.biomechanics import retarget as rt
+    from myosuite.envs.myo.tasks.mimic.tracking import models
+
+    def _refuse(*_: object) -> None:
+        raise ValueError("refused")
+
+    monkeypatch.setattr(rt, "stamp_fingerprint", _refuse)
+    monkeypatch.setattr(models, "kinematic_fingerprint", lambda _: "fp")
+    for i in range(256):
+        (tmp_path / f"{i}_poses.npz").touch()
+    script = REPO_ROOT / "scripts" / "mimic" / "retarget_amass.py"
+    monkeypatch.setattr(
+        sys, "argv", [str(script), "--stamp-fingerprint", str(tmp_path)]
+    )
+    with pytest.raises(SystemExit) as err:
+        runpy.run_path(str(script), run_name="__main__")
+    assert err.value.code == 1
+
+
 def test_retarget_amass_cross_platform_workers_and_posix_labels(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -150,6 +200,7 @@ def test_retarget_amass_cross_platform_workers_and_posix_labels(
     src_dir.mkdir(parents=True)
     clip_file = src_dir / "walk_poses.npz"
     np.savez(clip_file, poses=np.zeros((4, 3)))
+    np.savez(src_dir / "shape.npz", betas=np.zeros(16))
 
     captured_jobs: list[tuple[str, str, str, dict[str, Any]]] = []
 

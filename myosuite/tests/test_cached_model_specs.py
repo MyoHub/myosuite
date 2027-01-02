@@ -14,7 +14,7 @@ import pytest
 
 import myosuite  # noqa: F401  (registers the envs)
 from myosuite.core import model_recipes
-from myosuite.core.muscle_conditions import _peak_force
+from myo_sim.physics.muscle_strength import peak_force
 from myosuite.integrations.musclemimic import fullbody_model
 from myosuite.tests.support.model_compare import assert_same_model
 from myosuite.utils import gym
@@ -121,7 +121,7 @@ def test_muscle_condition_variant_does_not_reach_the_cached_spec() -> None:
     _make_model(TT_P0)[0].close()  # the recipe spec is kept by now
     env_sarc, model_sarc = _make_model("myoSarcChallengeTableTennisP0-v0")
     np.testing.assert_allclose(
-        model_sarc.actuator_gainprm[:, 2], 0.5 * _peak_force(model_base)
+        model_sarc.actuator_gainprm[:, 2], 0.5 * peak_force(model_base)
     )
     env_again, model_again = _make_model(TT_P0)
     assert_same_model(model_base, model_again)
