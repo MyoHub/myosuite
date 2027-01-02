@@ -4,7 +4,7 @@ The [MyoSuite PyPI Release workflow](workflows/pipy_release.yml) publishes the v
 
 ## Prepare the release on dev
 
-Finish the entry in the [changelog](../CHANGELOG.md). In place of a date, link to the GitHub Release (`https://github.com/MyoHub/myosuite/releases/tag/v<version>`), which the workflow creates and dates. Set the version in [myosuite/version.py](../myosuite/version.py). Packaging and Sphinx read that file. For a minor release, the following command updates the version on your working branch. Run it once, then review the diff.
+Finish the entry in the [changelog](../CHANGELOG.md). It starts with a summary for users: what they can do now, and for each breaking change what to do about it (**Migration**). The full list of changes follows under `### Details`. The workflow publishes the summary as the text of the GitHub Release, so links in it need the full address. In place of a date, link to the GitHub Release (`https://github.com/MyoHub/myosuite/releases/tag/v<version>`), which the workflow creates and dates. Set the version in [myosuite/version.py](../myosuite/version.py). Packaging and Sphinx read that file. For a minor release, the following command updates the version on your working branch. Run it once, then review the diff.
 
 ```bash
 python .github/release_utils.py --release-type minor --update-version
@@ -28,7 +28,7 @@ The two commit IDs must match. Confirm that the last command prints the intended
 
 In GitHub Actions, select **MyoSuite PyPI Release**, choose **Run workflow** and select `main`. The workflow takes no version input. It builds the distributions, checks the wheel and rechecks that `main` has not moved. It creates the tag on the release commit or reuses a tag pointing to that commit. A tag pointing elsewhere stops the release.
 
-The workflow creates the GitHub Release before publishing to PyPI. Check the publish job and the installation tests for the exact version on Linux, macOS and Windows before announcing the release.
+The workflow creates the GitHub Release with the summary from the changelog before publishing to PyPI. Check the publish job and the installation tests for the exact version on Linux, macOS and Windows before announcing the release.
 
 ## Optional installation check
 
