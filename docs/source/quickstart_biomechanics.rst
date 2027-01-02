@@ -95,20 +95,24 @@ Extracting Kinematics
 
    # Summarise range of motion
    qpos_array = np.array([r["qpos"] for r in records])
-   rom = np.ptp(qpos_array, axis=0)  # peak-to-peak per joint
+   rom = np.ptp(qpos_array, axis=0)  # peak-to-peak per qpos coordinate
    model = env.unwrapped.model
-   for i, r in enumerate(rom):
-       print(f"  {model.joint(i).name:30s}  ROM = {np.degrees(r):.1f} deg")
+   for i in range(model.njnt):
+       joint = model.joint(i)  # all joints of this model are hinges
+       print(f"  {joint.name:30s}  ROM = {np.degrees(rom[joint.qposadr[0]]):.1f} deg")
 
    env.close()
+
+After ``env.step``, ``qpos`` and ``act`` belong to the end of the step. Derived quantities, such as ``actuator_force``,
+``xpos`` and the contacts, match them, because the environment calls ``mj_forward`` after its last physics step.
 
 
 Extracting Muscle Forces
 -------------------------
 
 ``data.actuator_force`` is the force of each actuator in N. MuJoCo reports a muscle's tension with a
-negative sign, so the peak force of a muscle is the most negative value. The resulting joint torques
-are in ``data.qfrc_actuator``:
+negative sign, so the peak force of a muscle is the most negative value. The resulting generalized
+force on each DoF is in ``data.qfrc_actuator``:
 
 .. code-block:: python
 
@@ -130,6 +134,29 @@ are in ``data.qfrc_actuator``:
    print("Peak muscle forces (N):")
    for i in range(model.nu):
        print(f"  {model.actuator(i).name:30s}  {-forces[:, i].min():.1f}")
+
+   env.close()
+
+The torque about a joint with coupled joints, such as the knee or the shoulder of the ``myo_sim`` models, is a weighted
+sum of ``data.qfrc_actuator`` over the joint and its coupled DoFs. The weight of a DoF is its derivative with respect to
+the joint. The sum is exact for a pose that satisfies the couplings. MuJoCo's soft constraints leave a small error in a
+simulated pose:
+
+.. code-block:: python
+
+   from myo_sim.physics.joint_coupling import JointCouplings, project_joint_couplings
+   from myosuite import make_env
+   import numpy as np
+
+   env = make_env('myoLegWalk-v0')
+   env.reset(seed=0)
+   env.step(env.action_space.sample())
+   model, data = env.unwrapped.model, env.unwrapped.data
+
+   weights = np.zeros(model.nv)  # velocity of every DoF per unit velocity of the knee
+   weights[model.joint('knee_angle_r').dofadr[0]] = 1.0
+   project_joint_couplings(JointCouplings.from_model(model), data.qpos.copy(), qvel=weights)
+   knee_torque = weights @ data.qfrc_actuator  # N·m
 
    env.close()
 
@@ -179,6 +206,9 @@ error and sole height in ``clip.metadata``:
 
    clip = retarget(model, "trial.trc", sites={"RHJC": "hip_r"})
 
+With a free root joint and feet, both values are taken after the clip is shifted onto the ground, so the error includes
+this shift. ``ground_sites=[]`` skips the shift, and the error is then the residual of the fit.
+
 See ``tutorials/3.2_Inverse_Kinematics.ipynb`` and
 ``tutorials/3.7_Marker_Retargeting.ipynb``. ``solve_ik`` runs on
 `mink <https://github.com/kevinzakka/mink>`_, which the 3.2 viewer script also uses
@@ -227,6 +257,18 @@ Beyond optical marker files, :mod:`myosuite.biomechanics` maps AMASS / SMPL+H bo
 motions onto ``myofullbody``: :mod:`myosuite.biomechanics.smplh`
 (``SMPLH``, ``load_amass``) and :mod:`myosuite.biomechanics.retarget_smplh`.
 
+The script ``scripts/mimic/retarget_amass.py`` retargets a folder of AMASS clips. It is part of the repository, and the
+wheel does not contain it. You need your own licensed downloads of AMASS and SMPL+H. ``<smplh>`` is the folder with
+``{male,female,neutral}/model.npz``:
+
+.. code-block:: bash
+
+   python scripts/mimic/retarget_amass.py <AMASS>/KIT --body-models <smplh> --model myofullbody --trim 3
+
+``--trim 3`` drops three frames at each end of a clip. The retargeted clips go to
+``~/.cache/myosuite/mimic/myofullbody-<myo_sim version>/KIT``. The report files go to the current folder
+(``--report-dir``).
+
 
 Replaying OpenSim Motion Files
 ------------------------------
@@ -243,6 +285,23 @@ See ``tutorials/3.5_Playback_Mot_File.ipynb`` for the full workflow:
 
    mapped = opensim_motion_to_qpos(model, read_opensim_motion("walk_ik.mot"))
 
+The default signs are those of gait2392. Rajagopal-family files (OpenCap, AddBiomechanics) need ``signs={}`` and
+``offsets=RAJAGOPAL2016_OFFSETS``:
+
+.. code-block:: python
+
+   from myosuite.biomechanics.opensim_motion import RAJAGOPAL2016_OFFSETS
+
+   motion = read_opensim_motion("walk_ik.mot")
+   mapped = opensim_motion_to_qpos(model, motion, signs={}, offsets=RAJAGOPAL2016_OFFSETS)
+
+On ``myolegs26`` of ``myo_sim`` 0.3.0, positive ``hip_adduction_l`` abducts and positive ``hip_rotation_l`` rotates
+outwards, opposite to OpenSim. For gait2392 files on this model, pass
+``signs={"hip_adduction_l": -1, "hip_rotation_l": -1}``. These signs also keep the knee angles negative, as ``myolegs26``
+expects. For Rajagopal-family files, add ``"knee_angle_r": -1`` and ``"knee_angle_l": -1``. The range of the left hip is
+reversed as well: it abducts by up to 30° and adducts by up to 50°. `myo_sim#243 <https://github.com/MyoHub/myo_sim/pull/243>`__
+mirrors the axes. Leave out the two hip signs with a release that contains it.
+
 The high-level playback steps are:
 
 1. Load the motion file; its coordinate columns map to joints of the same name.
@@ -254,14 +313,22 @@ The high-level playback steps are:
 Body Centre of Mass and Ground Reaction Forces
 -----------------------------------------------
 
-Continuing with the ``model`` and ``data`` of the forward simulation above:
+``mj_contactForce`` returns each force in the contact frame, with the normal first. ``contact.frame`` rotates it into the
+world frame. The rotated force acts on the second geom of the contact.
+
+This example uses the leg model, because the elbow model above has no contacts:
 
 .. code-block:: python
 
+   from myosuite import make_env
    import mujoco
    import numpy as np
 
-   mujoco.mj_forward(model, data)
+   env = make_env('myoLegWalk-v0')
+   env.reset(seed=0)
+   for _ in range(10):  # the feet touch the ground after a few steps
+       env.step(env.action_space.sample())
+   model, data = env.unwrapped.model, env.unwrapped.data
 
    # Subtree centre of mass for the whole body (world frame)
    com = data.subtree_com[0].copy()   # shape (3,)
@@ -271,11 +338,15 @@ Continuing with the ``model`` and ``data`` of the forward simulation above:
        contact = data.contact[i]
        force_torque = np.zeros(6)
        mujoco.mj_contactForce(model, data, i, force_torque)
-       print(f"Contact {i}: force = {force_torque[:3]} N")
+       force = contact.frame.reshape(3, 3).T @ force_torque[:3]  # world frame
+       print(f"Contact {i}: force on geom {contact.geom2} = {force} N")
 
 
 Available Musculoskeletal Models
 ----------------------------------
+
+DoF counts the independent coordinates of the model. Joints that a joint equality couples or locks, and the joints of
+task objects, are not counted.
 
 .. list-table::
    :header-rows: 1
@@ -298,19 +369,19 @@ Available Musculoskeletal Models
      - 39
      - ``myoHandPoseRandom-v0``
    * - myoArm (hand-free)
-     - 18
+     - 7
      - 50
      - ``myoArmReachRandom-v0``
    * - myoArm (full)
      - 27
      - 63
-     - ``myoArmReachRandom-v0``
+     - ``myoChallengeRelocateP1-v0``
    * - myoLeg (14 joints plus the 6-DoF free root)
      - 20
      - 80
      - ``myoLegWalk-v0``
    * - myoTorso
-     - 18
+     - 3
      - 216
      - ``myoTorsoPoseFixed-v0``
 
