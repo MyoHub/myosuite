@@ -455,6 +455,11 @@ def main():
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(errors="backslashreplace")
 
+    # The backend may not import with another series, and it omits the twins of other
+    # series, so check the series of the task first.
+    if len(sys.argv) > 1:
+        check_myo_sim_series(sys.argv[1])
+
     # Parse first argument to choose the task.
     # Import tasks to populate the registry.
     import mjlab.tasks  # noqa: F401
@@ -462,9 +467,6 @@ def main():
     import myosuite.envs.myo.backends.mjlab  # noqa: F401  (registers the twins)
 
     all_tasks = list_tasks()
-    if len(sys.argv) > 1 and sys.argv[1] not in all_tasks:
-        # Explain missing tasks before tyro rejects them as invalid choices.
-        check_myo_sim_series(sys.argv[1])
     chosen_task, remaining_args = tyro.cli(
         tyro.extras.literal_type_from_choices(all_tasks),
         add_help=False,
