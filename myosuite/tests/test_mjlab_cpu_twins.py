@@ -97,12 +97,11 @@ PARITY_IDS = (
 _PENDING_TWINS: set[str] = set()
 
 
-# MuJoCo Warp computes a longer wrapped length than C MuJoCo for some side-site
-# wraps at some poses, where the CPU length is smooth. The cause is the float32
-# tendon wrapping of MuJoCo Warp (``wrap_inside`` and ``wrap_circle``, see the
-# upstream items UP-1 and UP-2 of issue #419), not an inherent float32 limit. It
+# MuJoCo Warp before 3.16 computes a longer wrapped length than C MuJoCo for some
+# side-site wraps at some poses, where the CPU length is smooth (mujoco_warp issues
+# 1713 and 1714; see the section tendon-lengths in docs/source/backend_parity.rst). It
 # shows up as differences of up to ~8e-3 in qvel*dt after a step (muscle forces
-# differ). The hand and arm models get a looser tolerance.
+# differ). The hand and arm models get a looser tolerance with every version.
 _WARP_WRAP_DIFF_OBS_ATOL = 1e-2
 _WARP_WRAP_DIFF_REW_ATOL = 5e-2
 
