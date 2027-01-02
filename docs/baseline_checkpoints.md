@@ -269,6 +269,11 @@ worlds), while the CPU rough-terrain walk draws a new terrain at every reset, so
 measure different things. The hilly and stairs walks are registered with one fixed terrain (`variant="fixed"`) on both backends. Tiling several height-field patches in one field, one per env, would match the CPU
 distribution; this is not implemented.
 
+**Ground of the soccer envs (3.3.0).** In `myoChallengeSoccerP1-v0`, `myoChallengeSoccerP2-v0` and their
+`myoSarc`/`myoFati` variants, the plane `soccer_floor_1` carries the whole ground force. Up to 3.2.0, two colliding
+planes at the same height shared it. The median depth of the foot contacts is 1.48 mm (0.66 mm before, 20 episodes with
+random actions). Observations, actions and rewards are defined as before. Policies trained before can score differently.
+
 **Older policies and datasets.** Policies trained on the earlier CPU `myoChallengeChaseTagFBP2-v0` contract
 (1496-dim observation, 0.02 s control step, random terrain) no longer load, and SAR activation datasets or synergy
 models collected before the MuscleMimic bridge fix (#459) must be recollected.
