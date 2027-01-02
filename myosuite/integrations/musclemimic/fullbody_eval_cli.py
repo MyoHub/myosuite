@@ -531,8 +531,8 @@ def _mjlab_play_main(argv: list[str]) -> int:
 
     Accepts a subset of mjlab play flags forwarded to the task:
 
-        --agent zero|random   Built-in dummy agent (default: zero)
-        --checkpoint PATH     Load a local checkpoint file
+        --agent zero|random   Built-in dummy agent instead of a checkpoint
+        --checkpoint-file PATH  Load a local checkpoint file
         --wandb-run-path ORG/PROJ/RUN  Fetch checkpoint from W&B
 
     Any additional flags are passed through to ``mjlab play`` unchanged.
@@ -572,7 +572,6 @@ def _mjlab_play_main(argv: list[str]) -> int:
     parser.add_argument("--backend", type=str, default="mjlab")
     parser.add_argument("-q", "--quiet", action="store_true")
     parser.add_argument("--motion_path", type=str, default=None)
-    parser.add_argument("--path", type=str, default=None)
     parser.add_argument("--onnx", type=str, default=None)
     # Consume CPU-only value flags so they don't leak to mjlab play.
     for _f in _CPU_ONLY_VALUE_FLAGS:
@@ -601,46 +600,6 @@ def _mjlab_play_main(argv: list[str]) -> int:
     else:
         register_mjlab_tasks()
 
-    # Resolve --path to a mjlab-compatible --checkpoint if possible.
-    # --path may reference an Orbax/JAX checkpoint (hf://... or local dir).
-    # mjlab play needs a PyTorch .pt file; if none found, fall back to
-    # --agent zero and warn the user.
-    path_ref = _known.path  # type: ignore[attr-defined]
-    if (
-        path_ref
-        and "--checkpoint" not in extra_argv
-        and "--wandb-run-path" not in extra_argv
-    ):
-        try:
-            from myosuite.integrations.musclemimic.fullbody_checkpoint_io import (
-                resolve_checkpoint_ref,
-            )
-
-            ckpt_ref = resolve_checkpoint_ref(path_ref)
-            pt_files = sorted(ckpt_ref.local_path.rglob("*.pt"))
-            if pt_files:
-                extra_argv = ["--checkpoint", str(pt_files[0])] + extra_argv
-                logger.info("Resolved --path to mjlab checkpoint: %s", pt_files[0])
-            else:
-                logger.warning(
-                    "--path %r resolved to %s which contains no .pt checkpoint "
-                    "files (found Orbax/JAX format). "
-                    "mjlab play requires a PyTorch .pt checkpoint. "
-                    "Falling back to --agent zero. "
-                    "To use the trained policy, run without --backend mjlab:\n"
-                    "  uv run myosuite-musclemimic-fullbody-eval "
-                    "--path %s --motion_path ... --use_mujoco --mujoco_viewer",
-                    path_ref,
-                    ckpt_ref.local_path,
-                    path_ref,
-                )
-                if "--agent" not in extra_argv:
-                    extra_argv = ["--agent", "zero"] + extra_argv
-        except Exception as err:
-            logger.warning("Could not resolve --path %r: %s", path_ref, err)
-            if "--agent" not in extra_argv:
-                extra_argv = ["--agent", "zero"] + extra_argv
-
     # If --onnx is provided, run the CPU policy loop directly (no warp/GPU).
     # mjlab's NativeMujocoViewer requires ManagerBasedRlEnv.reset() which can
     # crash with warp JIT issues on some platforms; the CPU path is portable.
@@ -654,7 +613,7 @@ def _mjlab_play_main(argv: list[str]) -> int:
         return _mjlab_onnx_main(
             onnx_path=_known.onnx,
             motion_path=_known.motion_path,
-            path_ref=_known.path,
+            path_ref=None,
             record=bool(record_flag),
             record_path=str(record_path_val),
             n_steps=n_steps_val,
