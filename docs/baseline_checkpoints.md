@@ -273,6 +273,11 @@ distribution; this is not implemented.
 (1496-dim observation, 0.02 s control step, random terrain) no longer load, and SAR activation datasets or synergy
 models collected before the MuscleMimic bridge fix (#459) must be recollected.
 
+**Ground of the soccer envs (3.3.0).** In `myoChallengeSoccerP1-v0`, `myoChallengeSoccerP2-v0` and their
+`myoSarc`/`myoFati` variants, the plane `soccer_floor_1` carries the whole ground force. Up to 3.2.0, two colliding
+planes at the same height shared it. The median depth of the foot contacts is 1.48 mm (0.66 mm before, 20 episodes with
+random actions). Observations, actions and rewards are defined as before. Policies trained before can score differently.
+
 **Collision bounds and inertia of randomized objects.** Die-reorient, Baoding P2 and weighted elbow-pose episodes now use refreshed collision bounds and mass-consistent inertia, so their dynamics can differ from earlier builds; re-evaluate policies and recollect affected datasets.
 
 **Motor finger gears.** With `myo_sim` 0.2.4 the `motorFinger*` envs use the gears of `motorfinger_v0.xml` as they are, 160/80/80/160/160 (`extn`, `adabR`, `adabL`, `mflx`, `dflx`), and MyoSuite no longer scales them. Checkpoints trained on the earlier 80/20/20/40/40 no longer apply. Their observations, actions and control step are unchanged, so they still load and the env contract hash in `manifest.json` does not warn about them: use the checkpoints of the release that matches your MyoSuite version. The four `motorFinger*` rows are means over seeds 0-2 with 256 episodes each.

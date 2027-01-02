@@ -20,6 +20,13 @@ All notable changes to this project are documented in this file.
 
 * **Python 3.11 is the oldest supported version.** Python 3.10 has reached its end of life, and the fixed releases of
   Pillow and filelock do not support it. MyoSuite now requires `Pillow>=13.0.0` and `filelock>=4.3.0`.
+* **One plane carries the players and the ball in the soccer envs.** The scene draws the two halves of the pitch with
+  the planes `soccer_floor_1` and `soccer_floor_2`. Both collided, and MuJoCo planes are infinite for collisions, so
+  each plane carried half of the ground force. An analysis that read one plane missed the other half. Now
+  `soccer_floor_1` carries the whole force, and `soccer_floor_2` and the unused height field `terrain` are only drawn.
+  The ground is softer for the feet: the median depth of the foot contacts is 1.48 mm (0.66 mm before). This changes the
+  dynamics of `myoChallengeSoccerP1-v0`, `myoChallengeSoccerP2-v0` and their `myoSarc`/`myoFati` variants, so scores of
+  policies trained before can change ([#1183](https://github.com/MyoHub/myosuite/pull/1183)).
 * **`make_env` rejects options that the env does not have.** `make_env("myoLegWalk-v0", scale=0.9)` built the nominal body
   without a message, because the option is called `scales`. Such a call now raises `TypeError` on the CPU and mjlab
   backends and lists the options of the env. An env class of your own has to declare its options in `__init__`; an option
@@ -41,6 +48,11 @@ All notable changes to this project are documented in this file.
   on the object. Code that calls the class directly has to follow the new signatures: `compute_act(act)` returns `(MA,
   MR, MF)`, `get_effort()` takes no arguments, and `reset` takes the random key as `key=`. The config and the
   observations of `FatigueWrapper` are unchanged ([#1143]).
+* **The exports of ChaseTag players check the ONNX file.** `export_canon_onnx`, `export_chasetag_onnx` and
+  `export_fbvs_onnx` compare the exported file with the PyTorch policy. They need `onnxruntime` for this. If the outputs
+  differ, they raise `RuntimeError` and keep the previous file. `export_fbvs_onnx(..., verify=False)` skips the check.
+  The other two functions have no such option. All three delete an old `<name>.policy_spec.json` next to the exported
+  file, because it describes the replaced policy ([#1169]).
 
 ### Fixed
 
@@ -66,6 +78,7 @@ All notable changes to this project are documented in this file.
 [#1140]: https://github.com/MyoHub/myosuite/pull/1140
 [#1143]: https://github.com/MyoHub/myosuite/pull/1143
 [#1144]: https://github.com/MyoHub/myosuite/pull/1144
+[#1169]: https://github.com/MyoHub/myosuite/pull/1169
 
 ## [3.2.0]
 

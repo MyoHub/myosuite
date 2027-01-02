@@ -231,13 +231,7 @@ class RelocateEnv(MuscleActionMixin, MyoGymnasiumEnv, EzPickle):
             )
         )
         rwd_dict["dense"] = float(
-            np.sum(
-                [
-                    self.rwd_keys_wt[k] * rwd_dict[k]
-                    for k in self.rwd_keys_wt
-                    if k in rwd_dict
-                ]
-            )
+            np.sum([wt * rwd_dict[key] for key, wt in self.rwd_keys_wt.items()])
         )
         self._set_success_indicator(self.success_indicator_sid, rwd_dict["solved"])
         self.model.site_size[self.success_indicator_sid, :] = (

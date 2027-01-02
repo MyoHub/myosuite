@@ -84,6 +84,41 @@ def test_a_plain_id_and_cpu_overrides_still_work() -> None:
     assert env.unwrapped.frame_skip == 5
 
 
+@pytest.mark.parametrize(
+    "env_id",
+    [
+        "myoElbowPose1D6MRandom-v0",
+        "myoTorsoPoseFixed-v0",
+        "myoLegWalk-v0",
+        "myoLegRoughTerrainWalk-v0",
+        "myoChallengeChaseTagP1-v0",
+        "myoChallengeOslRunFixed-v0",
+        "myoChallengeSoccerP1-v0",
+    ],
+)
+def test_unknown_reset_type_is_rejected(env_id: str) -> None:
+    with pytest.raises(ValueError, match="unknown reset_type 'Random'; allowed: "):
+        make_env(env_id, reset_type="Random")
+
+
+@pytest.mark.parametrize(
+    "env_id",
+    [
+        "myoLegWalk-v0",
+        "myoLegStandRandom-v0",
+        "myoChallengeRelocateP1-v0",
+    ],
+)
+def test_unknown_reward_key_is_rejected(env_id: str) -> None:
+    env = make_env(env_id, weighted_reward_keys={"heel_contact": 1.0})
+    try:
+        env.reset(seed=0)
+        with pytest.raises(KeyError, match="heel_contact"):
+            env.step(env.action_space.sample())
+    finally:
+        env.close()
+
+
 def test_max_episode_steps_truncates_on_the_cpu() -> None:
     env = make_env(EnvConfig(_ID, max_episode_steps=4))
     env.reset(seed=0)

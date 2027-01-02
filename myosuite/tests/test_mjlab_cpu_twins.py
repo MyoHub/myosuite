@@ -330,6 +330,17 @@ def test_one_step_parity(env_id: str) -> None:
         np.testing.assert_allclose(float(mj_rew[0]), cpu_rew, atol=rew_atol)
         values = dict(mj.metrics_manager.get_active_iterable_terms(0))
         assert bool(values["success"][0]) == bool(cpu_info["solved"])
+        if isinstance(cpu, LegWalkEnvV0):  # an entry without a default weight
+            _assert_act_mag_close(mj, cpu_info["rwd_dict"]["act_mag"])
+
+
+def _assert_act_mag_close(mj: ManagerBasedRlEnv, expected: float) -> None:
+    from myosuite.envs.myo.backends.mjlab.tasks.leg import walk_mdp
+
+    params = mj.termination_manager.get_term_cfg(walk_mdp.FALLEN_TERM).params
+    value = float(walk_mdp.walk_term(mj, "act_mag", **params)[0])
+    assert expected > 0.0
+    assert value == pytest.approx(expected, rel=1e-3)
 
 
 @pytest.mark.xfail(

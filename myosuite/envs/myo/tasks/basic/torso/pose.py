@@ -16,7 +16,11 @@ from gymnasium.utils import EzPickle
 
 from myosuite.core.model_builder import ModelBuilder
 from myosuite.envs.muscle_stages import CtrlStageHost
-from myosuite.envs.gymnasium_env import CpuEnvAccessor, MyoGymnasiumEnv
+from myosuite.envs.gymnasium_env import (
+    CpuEnvAccessor,
+    MyoGymnasiumEnv,
+    check_reset_type,
+)
 from myosuite.envs.myo.assets._resolve import warn_torso_pip_calibration_divergence
 from myosuite.terms.base_action import (
     sigmoid_muscle_activation,
@@ -36,7 +40,7 @@ class TorsoEnvV0(CtrlStageHost, MyoGymnasiumEnv, EzPickle):
         viz_site_targets: Site names for target visualisation.
         target_jnt_range: Dict ``{joint_name: (min, max)}`` for random targets.
         target_jnt_value: Fixed target joint vector.
-        reset_type: One of ``"none"``, ``"init"``, or ``"random"``.
+        reset_type: One of ``"none"`` (or ``None``), ``"init"``, or ``"random"``.
         obs_keys: Observation keys.
         weighted_reward_keys: Dict ``{reward_key: weight}`` for dense reward.
         pose_thd: Threshold (rad) for task success.
@@ -107,6 +111,9 @@ class TorsoEnvV0(CtrlStageHost, MyoGymnasiumEnv, EzPickle):
         self._muscle_act_ind = self.model.actuator_dyntype == mujoco.mjtDyn.mjDYN_MUSCLE
 
         # ── Target configuration ───────────────────────────────────────────
+        check_reset_type(
+            reset_type, (None, "none", "init", "random"), type(self).__name__
+        )
         self.reset_type = reset_type
         self.pose_thd = pose_thd
 

@@ -468,6 +468,33 @@ class TestEllipsoidContactGuard:
         )
 
 
+class TestLegWalkGround:
+    def test_mjx_leg_walk_stands_on_the_floor_only(self):
+        """Contacts of a fallen body touch the same ground geoms as in the CPU env."""
+        from myosuite import make_env
+        from myosuite.envs.myo.backends.mjx import _cfg_leg_walk, _to_config_dict
+        from myosuite.envs.myo.backends.mjx.fatigue_jax import FatigueWrapper
+        from myosuite.envs.myo.backends.mjx.walk_env import MjxWalkEnv
+
+        env = make_env("myoLegWalk-v0")
+        mjx_env = MjxWalkEnv(_to_config_dict(_cfg_leg_walk()))
+        plain = mjx_env.mj_model
+        # The wrapper compiles the model again from the spec.
+        recompiled = FatigueWrapper(mjx_env).mj_model
+        grounds = []
+        for model in (env.unwrapped.model, plain, recompiled):
+            data = mujoco.MjData(model)
+            mujoco.mj_resetDataKeyframe(model, data, 2)  # start of the walk
+            data.qpos[2] -= 0.05
+            mujoco.mj_forward(model, data)
+            world = {
+                g for c in data.contact for g in c.geom if model.geom_bodyid[g] == 0
+            }
+            grounds.append({model.geom(g).name for g in world})
+        env.close()
+        assert grounds == [{"floor"}] * 3
+
+
 # ---------------------------------------------------------------------------
 # 3. norm_actions config flag
 # ---------------------------------------------------------------------------

@@ -70,7 +70,7 @@ def test_heading_table_onnx_fbvs_wrap(table_ckpt: Path, tmp_path: Path) -> None:
         load_fbvs_player,
     )
 
-    out = export_fbvs_onnx(table_ckpt, tmp_path / "chasetag_player.onnx")
+    out = export_fbvs_onnx(table_ckpt, tmp_path / "chasetag_player.onnx", verify=False)
     assert out.is_file() and out.stat().st_size > 1000
     dummy = torch.zeros(1, 546)
     dummy[0, 3] = 1.0  # unit quat w

@@ -16,7 +16,11 @@ import gymnasium as gym
 from gymnasium.utils import EzPickle
 
 from myosuite.core.model_builder import ModelBuilder, build_from_recipe
-from myosuite.envs.gymnasium_env import CpuEnvAccessor, MyoGymnasiumEnv
+from myosuite.envs.gymnasium_env import (
+    CpuEnvAccessor,
+    MyoGymnasiumEnv,
+    check_reset_type,
+)
 from myosuite.envs.myo.tasks.basic.muscle_mixin import MuscleActionMixin
 from myosuite.terms.base_obs import pose_error_obs
 from myosuite.terms.base_reward import pose_reward
@@ -132,6 +136,7 @@ class PoseEnvV0(MuscleActionMixin, MyoGymnasiumEnv, EzPickle):
         self._muscle_act_ind = self.model.actuator_dyntype == mujoco.mjtDyn.mjDYN_MUSCLE
 
         # ── Target configuration ──────────────────────────────────────────
+        check_reset_type(reset_type, ("none", "init", "random"), type(self).__name__)
         self.reset_type = reset_type
         self.target_type = target_type
         self.pose_thd = pose_thd

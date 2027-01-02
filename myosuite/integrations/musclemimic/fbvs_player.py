@@ -9,7 +9,8 @@
 at the opponent (chaser) or away from it (runner), as
 :func:`~myosuite.envs.myo.tasks.mimic.chasetag_obs.chasetag_heading_directional_obs`.
 :func:`export_fbvs_onnx` wraps a walker checkpoint with it and writes the ONNX
-file the MyoChallenge server runs. Needs only torch (no rsl_rl).
+file the MyoChallenge server runs. Loading needs only torch (no rsl_rl). The export
+also needs onnx, and onnxruntime unless ``verify=False``.
 """
 
 from __future__ import annotations
@@ -25,6 +26,7 @@ from myosuite.envs.myo.tasks.mimic.policy import (
     load_directional_policy,
 )
 from myosuite.physics.quat import quat_yaw
+from myosuite.utils.export_onnx import export_policy
 
 FBVS_OBS_DIM = 546
 DIRECTIONAL_OBS_DIM = 528
@@ -147,7 +149,11 @@ def load_fbvs_player(checkpoint: str | Path) -> FbvsPlayer:
 
 
 def export_fbvs_onnx(
-    checkpoint: str | Path, onnx_path: str | Path, opset: int = 17
+    checkpoint: str | Path,
+    onnx_path: str | Path,
+    opset: int = 17,
+    *,
+    verify: bool = True,
 ) -> Path:
     """Export :func:`load_fbvs_player` as ONNX: ``obs [batch, 546] -> action [batch, 354]``.
 
@@ -155,22 +161,14 @@ def export_fbvs_onnx(
         checkpoint: Walker checkpoint (see :func:`load_fbvs_player`).
         onnx_path: Output ``.onnx`` file.
         opset: ONNX opset version.
+        verify: Compare the file with the PyTorch policy (needs ``onnxruntime``).
 
     Returns:
         The written path.
     """
     onnx_path = Path(onnx_path)
-    torch.onnx.export(
-        load_fbvs_player(checkpoint),
-        torch.zeros(1, FBVS_OBS_DIM),
-        str(onnx_path),
-        opset_version=opset,
-        input_names=["obs"],
-        output_names=["action"],
-        dynamic_axes={"obs": {0: "batch"}, "action": {0: "batch"}},
-        do_constant_folding=True,
-        dynamo=False,
-    )
+    player = load_fbvs_player(checkpoint)
+    export_policy(player, FBVS_OBS_DIM, onnx_path, opset, verify=verify)
     return onnx_path
 
 

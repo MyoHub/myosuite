@@ -52,6 +52,48 @@ def _held_step(env: gym.Env, qpos: np.ndarray, velocity: np.ndarray) -> dict:
     return info
 
 
+def test_the_full_body_directional_walk_needs_one_second(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """``myoFullBodyDirectional-v0`` follows the same rule at its 0.01 s steps."""
+    pytest.importorskip("musclemimic_models")
+    from myosuite.envs.myo.tasks.mimic.cpu import MuscleMimicFullbodyDirectionalEnv
+
+    # The reference clips are a gated download. A zero gait clip stands in: the
+    # episode is scripted, and only the reward's style terms read it.
+    def load_gait_clip(env: MuscleMimicFullbodyDirectionalEnv) -> None:
+        env._gait_qpos_local = np.zeros((1, env.model.nq - 7))
+        env._gait_qvel_local = np.zeros((1, env.model.nv - 6))
+        env._gait_T = 1
+
+    cls = MuscleMimicFullbodyDirectionalEnv
+    monkeypatch.setattr(cls, "_load_gait_clip", load_gait_clip)
+    monkeypatch.setattr(cls, "_load_circular_clips", lambda env: None)
+    env = make_env("myoFullBodyDirectional-v0", angle_override=0.0)
+    base = env.unwrapped
+    window = 100
+    assert base._ctrl_dt == pytest.approx(1.0 / window)
+    command = 0.7 * np.array([1.0, 0.0])  # target_speed along the heading
+    env.reset(seed=0)
+    qpos = base.model.qpos0.copy()
+
+    off = 30  # one step without velocity: standing is off target
+    infos = [
+        _held_step(env, qpos, 0.0 * command if step == off else command)
+        for step in range(1, off + window + 6)
+    ]
+    solved = np.array([bool(info["solved"]) for info in infos])
+    on_target = np.array([info.get("on_target") for info in infos])
+    steps = np.arange(1, len(infos) + 1)
+    np.testing.assert_array_equal(solved, steps >= off + window)
+    np.testing.assert_array_equal(on_target, steps != off)
+
+    env.reset(seed=0)
+    solved = [bool(_held_step(env, qpos, command)["solved"]) for _ in range(window)]
+    assert solved == [False] * (window - 1) + [True]
+    env.close()
+
+
 def test_a_zero_window_keeps_the_per_step_flag() -> None:
     steps = np.array([0, 1, 2])
     np.testing.assert_array_equal(
