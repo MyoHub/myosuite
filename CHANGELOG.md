@@ -20,6 +20,13 @@ All notable changes to this project are documented in this file.
 
 * **Python 3.11 is the oldest supported version.** Python 3.10 has reached its end of life, and the fixed releases of
   Pillow and filelock do not support it. MyoSuite now requires `Pillow>=13.0.0` and `filelock>=4.3.0`.
+* **One plane carries the players and the ball in the soccer envs.** The scene draws the two halves of the pitch with
+  the planes `soccer_floor_1` and `soccer_floor_2`. Both collided, and MuJoCo planes are infinite for collisions, so
+  each plane carried half of the ground force. An analysis that read one plane missed the other half. Now
+  `soccer_floor_1` carries the whole force, and `soccer_floor_2` and the unused height field `terrain` are only drawn.
+  The ground is softer for the feet: the median depth of the foot contacts is 1.48 mm (0.66 mm before). This changes the
+  dynamics of `myoChallengeSoccerP1-v0`, `myoChallengeSoccerP2-v0` and their `myoSarc`/`myoFati` variants, so scores of
+  policies trained before can change ([#1183](https://github.com/MyoHub/myosuite/pull/1183)).
 * **`make_env` rejects options that the env does not have.** `make_env("myoLegWalk-v0", scale=0.9)` built the nominal body
   without a message, because the option is called `scales`. Such a call now raises `TypeError` on the CPU and mjlab
   backends and lists the options of the env. An env class of your own has to declare its options in `__init__`; an option
@@ -57,13 +64,6 @@ All notable changes to this project are documented in this file.
 * **SMPL-H fits start on the pelvis of the first frame.** In 3.1.0 and 3.2.0, `SMPLHSource` left out the root rotation
   of the calibration pose, so on MyoFullBody each fit started with the pelvis turned by 90 degrees. The solver corrected
   this on a synthetic walk, where the fitted `qpos` changes by less than 1e-5 ([#1140]).
-* **One plane carries the players and the ball in the soccer envs.** The scene draws the two halves of the pitch with
-  the planes `soccer_floor_1` and `soccer_floor_2`. Both collided, and MuJoCo planes are infinite for collisions, so
-  each plane carried half of the ground force. An analysis that read one plane missed the other half. Now
-  `soccer_floor_1` carries the whole force, and `soccer_floor_2` and the unused height field `terrain` are only drawn.
-  The ground is softer for the feet: the median depth of the foot contacts is 1.48 mm (0.66 mm before). This changes the
-  dynamics of `myoChallengeSoccerP1-v0`, `myoChallengeSoccerP2-v0` and their `myoSarc`/`myoFati` variants, so scores of
-  policies trained before can change ([#1183]).
 
 [#1120]: https://github.com/MyoHub/myosuite/pull/1120
 [#1125]: https://github.com/MyoHub/myosuite/pull/1125
@@ -73,7 +73,6 @@ All notable changes to this project are documented in this file.
 [#1140]: https://github.com/MyoHub/myosuite/pull/1140
 [#1143]: https://github.com/MyoHub/myosuite/pull/1143
 [#1144]: https://github.com/MyoHub/myosuite/pull/1144
-[#1183]: https://github.com/MyoHub/myosuite/pull/1183
 
 ## [3.2.0]
 
