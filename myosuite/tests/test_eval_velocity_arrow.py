@@ -2,7 +2,7 @@
 #
 # This source code is licensed under the Apache 2 license found in the
 # LICENSE file in the root directory of this source tree.
-"""The target-velocity arrow of ``scripts/eval_mjlab_policy.py`` points the way the walk tasks reward."""
+"""The target-velocity arrow and the floor in the videos of ``scripts/eval_mjlab_policy.py``."""
 
 from __future__ import annotations
 
@@ -48,6 +48,20 @@ def test_cpu_walk_arrow_points_along_rewarded_motion() -> None:
     np.testing.assert_allclose(walk._get_com_velocity(), target, atol=1e-6)
     arrow = script._cpu_target_velocity(env)
     np.testing.assert_allclose(arrow, walk.data.qvel[:2], atol=1e-12)
+    env.close()
+
+
+def test_video_floor_lies_below_a_curled_finger(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    script = _eval_script()
+    env = make_env("myoFingerPoseRandom-v0")
+    model = env.unwrapped.model
+    option = script._render_option(model, show_scene=False, show_tendons=False)
+    _, _, lowest = script._visible_bounds(model, option)
+    monkeypatch.setattr(script, "POSE_SAMPLES", 0)
+    _, _, lowest_at_default_pose = script._visible_bounds(model, option)
+    assert lowest < lowest_at_default_pose - 0.1
     env.close()
 
 

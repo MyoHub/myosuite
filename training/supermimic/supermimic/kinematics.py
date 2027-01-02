@@ -98,7 +98,8 @@ class SkeletonKinematics:
             off_p.append(p), off_R.append(R)
             js = []
             for j in range(m.body_jntadr[b], m.body_jntadr[b] + m.body_jntnum[b]):
-                jt = m.jnt_type[j]
+                # int: on Linux, `enum == np.int32` is always False in MuJoCo 3.12 to 4.2
+                jt = int(m.jnt_type[j])
                 assert jt in (
                     mujoco.mjtJoint.mjJNT_HINGE,
                     mujoco.mjtJoint.mjJNT_SLIDE,

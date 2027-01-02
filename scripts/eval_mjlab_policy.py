@@ -427,7 +427,8 @@ def _visible_bounds(
         j
         for j in range(model.njnt)
         if model.jnt_limited[j]
-        and model.jnt_type[j]
+        # int: on Linux, `enum == np.int32` is always False in MuJoCo 3.12 to 4.2
+        and int(model.jnt_type[j])
         in (mujoco.mjtJoint.mjJNT_HINGE, mujoco.mjtJoint.mjJNT_SLIDE)
     ]
     rng = np.random.default_rng(0)

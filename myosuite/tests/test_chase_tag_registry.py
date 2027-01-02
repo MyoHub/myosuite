@@ -85,7 +85,7 @@ def test_chase_tag_vs_leg_scene_collides_with_one_ground() -> None:
     grounds = [
         model.geom(i).name
         for i in range(model.ngeom)
-        if model.geom_type[i] in ground_types
+        if int(model.geom_type[i]) in ground_types
         and (model.geom_contype[i] or model.geom_conaffinity[i])
     ]
     assert grounds == ["floor"]
