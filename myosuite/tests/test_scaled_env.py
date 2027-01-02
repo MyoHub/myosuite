@@ -95,6 +95,11 @@ def test_nominal_env_is_bit_identical() -> None:
             env.close()
 
 
+def test_one_factor_for_scales_is_a_type_error() -> None:
+    with pytest.raises(TypeError, match="scales maps body names.*not float"):
+        make_env(ENV_ID, scales=0.9)
+
+
 def test_subject_env_builds_the_scale_model_model() -> None:
     nominal = make_env(ENV_ID)
     env = make_env(ENV_ID, scales=SCALES, total_mass=70.0)

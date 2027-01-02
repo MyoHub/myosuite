@@ -61,7 +61,6 @@ from __future__ import annotations
 
 import contextlib
 import functools
-import logging
 import os
 import warnings
 from collections import OrderedDict
@@ -73,7 +72,6 @@ from typing import Any, NamedTuple, TypeAlias
 import numpy as np
 import mujoco
 
-logger = logging.getLogger(__name__)
 
 _EMPTY_PREFIX_ATTACH_WARNING = (
     r"^Attaching a spec with an empty prefix may prevent the model from being "
@@ -188,19 +186,30 @@ def get_recipe(name: str) -> Callable:
     return _RECIPES[name]
 
 
+# Fragment names that myo_sim does not have, for the host models that MyoSuite bundles
+# under envs/myo/assets/<family>/: name -> (resolver, file).
+_BUNDLED_FRAGMENTS = {
+    "shoulder": ("resolve_arm_xml", "myoarm.xml"),
+    "arm": ("resolve_arm_xml", "myoarm.xml"),
+    "torso": ("resolve_torso_xml", "myotorso.xml"),
+}
+# Fragment name -> name in myo_sim.FRAGMENT_SPEC_BUILDERS.
+_COMPOSE_ALIASES = {"leg": "myolegs", "legs": "myolegs"}
+
+
 def _resolve_fragment_path(name: str) -> Path:
     """Resolve a fragment name to an absolute XML path.
 
     Supports three naming conventions:
 
-    1. **Plain name** (e.g. ``"elbow"``) — resolved via the legacy
-       ``_FALLBACK_PATHS`` map or ``myo_sim.FragmentRegistry``.
+    1. **Plain name** (e.g. ``"elbow"``) — resolved via
+       ``myo_sim.FragmentRegistry`` or the models MyoSuite bundles.
     2. **Scoped name** (e.g. ``"kinematics/elbow"``, ``"parts/elbow"``) —
        used by :meth:`ModelBuilder.attach_kinematics` and
        :meth:`ModelBuilder.attach_part` to target the myo_sim Issue #75
        directory layout (``kinematics/<name>/body.xml``,
-       ``parts/<name>/muscles.xml``).  Falls back to the plain fragment
-       name when the new structure is not yet present in the submodule.
+       ``parts/<name>/muscles.xml``), which no myo_sim release has yet.
+       Only ``arm``, ``shoulder`` and ``torso`` fall back to a bundled file.
     3. **FragmentRegistry** (new myo_sim API) — tried first for all names.
 
     Args:
@@ -213,74 +222,42 @@ def _resolve_fragment_path(name: str) -> Path:
     Raises:
         FileNotFoundError: If the fragment cannot be resolved.
     """
-    registry_names = (name, "myohand_r") if name == "hand" else (name,)
-
-    # Try new myo_sim package with FragmentRegistry
     try:
         import myo_sim  # type: ignore[import-untyped]
-
-        if hasattr(myo_sim, "FragmentRegistry"):
-            for registry_name in registry_names:
-                try:
-                    info = myo_sim.FragmentRegistry.get(registry_name)
-                    return Path(info.path)
-                except KeyError:
-                    # myo_sim is installed but this fragment is not registered
-                    # there; try aliases before falling through to the
-                    # bundled/legacy sim-asset fallback.
-                    pass
     except ImportError:
-        pass
+        myo_sim = None
+
+    if myo_sim is not None:
+        try:
+            return Path(myo_sim.FragmentRegistry.get(name).path)
+        except KeyError:
+            pass  # not in the registry: MyoSuite may bundle it
 
     # Issue #75 scoped convention: "kinematics/<name>" or "parts/<name>".
-    if "/" in name:
-        name = name.split("/", 1)[1]
-
-    # Pip-package fallback: resolve plain fragment name via the legacy path map.
-    _FALLBACK_PATHS: dict[str, str] = {
-        "elbow": "elbow/myoelbow_2dof6muscles.xml",
-        "hand": "hand/myohand_r.xml",
-        "finger": "finger/myofinger_v0.xml",
-        "shoulder": "arm/myoarm.xml",
-        "arm": "arm/myoarm.xml",
-        "arm_left": "arm/myoarmL_body.xml",
-        "arms": "arm/myoarms.xml",
-        "leg": "leg/myolegs.xml",
-        "osl": "osl/myolegs_osl.xml",
-        "body": "body/myobody.xml",
-        "torso": "torso/myotorso.xml",
-    }
-    if name in _FALLBACK_PATHS:
-        from myosuite.utils.asset_path_resolver import get_sim_asset_root
-
-        try:
-            candidate = get_sim_asset_root("myo_sim") / _FALLBACK_PATHS[name]
-            if candidate.exists():
-                return candidate
-        except FileNotFoundError:
-            pass
-
-    # myo_sim pip's restructure dropped some monolithic host XMLs (e.g.
-    # arm/myoarm.xml, torso/myotorso.xml) in favor of fragment-only assets;
-    # myosuite bundles compatibility copies under envs/myo/assets/<family>/.
-    _BUNDLED_FALLBACK_RESOLVERS = {
-        "shoulder": ("resolve_arm_xml", "myoarm.xml"),
-        "arm": ("resolve_arm_xml", "myoarm.xml"),
-        "torso": ("resolve_torso_xml", "myotorso.xml"),
-        "leg": ("resolve_leg_xml", "myolegs_with_torso.xml"),
-    }
-    if name in _BUNDLED_FALLBACK_RESOLVERS:
+    plain_name = name.split("/", 1)[-1]
+    if plain_name in _BUNDLED_FRAGMENTS:
         from myosuite.envs.myo.assets import _resolve
 
-        resolver_name, filename = _BUNDLED_FALLBACK_RESOLVERS[name]
+        resolver_name, filename = _BUNDLED_FRAGMENTS[plain_name]
         candidate = getattr(_resolve, resolver_name)(filename)
         if candidate.exists():
             return candidate
 
-    raise FileNotFoundError(
-        f"Cannot resolve fragment {name!r}. "
-        "Install the myo-sim pip package (`pip install myo-sim`)."
-    )
+    if myo_sim is None:
+        hint = "Install the myo-sim pip package (`pip install myo-sim`)."
+    else:
+        known = {
+            *_BUNDLED_FRAGMENTS,
+            *_COMPOSE_ALIASES,
+            *myo_sim.FRAGMENT_SPEC_BUILDERS,
+            *myo_sim.FragmentRegistry.all_names(),
+        }
+        hint = (
+            f"myo_sim {myo_sim.__version__} is installed; known fragments: "
+            f"{', '.join(sorted(known))}. Load a whole model with "
+            "ModelBuilder.from_spec(myo_sim.load_spec(<model name>))."
+        )
+    raise FileNotFoundError(f"Cannot resolve fragment {name!r}. {hint}")
 
 
 def _try_myo_sim_compose(name: str) -> mujoco.MjSpec | None:
@@ -288,33 +265,18 @@ def _try_myo_sim_compose(name: str) -> mujoco.MjSpec | None:
 
     Consults ``myo_sim.FRAGMENT_SPEC_BUILDERS`` so that names like ``"hand"``
     are transparently routed through the build-system compose path instead of
-    falling back to a static bundled XML.  Returns None if myo_sim is not
-    installed, is too old to have the registry, or the name is not a composed
-    fragment.  A builder that cannot run in this install (missing optional
-    module or source file) is logged and also returns None; any other compose
-    error is raised, because the fallback is a different model.
+    a static XML.  Returns None if myo_sim is not installed or the name is not a
+    composed fragment.  An error of the builder is raised, because no composed
+    fragment has a static file.
     """
     try:
         import myo_sim  # type: ignore[import-untyped]
     except ImportError:
         return None
 
-    builders = getattr(myo_sim, "FRAGMENT_SPEC_BUILDERS", {})
-    aliases = {"leg": "myolegs", "legs": "myolegs"}
-    builder = builders.get(name) or builders.get(aliases.get(name, ""), None)
-    if builder is None:
-        return None
-    try:
-        return builder()
-    except (ImportError, FileNotFoundError) as exc:
-        logger.warning(
-            "myo_sim compose for fragment %r is unavailable (%s: %s); "
-            "falling back to the static fragment XML.",
-            name,
-            type(exc).__name__,
-            exc,
-        )
-        return None
+    builders = myo_sim.FRAGMENT_SPEC_BUILDERS
+    builder = builders.get(name) or builders.get(_COMPOSE_ALIASES.get(name, ""))
+    return builder() if builder else None
 
 
 def _get_parent_body(spec: mujoco.MjSpec, parent: str) -> mujoco.MjsBody:
@@ -824,7 +786,7 @@ class ModelBuilder:
         """Scale muscle peak forces to simulate sarcopenia.
 
         Args:
-            force_scale: Fraction of original peak force to retain (0–1).
+            force_scale: Factor on the active and passive peak force; positive.
 
         Returns:
             Self, for method chaining.
@@ -892,6 +854,9 @@ class ModelBuilder:
                     path = resolve_model_xml_path(_resolve_fragment_path(frag.name))
                     frag_spec = mujoco.MjSpec.from_file(str(path))
             parent_body = _get_parent_body(spec, frag.parent)
+            # Sizes of a standalone model. The parent keeps its own anyway, and
+            # attach warns when the fragment's differ.
+            frag_spec.njmax = frag_spec.nconmax = frag_spec.nuser_jnt = -1
             frame = parent_body.add_frame()
             frame.pos = frag.pos
             frame.quat = frag.quat

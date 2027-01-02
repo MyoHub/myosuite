@@ -68,19 +68,6 @@ _KNOWN_UNSTABLE_RECIPES: dict[str, tuple[type[Exception], str]] = {
         "with the myo-sim hand+SAR model -- not a code bug in this test "
         "or in ModelBuilder.",
     ),
-    "walk_standard": (
-        ValueError,
-        "attach_fragment('leg').attach_fragment('osl') composes two "
-        "overlapping complete leg models rather than an amputation + "
-        "prosthesis replacement: MjSpec.attach raises on the first "
-        "colliding asset name ('l_bofoot' mesh), but the real problem runs "
-        "deeper -- the fragments also duplicate real muscle tendons (e.g. "
-        "'addbrev_l_tendon'), meaning the same anatomical left leg is "
-        "defined twice. Needs the OSL fragment's intended attachment point "
-        "(replacing the leg's lower segment, not standing alongside it) "
-        "fixed by someone with the model's anatomical intent, not a "
-        "generic asset-dedup workaround in ModelBuilder.",
-    ),
 }
 
 

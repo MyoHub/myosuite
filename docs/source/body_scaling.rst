@@ -32,8 +32,14 @@ total_mass=...)`` builds a task for that subject, on the CPU and on mjlab.
 
    One factor for the whole body is the supported use. Different factors per segment or axis are
    experimental: moment arms are not guaranteed to stay correct and can even change sign. Accuracy for a
-   measured person has not been shown, the arms have not been compared with OpenSim, and joint stiffness
+   measured person has not been shown, the upper limbs have not been compared with OpenSim, and joint stiffness
    and damping are not scaled.
+
+   With the `scale set of the OpenSim Rajagopal walk
+   <https://github.com/opensim-org/opensim-models/blob/master/Pipelines/Rajagopal/Scale/scaleSet_applied_walk.xml>`__,
+   ``iliacus`` and ``glmax3`` wrap on the other side on MuJoCo 3 (tested with 3.11.0 and 3.17.0), so their hip
+   flexion moment arms change sign. MuJoCo 4.2.0 keeps the side of OpenSim. The check ``moment_arm_signs`` of
+   ``myo_sim.check_scaled_model`` names such muscles.
 
 ``myo_sim.check_scaled_model(model, reference)`` checks a scaled model against the
 unscaled one: normalised muscle lengths, signs of the moment arms in the default
@@ -304,6 +310,34 @@ Limits
 * The world body is not scaled: a free root keeps its horizontal position, and
   only the root height of each pose changes (see the rules).
 * A motion clip fits one body size: retarget clips against the scaled model.
+
+  .. code-block:: python
+
+      import myo_sim
+      from myosuite.biomechanics.retarget import kinematic_fingerprint, refit_clip, save_refit
+      from myosuite.biomechanics.retarget_smplh import landmark_bodies, smplh_source
+      from myosuite.core.body_scaling import inherited_scales, scale_model
+      from myosuite.core.retargeting import retarget
+
+      full = myo_sim.load_spec("myofullbody")
+      subject = scale_model(full, inherited_scales(full, {"Full Body": 1.05}))
+
+      # An AMASS SMPL+H clip. body_models holds {male,female,neutral}/model.npz.
+      source, lmap = smplh_source(subject, "body_models")
+      # The fingerprint records the scaled body in the clip. myoMimic-v0 runs only the
+      # unscaled body and refuses the clip because of it.
+      body = kinematic_fingerprint(subject, landmark_bodies(source.smap), source.smap.feet)
+      qpos, fps, meta = refit_clip(
+          "walk_poses.npz", subject, "myofullbody", myo_sim.__version__, lmap, source,
+          model_fingerprint=body,
+      )
+      save_refit("walk_subject.npz", subject, qpos, fps, meta)
+
+      # A marker file: map each marker to a site of the model.
+      sites = {"RHip": "hip_r", "RKnee": "knee_r", "RAnkle": "ankle_r"}
+      y_up = [[1, 0, 0], [0, 0, -1], [0, 1, 0]]  # only for y-up files such as OpenSim's
+      clip = retarget(subject, "walk.trc", sites=sites, rotation=y_up)
+
 * The model's ``boundmass`` and ``boundinertia`` floors still apply to tiny bodies.
 * Meshes shared by bodies scaled differently, connect/weld equalities on scaled
   bodies, height fields and plugin meshes are refused before the model is

@@ -65,7 +65,7 @@ import numpy as np
 import piqp
 from scipy import sparse
 
-from myosuite.core.muscle_conditions import _peak_force
+from myosuite.core.muscle_conditions import peak_force
 from myosuite.biomechanics.inverse_dynamics import required_qfrc
 
 # Constraint forces are optimised in units of this force [N m or N].
@@ -376,7 +376,7 @@ class StaticOptimizer:
         f_hi, f_lo = self._actuator_force(hi), self._actuator_force(lo)
         force = np.maximum(np.abs(f_hi), np.abs(f_lo))
         muscle = m.actuator_gaintype == mujoco.mjtGain.mjGAIN_MUSCLE
-        force[muscle] = np.abs(_peak_force(m)[muscle])
+        force[muscle] = np.abs(peak_force(m)[muscle])
         moment = np.zeros((m.nu, m.nv))
         mujoco.mju_sparse2dense(
             moment, d.actuator_moment, d.moment_rownnz, d.moment_rowadr, d.moment_colind

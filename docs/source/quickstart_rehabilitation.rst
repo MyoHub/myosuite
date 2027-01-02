@@ -241,6 +241,11 @@ knee, and ankle with 80 muscles.  Useful for:
 * Exoskeleton assistance simulation
 * Fall risk assessment
 
+The default reward of ``myoLegWalk-v0`` scores the horizontal velocity of the centre of mass, the
+root orientation, the hip adduction and rotation angles and a hip-flexion clock, and penalises
+early termination. It has no foot-contact, ankle or effort term. The foot contact and muscle
+activity of a policy trained with it are therefore no evidence of human gait.
+
 .. code-block:: python
 
    from myosuite import make_env

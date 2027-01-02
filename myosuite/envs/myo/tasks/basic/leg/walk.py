@@ -43,6 +43,11 @@ class LegWalkEnvV0(CtrlStageHost, MyoGymnasiumEnv, EzPickle):
     :func:`myosuite.core.body_scaling.scale_model` (the mjlab twin builds the
     same model). Spaces are unchanged; the reset keyframe keeps its nominal
     ground clearance. Fall threshold ``min_height`` stays a task parameter.
+
+    ``reset_type`` selects the start state; the mjlab twin supports ``"init"`` only.
+    ``"init"`` (default) is keyframe 2 with its velocity. ``"random"`` is keyframe 2
+    or 3 with noise (std 0.02) on ``qpos`` except root height and orientation.
+    ``"none"`` is keyframe 0 with zero velocity.
     """
 
     supports_scales = True
@@ -220,6 +225,7 @@ class LegWalkEnvV0(CtrlStageHost, MyoGymnasiumEnv, EzPickle):
         return self.data.xquat[body_id].copy()
 
     def _get_feet_heights(self) -> np.ndarray:
+        """Heights of the left and right talus (ankle) body origins."""
         foot_id_l = self.model.body("talus_l").id
         foot_id_r = self.model.body("talus_r").id
         return np.array(

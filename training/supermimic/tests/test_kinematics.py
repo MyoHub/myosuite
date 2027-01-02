@@ -50,3 +50,35 @@ def test_hinge_rotations_match_mujoco(body: Any, unbind: bool) -> None:
         )
     p.square().sum().backward()
     assert torch.isfinite(x.grad).all() and x.grad.abs().max() > 0
+
+
+@pytest.mark.parametrize("dtype", [torch.float32, torch.float64])
+def test_muscles_match_mujoco(body: Any, dtype: torch.dtype) -> None:
+    """Muscle length, velocity and force equal CPU MuJoCo's on random states."""
+    from supermimic.muscle_geometry import MuscleGeometry
+
+    from myosuite.physics.joint_coupling import project_joint_couplings
+
+    geo = MuscleGeometry(body, "cpu", dtype=dtype)
+    info = geo.kin.info
+    rng = np.random.default_rng(0)
+    q = rng.uniform(info.q_lo, info.q_hi, (100, geo.kin.num_q))
+    qd = rng.normal(0, 5, q.shape)
+    act = rng.uniform(0, 1, (len(q), body.nu))
+    tq, tqd, tact = (torch.tensor(x, dtype=dtype) for x in (q, qd, act))
+    length, velocity = geo.length_velocity(tq.requires_grad_(), tqd)
+    assert torch.isfinite(torch.autograd.grad(length.sum(), tq)[0]).all()
+    length, velocity = length.detach(), velocity.detach()
+    force = geo.force(length, velocity, tact)
+    data = mujoco.MjData(body)
+    for i in range(len(q)):
+        data.qpos[info.root_qadr : info.root_qadr + 7] = [0, 0, 0, 1, 0, 0, 0]
+        data.qvel[:] = 0
+        data.qpos[info.indep_qadr] = q[i]
+        data.qvel[body.jnt_dofadr[info.indep_ids]] = qd[i]
+        project_joint_couplings(info.couplings, data.qpos, data.qvel)
+        data.act[body.actuator_actadr] = act[i]
+        mujoco.mj_forward(body, data)
+        np.testing.assert_allclose(length[i], data.actuator_length, 0, 2e-5)  # m
+        np.testing.assert_allclose(velocity[i], data.actuator_velocity, 0, 1e-4)  # m/s
+        np.testing.assert_allclose(force[i], data.actuator_force, 0, 0.05)  # N
