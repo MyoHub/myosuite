@@ -15,6 +15,9 @@ from mjlab.rl import RslRlBaseRunnerCfg, RslRlOnPolicyRunnerCfg
 from mjlab.tasks.registry import list_tasks, register_mjlab_task
 
 from myosuite.envs.myo.backends.mjlab.tasks.cpu_reference import feature_overrides
+from myosuite.envs.myo.backends.mjlab.tasks.mdp.saturation import (
+    add_muscle_saturation_metric,
+)
 
 # Suffixes the CPU registry uses for muscle-condition variants (see _register_task_variants).
 _CONDITION_SUFFIXES = ("Sarc", "Fati", "Reaf")
@@ -48,6 +51,8 @@ def register_myosuite_mjlab_task(
     runner_cls: type | None = None,
 ) -> None:
     """Register a MyoSuite task with ``mjlab.tasks.registry`` and record its ID."""
+    for cfg in (env_cfg, play_env_cfg):
+        add_muscle_saturation_metric(cfg)
     register_mjlab_task(
         task_id=task_id,
         env_cfg=env_cfg,
@@ -91,7 +96,9 @@ def rebuild_twin_cfg(
             "EnvConfig.features, ctrl_dt, scales or total_mass."
         )
     with feature_overrides(features, task_kwargs):
-        return factory(env_id, play=play)
+        cfg = factory(env_id, play=play)
+    add_muscle_saturation_metric(cfg)
+    return cfg
 
 
 def register_cpu_twins(
