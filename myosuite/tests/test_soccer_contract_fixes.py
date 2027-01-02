@@ -2,7 +2,7 @@
 #
 # This source code is licensed under the Apache 2 license found in the
 # LICENSE file in the root directory of this source tree.
-"""Regression tests for Soccer sparse goal reward, spawn distance, and goalkeeper fallback."""
+"""Regression tests for Soccer sparse goal reward, spawn distance, goalkeeper fallback and ground."""
 
 from __future__ import annotations
 
@@ -52,5 +52,18 @@ def test_soccer_sparse_reward_spawn_distance_and_policy_fallback() -> None:
         gk.sample_goalkeeper_policy()
         assert gk.goalkeeper_policy == "stationary"
         gk.rng = orig_rng
+    finally:
+        env.close()
+
+
+@pytest.mark.parametrize("phase", ["P1", "P2"])
+def test_one_plane_carries_the_players_and_the_ball(phase: str) -> None:
+    env = make_env(f"myoChallengeSoccer{phase}-v0")
+    try:
+        model = env.unwrapped.model
+        ground = (int(mujoco.mjtGeom.mjGEOM_PLANE), int(mujoco.mjtGeom.mjGEOM_HFIELD))
+        collides = (model.geom_contype | model.geom_conaffinity) != 0
+        grounds = np.flatnonzero(np.isin(model.geom_type, ground) & collides)
+        assert [model.geom(i).name for i in grounds] == ["soccer_floor_1"]
     finally:
         env.close()

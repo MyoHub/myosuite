@@ -22,7 +22,8 @@
               pos="0 0 0" euler="1.57 0 0"/> -->
 
       <geom name="soccer_floor_1" type="plane" size="28.1 40 0.1" material="soccer_pitch_mat" rgba="1 1 1 1" pos="28.1 0 0" euler="0 0 0"/>
-      <geom name="soccer_floor_2" type="plane" size="28.1 40 0.1" material="soccer_pitch_mat" rgba="1 1 1 1" pos="-28.1 0 0" euler="0 0 3.14"/>
+      <!-- Drawn only: a plane is infinite for collisions, so soccer_floor_1 carries both halves. -->
+      <geom name="soccer_floor_2" type="plane" size="28.1 40 0.1" material="soccer_pitch_mat" rgba="1 1 1 1" pos="-28.1 0 0" euler="0 0 3.14" contype="0" conaffinity="0"/>
       <!-- <geom name="ground" type="plane" size="6 6 0.1" rgba="1 1 1 1" material="matfloor" /> -->
 
       <geom name="goal_geomA_top" type="mesh" mesh="goal_mesh_top"
