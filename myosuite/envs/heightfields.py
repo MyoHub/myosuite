@@ -229,6 +229,30 @@ class ChaseTagField(HeightField):
         j = pos[1].squeeze() // self.patch_size
         self._fill_patch(i, j, terrain_type=TerrainTypes.FLAT)
 
+    def flatten_patches_under(self, bodies):
+        """
+        Turn every patch to flat that a colliding geom of <bodies> reaches.
+
+        Reads the geoms from ``mj_data``, so its kinematics must belong to the current
+        ``qpos``. The terrain is centred on the world origin.
+        """
+        model = self.mj_model
+        collides = (model.geom_contype | model.geom_conaffinity) != 0
+        half_size = self.hfield.size[1::-1]  # (y, x), as the grid's (rows, columns)
+        density = (np.array([self.nrow, self.ncol]) - 1) / (2 * half_size)
+        for geom in np.flatnonzero(collides & np.isin(model.geom_bodyid, bodies)):
+            center = self.mj_data.geom_xpos[geom, 1::-1] + half_size
+            reach = model.geom_rbound[geom]
+            # first and last grid point of the cells below the geom
+            low = np.floor((center - reach) * density).astype(int)
+            high = np.ceil((center + reach) * density).astype(int)
+            low, high = np.clip(
+                np.array([low, high]) // self.patch_size, 0, self.patches_per_side - 1
+            )
+            for i in range(low[0], high[0] + 1):
+                for j in range(low[1], high[1] + 1):
+                    self._fill_patch(i, j, terrain_type=TerrainTypes.FLAT)
+
     def _compute_patch_data(self, terrain_type):
         if terrain_type.name == "FLAT":
             return np.zeros((self.patch_size, self.patch_size))

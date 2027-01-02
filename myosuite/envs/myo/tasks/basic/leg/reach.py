@@ -227,13 +227,7 @@ class LegReachEnvV0(CtrlStageHost, MyoGymnasiumEnv, EzPickle):
             )
         )
         rwd_dict["dense"] = float(
-            np.sum(
-                [
-                    self.rwd_keys_wt[k] * rwd_dict[k]
-                    for k in self.rwd_keys_wt
-                    if k in rwd_dict
-                ]
-            )
+            np.sum([wt * rwd_dict[key] for key, wt in self.rwd_keys_wt.items()])
         )
         return rwd_dict
 

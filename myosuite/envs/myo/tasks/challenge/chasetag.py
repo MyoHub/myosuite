@@ -18,7 +18,11 @@ import gymnasium as gym
 from gymnasium.utils import EzPickle
 
 from myosuite.core.model_builder import ModelBuilder
-from myosuite.envs.gymnasium_env import CpuEnvAccessor, MyoGymnasiumEnv
+from myosuite.envs.gymnasium_env import (
+    CpuEnvAccessor,
+    MyoGymnasiumEnv,
+    check_reset_type,
+)
 from myosuite.envs.heightfields import ChaseTagField
 from myosuite.envs.myo.tasks.challenge.challenge_common import MuscleActionMixin
 from myosuite.envs.myo.tasks.mimic.chasetag_obs import chasetag_obs_blocks
@@ -477,6 +481,7 @@ class ChaseTagEnv(MuscleActionMixin, MyoGymnasiumEnv, EzPickle):
         self._muscle_act_ind = self.model.actuator_dyntype == mujoco.mjtDyn.mjDYN_MUSCLE
 
         # ── Task config ─────────────────────────────────────────────────────
+        check_reset_type(reset_type, ("none", "init", "random"), type(self).__name__)
         self.reset_type = reset_type
         self.task_choice = task_choice
         self.terrain = terrain
@@ -801,14 +806,6 @@ class ChaseTagEnv(MuscleActionMixin, MyoGymnasiumEnv, EzPickle):
             [self.data.sensor(n).data[0] for n in self.grf_sensor_names]
         ).copy()
 
-    def _get_angle(self, names: list[str]) -> np.ndarray:
-        return np.array(
-            [
-                self.data.qpos[self.model.jnt_qposadr[self.model.joint(n).id]]
-                for n in names
-            ]
-        )
-
     # ── Terminal / win / lose conditions ─────────────────────────────────────
 
     def _get_done(self, obs_dict: dict) -> int:
@@ -902,6 +899,12 @@ class ChaseTagEnv(MuscleActionMixin, MyoGymnasiumEnv, EzPickle):
     def _maybe_flatten_agent_patch(self, qpos: np.ndarray) -> None:
         if self.heightfield is not None:
             self.heightfield.flatten_agent_patch(qpos)
+            feet = [
+                self.model.body(f"{part}_{side}").id
+                for part in ("talus", "calcn", "toes")
+                for side in "lr"
+            ]
+            self.heightfield.flatten_patches_under(feet)
             # Runs after this reset's terrain sample, so one upload covers both edits.
             self._upload_hfield_to_renderers(
                 int(self.model.geom_dataid[self.model.geom("terrain").id])

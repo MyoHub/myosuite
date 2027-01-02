@@ -754,15 +754,16 @@ def test_bootstrap_with_another_clip_replaces_the_mimic_tasks(
         bootstrap_myosuite_mjlab_registry,
     )
 
-    # The number of clip frames stands in for the env cfg.
     monkeypatch.setattr(
-        mimic, "_make_mimic_env_cfg", lambda **kw: kw["clip"].qpos.shape[0]
+        mimic,
+        "_make_mimic_env_cfg",
+        lambda **kw: SimpleNamespace(frames=kw["clip"].qpos.shape[0], metrics={}),
     )
     ids = ("myoMimicFullbody-v0", "myoMimicBimanual-v0")
     for n_frames in (10, 20):
         clip = _clip_file(tmp_path / f"{n_frames}.npz", n_frames)
         bootstrap_myosuite_mjlab_registry(clip_path=clip)
-        assert [task_registry[env_id].env_cfg for env_id in ids] == [n_frames] * 2
+        assert [task_registry[i].env_cfg.frames for i in ids] == [n_frames] * 2
 
 
 def test_bootstrap_raises_for_an_unusable_clip_in_the_environment(

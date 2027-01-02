@@ -23,7 +23,11 @@ from gymnasium.utils import EzPickle
 from myosuite.core.body_scaling import scale_spec
 from myosuite.core.model_builder import ModelBuilder
 from myosuite.envs.muscle_stages import CtrlStageHost
-from myosuite.envs.gymnasium_env import CpuEnvAccessor, MyoGymnasiumEnv
+from myosuite.envs.gymnasium_env import (
+    CpuEnvAccessor,
+    MyoGymnasiumEnv,
+    check_reset_type,
+)
 from myosuite.terms.base_reward import (
     locomotion_solved,
     locomotion_streak,
@@ -138,6 +142,7 @@ class LegWalkEnvV0(CtrlStageHost, MyoGymnasiumEnv, EzPickle):
         self.min_height = min_height
         self.max_rot = max_rot
         self.hip_period = hip_period
+        check_reset_type(reset_type, ("none", "init", "random"), type(self).__name__)
         self.reset_type = reset_type
         self.target_x_vel = target_x_vel
         self.target_y_vel = target_y_vel
@@ -246,45 +251,6 @@ class LegWalkEnvV0(CtrlStageHost, MyoGymnasiumEnv, EzPickle):
             ]
         )
 
-    def _get_angle(self, names: list[str]) -> np.ndarray:
-        return np.array(
-            [
-                float(self.data.qpos[self.model.jnt_qposadr[self.model.joint(n).id]])
-                for n in names
-            ]
-        )
-
-    def _get_vel_reward(self) -> float:
-        vel = self._get_com_velocity()
-        return float(
-            np.exp(-np.square(self.target_y_vel - vel[1]))
-            + np.exp(-np.square(self.target_x_vel - vel[0]))
-        )
-
-    def _get_cyclic_rew(self) -> float:
-        phase_var = (self.steps / self.hip_period) % 1
-        des_angles = np.array(
-            [
-                0.8 * np.cos(phase_var * 2 * np.pi + np.pi),
-                0.8 * np.cos(phase_var * 2 * np.pi),
-            ],
-            dtype=np.float32,
-        )
-        angles = self._get_angle(["hip_flexion_l", "hip_flexion_r"])
-        return float(np.linalg.norm(des_angles - angles))
-
-    def _get_ref_rotation_rew(self) -> float:
-        target_rot = (
-            self.target_rot if self.target_rot is not None else self._init_qpos[3:7]
-        )
-        return float(
-            np.exp(-np.linalg.norm(5.0 * (self.data.qpos[3:7].copy() - target_rot)))
-        )
-
-    def _get_joint_angle_rew(self, joint_names: list[str]) -> float:
-        mag = float(np.mean(np.abs(self._get_angle(joint_names))))
-        return float(np.exp(-5 * mag))
-
     def _get_done(self) -> int:
         if self._get_height() < self.min_height:
             return 1
@@ -366,18 +332,13 @@ class LegWalkEnvV0(CtrlStageHost, MyoGymnasiumEnv, EzPickle):
         )
         on_target = bool(locomotion_solved(np, vel_error, bool(done)))
         streak = locomotion_streak(self._on_target_steps, on_target)
-        act_mag = (
-            float(np.linalg.norm(obs_dict.get("act", np.zeros(1)))) / self.model.na
-            if self.model.na != 0
-            else 0.0
-        )
         rwd_dict = collections.OrderedDict(
             (
                 ("vel_reward", vel_reward),
                 ("cyclic_hip", float(term_rwd["cyclic_hip"])),
                 ("ref_rot", float(term_rwd["ref_rot"])),
                 ("joint_angle_rew", float(term_rwd["joint_angle_rew"])),
-                ("act_mag", act_mag),
+                ("act_mag", float(term_rwd["act_mag"])),
                 ("sparse", vel_reward),
                 ("solved", bool(locomotion_sustained(streak, self.dt))),
                 ("on_target", on_target),
@@ -385,13 +346,7 @@ class LegWalkEnvV0(CtrlStageHost, MyoGymnasiumEnv, EzPickle):
             )
         )
         rwd_dict["dense"] = float(
-            np.sum(
-                [
-                    self.rwd_keys_wt[k] * rwd_dict[k]
-                    for k in self.rwd_keys_wt
-                    if k in rwd_dict
-                ]
-            )
+            np.sum([wt * rwd_dict[key] for key, wt in self.rwd_keys_wt.items()])
         )
         return rwd_dict
 

@@ -41,6 +41,7 @@ from myosuite.envs.myo.backends.mjx.mjx_env_base import MjxEnvAccessor, MyoMjxEn
 from myosuite.envs.myo.backends.mjx.mjx_spec_preprocess import preprocess_mjx_spec
 from myosuite.physics.quat_math_jax import quat2mat
 from myosuite.terms.base_obs import com_linear_velocity
+from myosuite.utils.spec_processing import hide_terrain
 
 
 class MjxWalkEnv(MyoMjxEnvBase):
@@ -86,6 +87,7 @@ class MjxWalkEnv(MyoMjxEnvBase):
         impl = getattr(config, "mjx_impl", None) or None
         _, spec = ModelBuilder.from_xml_file(config.model_path).build()
         spec = preprocess_mjx_spec(spec, impl=impl)
+        hide_terrain(spec)
         self._mj_spec = spec
         self._mj_model = spec.compile()
         self._mj_model.opt.timestep = config.sim_dt

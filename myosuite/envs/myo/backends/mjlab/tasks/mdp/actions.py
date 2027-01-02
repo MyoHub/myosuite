@@ -55,6 +55,7 @@ from myosuite.terms.base_action import (
     sample_motor_noise,
     sigmoid_muscle_activation,
 )
+from myosuite.biomechanics.effort import muscle_saturation_bounds
 
 if TYPE_CHECKING:
     from mjlab.envs import ManagerBasedRlEnv
@@ -299,6 +300,14 @@ class MyoAction(ActionTerm):
         for stage in self._stages:
             ctrl = stage(ctrl)
         self._processed_actions[:] = ctrl
+
+    def muscle_action_bounds(self) -> tuple[torch.Tensor, float, float]:
+        """Policy actions of the muscles and their saturation bounds."""
+        lo, hi = muscle_saturation_bounds(
+            sigmoid=self.cfg.normalize_act and self.cfg.muscle_sigmoid,
+            clip=self.cfg.action_range if self.cfg.normalize_act else None,
+        )
+        return self._raw_actions[:, self._muscle_cols], lo, hi
 
     def _build_stages(self, model: mujoco.MjModel) -> list[_TermStage]:
         """The stages that are configured (noise: always, it can be switched on later), by order."""

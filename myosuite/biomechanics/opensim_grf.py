@@ -106,11 +106,14 @@ def opensim_grf_to_qfrc(
         model: Compiled MuJoCo model.
         qpos: ``(T, nq)`` generalized positions aligned with *time*: ``qpos`` of
             :func:`~myosuite.biomechanics.opensim_motion.opensim_motion_to_qpos` for the
-            same *root_body* and *ground_quat*. The points of application do not follow a
-            later shift of the root. Add the shift, in the axes of OpenSim's ground, to
-            the point columns of *grf_motion* as well.
+            same *root_body* and *ground_quat*, or of a clip that
+            :func:`~myosuite.core.retargeting.retarget` fitted in the lab frame that
+            *ground_quat* describes. The points of application do not follow a later
+            shift of the root. Add the shift, in the axes of OpenSim's ground, to the
+            point columns of *grf_motion* as well.
         time: ``(T,)`` sample timestamps [s].
-        grf_motion: Parsed OpenSim GRF ``.mot`` / ``.sto`` columns.
+        grf_motion: Parsed OpenSim GRF ``.mot`` / ``.sto`` columns: force of the ground on
+            the body [N], centre of pressure [m] and free moment [N·m].
         external_loads_xml: Path to an OpenSim ``ExternalLoads`` XML file or inline XML string.
         root_body: Root body used to orient OpenSim's Y-up ground when *ground_quat* is ``None``.
         ground_quat: Optional ``(w, x, y, z)`` quaternion placing OpenSim ground in world frame.

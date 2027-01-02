@@ -117,7 +117,7 @@ def test_colab_default_bc_walker_exports(tmp_path: Path) -> None:
         pytest.skip("needs a source checkout")
     player = load_fbvs_player(_BC)
     assert isinstance(player.adapter, FbvsDirectionalAdapter)
-    path = export_fbvs_onnx(_BC, tmp_path / "bc.onnx")
+    path = export_fbvs_onnx(_BC, tmp_path / "bc.onnx", verify=False)
     assert path.stat().st_size > 1000
 
 

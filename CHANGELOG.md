@@ -67,6 +67,11 @@ All notable changes to this project are documented in this file.
   on the object. Code that calls the class directly has to follow the new signatures: `compute_act(act)` returns `(MA,
   MR, MF)`, `get_effort()` takes no arguments, and `reset` takes the random key as `key=`. The config and the
   observations of `FatigueWrapper` are unchanged ([#1143]).
+* **The exports of ChaseTag players check the ONNX file.** `export_canon_onnx`, `export_chasetag_onnx` and
+  `export_fbvs_onnx` compare the exported file with the PyTorch policy. They need `onnxruntime` for this. If the outputs
+  differ, they raise `RuntimeError` and keep the previous file. `export_fbvs_onnx(..., verify=False)` skips the check.
+  The other two functions have no such option. All three delete an old `<name>.policy_spec.json` next to the exported
+  file, because it describes the replaced policy ([#1169]).
 
 ### Fixed
 
@@ -121,6 +126,7 @@ All notable changes to this project are documented in this file.
 [#1140]: https://github.com/MyoHub/myosuite/pull/1140
 [#1143]: https://github.com/MyoHub/myosuite/pull/1143
 [#1144]: https://github.com/MyoHub/myosuite/pull/1144
+[#1169]: https://github.com/MyoHub/myosuite/pull/1169
 
 ## [3.2.0]
 

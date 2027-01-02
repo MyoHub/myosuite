@@ -10,7 +10,6 @@ Every task parameter is read from the CPU registration of the same ``env_id``
 
 from __future__ import annotations
 
-import mujoco
 import numpy as np
 from mjlab.envs import ManagerBasedRlEnvCfg
 from mjlab.managers.event_manager import EventTermCfg
@@ -26,6 +25,7 @@ from myosuite.envs.gymnasium_env import check_obs_keys
 from myosuite.envs.myo.backends.mjlab.tasks import cpu_reference as ref
 from myosuite.envs.myo.backends.mjlab.tasks.reach import mdp
 from myosuite.envs.myo.tasks.basic.leg.reach import LegReachEnvV0
+from myosuite.utils.spec_processing import hide_terrain
 from myosuite.utils.step_timing import first_step_after
 
 ENTITY = "robot"
@@ -35,18 +35,6 @@ _PENALTY_DELAY_STEPS = 2
 # MuJoCo Warp pre-allocates constraint/contact buffers; the default is too small
 # for the contact-rich legs (nefc overflow gives NaN observations). Maxima only.
 _NJMAX, _NCONMAX = 512, 256
-
-
-def hide_terrain(spec: mujoco.MjSpec) -> None:
-    """Replay ``LegReachEnvV0.__init__``: move the hfield terrain 10 m below the legs.
-
-    Args:
-        spec: Entity spec of the leg model (a flat-ground model has no terrain).
-    """
-    terrain = spec.geom("terrain")
-    if terrain is not None:
-        terrain.pos = np.array([0.0, 0.0, -10.0])
-        terrain.rgba[3] = 0.0
 
 
 def make_leg_stand_env_cfg(env_id: str, play: bool = False) -> ManagerBasedRlEnvCfg:

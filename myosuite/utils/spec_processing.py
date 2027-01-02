@@ -10,6 +10,18 @@ from typing import Any
 import mujoco
 
 
+def hide_terrain(spec: mujoco.MjSpec) -> None:
+    """Move the second ground of the leg models, the height field, 10 m below the floor.
+
+    Args:
+        spec: Spec of a leg model (a flat-ground model has no ``terrain``).
+    """
+    terrain = spec.geom("terrain")
+    if terrain is not None:
+        terrain.pos = [0.0, 0.0, -10.0]
+        terrain.rgba[3] = 0.0
+
+
 def compile_with_options(spec: mujoco.MjSpec, model: mujoco.MjModel) -> mujoco.MjModel:
     """Recompile *spec*, keeping the runtime options set on *model*.
 

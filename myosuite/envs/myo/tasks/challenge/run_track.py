@@ -20,7 +20,11 @@ import gymnasium as gym
 from gymnasium.utils import EzPickle
 
 from myosuite.core.model_builder import ModelBuilder
-from myosuite.envs.gymnasium_env import CpuEnvAccessor, MyoGymnasiumEnv
+from myosuite.envs.gymnasium_env import (
+    CpuEnvAccessor,
+    MyoGymnasiumEnv,
+    check_reset_type,
+)
 from myosuite.envs.heightfields import TrackField
 from myosuite.envs.myo.assets.leg.myoosl_control import MyoOSLController
 from myosuite.envs.myo.tasks.challenge.challenge_common import (
@@ -53,7 +57,8 @@ class RunTrackEnv(MuscleActionMixin, MyoGymnasiumEnv, EzPickle):
         obs_keys: Observation keys to include.
         weighted_reward_keys: Dict ``{key: weight}`` for dense reward.
         normalize_act: If ``True``, action space is ``[-1, 1]``.
-        reset_type: One of ``"init"``, ``"random"``, ``"osl_init"``.
+        reset_type: One of ``"none"``, ``"init"``, ``"random"``, ``"osl_init"``.
+            ``"none"`` is ``"init"`` with the height adjusted to the terrain.
         terrain: One of ``"flat"``, ``"hilly"``, ``"rough"``, ``"stairs"``,
             ``"random"``.
         hills_difficulties: Interleaved (difficulty, weight) pairs for hills.
@@ -234,6 +239,9 @@ class RunTrackEnv(MuscleActionMixin, MyoGymnasiumEnv, EzPickle):
         self._muscle_act_ind = self.model.actuator_dyntype == mujoco.mjtDyn.mjDYN_MUSCLE
 
         # ── Task config ─────────────────────────────────────────────────────
+        check_reset_type(
+            reset_type, ("none", "init", "random", "osl_init"), type(self).__name__
+        )
         self.reset_type = reset_type
         self.terrain = terrain
         self.end_pos = end_pos
