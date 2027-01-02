@@ -153,6 +153,19 @@ where the first criterion is the primary determinant of success. Only in cases w
     3. Minimum total muscle activation
 
 
+Challenge Realism
+^^^^^^^^^^^^^^^^^^^^^^^^^
+
+A single policy maps observations about the entire bimanual task to the control of both arms. This differs from
+real prosthetic control tasks, where the two separate agents (human and device) communicate through a narrow
+bandwidth human-machine interface (HMI). Usually only 1-4 degrees of freedom are communicated between the two
+systems, often thresholded into binary channels.
+
+Since bimanual manipulation is already a complex and challenging task, neither the environment nor the submission
+rules have such a restriction. Single agent solutions should indicate an upper limit to performance with a perfect
+HMI. A solution may also combine two policies, if it splits the observations and merges the actions.
+
+
 
 .. _challenge24_locomotion:
 
@@ -411,7 +424,7 @@ where the first criterion is the primary determinant of success. Only in cases w
 Challenge Tutorial
 --------------------------------------------------------------
 
-This section aims to provide an basics to get start of the challenge.
+This section aims to provide the basics to get started with the challenge.
 
 For a step-by-step tutorial, please check our :doc:`tutorials` page and :doc:`baselines` page.
 
