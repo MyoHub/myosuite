@@ -106,6 +106,29 @@ Musculoskeletal models ship in the ``myo-sim`` pip package; the few MPL, YCB and
 furniture assets MyoSuite uses are bundled in the package. No git submodule checkout is required.
 A source install uses the ``myo-sim`` pin in ``pyproject.toml``.
 
+Model versions
+~~~~~~~~~~~~~~
+
+Each environment ID is registered for the ``myo-sim`` release series it runs on.
+``make_env`` refuses an ID with an install hint when another series is installed,
+and mjlab registers only the twins that run on the installed series. One
+installation holds one series.
+
+.. list-table::
+   :header-rows: 1
+   :widths: 18 52 30
+
+   * - ``myo-sim``
+     - Environment IDs
+     - Install
+   * - 0.3
+     - Every ID of MyoSuite 3.2.0, including MyoChallenge and OSL.
+       These IDs receive bug fixes only.
+     - Installed with MyoSuite
+   * - 1.0
+     - IDs added for the new body models. None is registered yet.
+     - ``myo-sim==1.0.*``, once released
+
 Verify
 ~~~~~~
 

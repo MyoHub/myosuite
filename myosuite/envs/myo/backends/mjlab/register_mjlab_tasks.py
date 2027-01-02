@@ -44,6 +44,7 @@ from mjlab.sim import SimulationCfg
 from mjlab.tasks.registry import list_tasks
 
 from myosuite.core.config import TaskConfig
+from myosuite.core.registry import runs_on_installed_myo_sim
 from myosuite.envs.myo.assets._resolve import resolve_elbow_xml as _resolve_elbow_xml
 from myosuite.envs.myo.backends.mjlab.mimic_mjlab_env import (
     _init_state_from_model,
@@ -771,7 +772,9 @@ def register_mjlab_tasks() -> None:
     register_table_tennis_mjlab_tasks()
 
     # --- ChaseTag full-body vs. scripted opponent (mjlab half of CPU FBP2) ---
-    if _CHASETAG_ENV_ID not in list_tasks():
+    if _CHASETAG_ENV_ID not in list_tasks() and runs_on_installed_myo_sim(
+        _CHASETAG_ENV_ID
+    ):
         chasetag_env_cfg = _make_chasetag_fbp2_env_cfg()
         chasetag_rl_cfg = _chasetag_ppo_runner_cfg()
         register_myosuite_mjlab_task(
@@ -809,7 +812,8 @@ def bootstrap_myosuite_mjlab_registry(
         FileNotFoundError: When *clip_path* is given explicitly but does not exist.
         ValueError: If *clip_path* does not fit the model or lacks ``site_xpos``, or
             if the clip in the environment variable cannot be registered.
-        ImportError: If *clip_path* is given and ``musclemimic_models`` is missing.
+        ImportError: If *clip_path* is given and ``musclemimic_models`` is missing, or
+            if the clip task does not run on the installed myo-sim release series.
     """
     register_mjlab_tasks()
 

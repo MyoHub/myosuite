@@ -33,6 +33,12 @@ All notable changes to this project are documented in this file.
   that it only reads from `**kwargs` is rejected. A pickled env that was built with an unknown option no longer loads.
   `make_env(env_id, seed=...)` now seeds every single-agent env. The `ModularTaskEnv` ids, `myoMimicFullbody-v0`,
   `myoMimicBimanual-v0` and `myoFullBodyDirectional-v0` ignored the seed until a reset passed one ([#1133]).
+* **Env IDs are tied to `myo-sim` release series.** Each env ID is registered for the release series it runs on
+  (`register_env(myo_sim_series=...)`; every ID of 3.2.0 uses `("0.3",)`, and 1.0 is reserved for the new bodies).
+  `make_env` and `scripts/train_mjlab.py` refuse an ID with an install hint when another series is installed, and
+  `register_cpu_twins` registers only the mjlab twins that run on the installed series. An ID is also refused if the
+  version of `myo-sim` cannot be determined (a source tree without package metadata). With the pinned `myo-sim` 0.3.0,
+  the IDs of 3.2.0 run as before ([#1094]).
 * **A motion clip in `MYOSUITE_MIMIC_CLIP` or `MIMIC_CLIP` that cannot be registered raises an error.** When the
   registration failed, 3.2.0 only logged a warning, and `make_env("myoMimicFullbody-v0", backend="mjlab")` then reported
   that the env has no mjlab twin. Now `make_env(..., backend="mjlab")` and `scripts/train_mjlab.py` stop for every env
@@ -70,6 +76,7 @@ All notable changes to this project are documented in this file.
   of the calibration pose, so on MyoFullBody each fit started with the pelvis turned by 90 degrees. The solver corrected
   this on a synthetic walk, where the fitted `qpos` changes by less than 1e-5 ([#1140]).
 
+[#1094]: https://github.com/MyoHub/myosuite/pull/1094
 [#1120]: https://github.com/MyoHub/myosuite/pull/1120
 [#1125]: https://github.com/MyoHub/myosuite/pull/1125
 [#1133]: https://github.com/MyoHub/myosuite/pull/1133

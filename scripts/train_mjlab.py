@@ -33,6 +33,7 @@ from mjlab.utils.torch import configure_torch_backends
 from mjlab.utils.wandb import add_wandb_tags
 from mjlab.utils.wrappers import VideoRecorder
 
+from myosuite.core.registry import check_myo_sim_series
 from myosuite.utils.checkpoint_utils import resume_checkpoint
 from myosuite.utils.feature_cli import parse_feature_args
 
@@ -99,6 +100,7 @@ class TrainConfig:
     @staticmethod
     def from_task(task_id: str, features=()) -> "TrainConfig":
         """The task's default config; *features* (wrapper specs) rebuild the twin with them."""
+        check_myo_sim_series(task_id)
         if features:
             from myosuite.envs.myo.backends.mjlab.tasks.registration import (
                 rebuild_twin_cfg,
@@ -452,6 +454,11 @@ def main():
     # which lacks the "→" in mjlab's help text: escape such characters, as stderr does.
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(errors="backslashreplace")
+
+    # The backend may not import with another series, and it omits the twins of other
+    # series, so check the series of the task first.
+    if len(sys.argv) > 1:
+        check_myo_sim_series(sys.argv[1])
 
     # Parse first argument to choose the task.
     # Import tasks to populate the registry.
